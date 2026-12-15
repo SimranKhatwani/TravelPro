@@ -1,0 +1,45 @@
+import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { useERP } from '../../context/ERPContext.jsx';
+
+export default function ToastContainer() {
+  const { toasts, dismissToast } = useERP();
+  if (!toasts.length) return null;
+
+  return (
+    <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full no-print">
+      {toasts.map((t) => {
+        const isErr = t.type === 'error';
+        const isInfo = t.type === 'info';
+        return (
+          <div
+            key={t.id}
+            className={`flex items-start gap-2.5 px-3.5 py-3 rounded-lg border shadow-md bg-white text-xs ${
+              isErr
+                ? 'border-red-200 text-red-900'
+                : isInfo
+                ? 'border-blue-200 text-blue-900'
+                : 'border-emerald-200 text-emerald-900'
+            }`}
+          >
+            {isErr ? (
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            ) : isInfo ? (
+              <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            )}
+            <span className="flex-1 leading-relaxed font-medium">{t.message}</span>
+            <button
+              type="button"
+              onClick={() => dismissToast(t.id)}
+              className="text-slate-400 hover:text-slate-700"
+              aria-label="Dismiss notification"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
