@@ -40,8 +40,16 @@ export default function SuperAdminLayout({ children }) {
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#090F1E] text-slate-300 select-none border-r border-slate-800/80">
-      <div className="h-14 px-4 flex items-center justify-between border-b border-slate-800 shrink-0">
-        <div className="flex items-center gap-2.5 overflow-hidden">
+      <div
+        className={`h-14 flex items-center border-b border-slate-800 shrink-0 ${
+          collapsed ? 'justify-center px-2' : 'justify-between px-4'
+        }`}
+      >
+        <div
+          onClick={collapsed ? () => setCollapsed(false) : undefined}
+          title={collapsed ? 'Expand sidebar' : undefined}
+          className={`flex items-center gap-2.5 ${collapsed ? 'cursor-pointer' : 'min-w-0'}`}
+        >
           <div className="w-8 h-8 rounded-md bg-indigo-600 flex items-center justify-center text-white shrink-0">
             <ShieldCheck className="w-4 h-4" />
           </div>
@@ -57,14 +65,16 @@ export default function SuperAdminLayout({ children }) {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setCollapsed((v) => !v)}
-          className="hidden lg:inline-flex p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800"
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          <PanelLeftClose className={`w-4 h-4 transition-transform ${collapsed ? 'rotate-180' : ''}`} />
-        </button>
+        {!collapsed && (
+          <button
+            type="button"
+            onClick={() => setCollapsed(true)}
+            className="hidden lg:inline-flex p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+            title="Collapse sidebar"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
+        )}
 
         <button
           type="button"
@@ -74,6 +84,20 @@ export default function SuperAdminLayout({ children }) {
           <X className="w-4 h-4" />
         </button>
       </div>
+
+      {collapsed && (
+        <div className="hidden lg:flex justify-center py-2 border-b border-slate-800/60 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCollapsed(false)}
+            className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+            title="Expand sidebar"
+            aria-label="Expand sidebar"
+          >
+            <PanelLeftClose className="w-4 h-4 rotate-180" />
+          </button>
+        </div>
+      )}
 
       <nav className="flex-1 overflow-y-auto no-scrollbar px-3 py-4 space-y-1">
         {!collapsed && (
@@ -104,15 +128,37 @@ export default function SuperAdminLayout({ children }) {
         })}
       </nav>
 
-      <div className="p-3 border-t border-slate-800 text-[11px] text-slate-400">
+      <div className="shrink-0 p-3 border-t border-slate-800 bg-[#070C18]">
         {!collapsed ? (
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate">Portal Isolation Active</span>
-            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+          <div className="space-y-2.5">
+            <div className="px-1">
+              <div className="text-xs font-semibold text-white truncate">
+                {superAdmin?.email || 'superadmin@travelpro.platform'}
+              </div>
+              <div className="text-[11px] text-indigo-300 truncate mt-0.5">
+                {superAdmin?.role || 'PLATFORM_SUPER_ADMIN'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-300 hover:text-red-200 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span>Sign Out</span>
+            </button>
           </div>
         ) : (
           <div className="flex justify-center">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign Out"
+              aria-label="Sign Out"
+              className="w-9 h-9 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-300 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
         )}
       </div>
