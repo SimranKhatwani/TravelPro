@@ -4,12 +4,15 @@ import { authenticate } from '../middlewares/authenticate.js';
 import { authorizePermission } from '../middlewares/authorizePermission.js';
 import { enforceBranchAccess } from '../middlewares/branchAccess.js';
 import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
-import { AppError } from '../utils/AppError.js';
+import { validateObjectId } from '../middlewares/validateObjectId.js';
+import { FinancialTransaction } from '../models/financialTransaction.model.js';
 import {
   createFinancialTransaction,
   getFinancialSummary,
   listFinancialTransactions,
 } from '../services/financialTransaction.service.js';
+import { AppError } from '../utils/AppError.js';
+import { sameObjectId, toObjectId } from '../utils/objectId.js';
 
 const router = Router();
 
@@ -67,14 +70,39 @@ router.get(
   }
 );
 
-router.delete('/:id', (req, res, next) => {
-  next(
-    new AppError(
-      'Posted financial transactions cannot be deleted; create a refund or reversal instead',
-      403,
-      'FINANCIAL_RECORD_IMMUTABLE'
-    )
-  );
-});
+router.delete(
+  '/:id',
+  validateObjectId('id'),
+  authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.DELETE),
+  async (req, res, next) => {
+    try {
+      const tx = await FinancialTransaction.findOne({
+        _id: toObjectId(req.params.id),
+        tenant_id: toObjectId(req.user.tenant_id),
+      });
+      if (!tx) {
+        return next(new AppError('Financial transaction not found', 404, 'TRANSACTION_NOT_FOUND'));
+      }
+      if (req.branchScope && !sameObjectId(tx.branch_id, req.branchScope)) {
+        return next(
+          new AppError(
+            'Forbidden: transaction belongs to another branch',
+            403,
+            'BRANCH_ACCESS_DENIED'
+          )
+        );
+      }
+      return next(
+        new AppError(
+          'Posted or allocated financial transactions cannot be deleted; create a refund or reversal instead',
+          403,
+          'FINANCIAL_RECORD_IMMUTABLE'
+        )
+      );
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
 
 export default router;

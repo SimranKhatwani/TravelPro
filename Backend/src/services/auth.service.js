@@ -12,7 +12,7 @@ function signAccessToken({ userId, tenantId, tokenVersion }) {
   if (!secret) {
     throw new AppError('JWT_SECRET is not configured', 500, 'SERVER_MISCONFIGURED');
   }
-  const expiresIn = process.env.JWT_EXPIRES_IN || '1d';
+  const expiresIn = process.env.JWT_ACCESS_EXPIRES_IN || process.env.JWT_EXPIRES_IN || '1d';
   return jwt.sign(
     {
       sub: String(userId),
@@ -114,7 +114,7 @@ export async function loginUser({ tenant_code, email, password }) {
   return {
     token,
     token_type: 'Bearer',
-    expires_in: process.env.JWT_EXPIRES_IN || '1d',
+    expires_in: process.env.JWT_ACCESS_EXPIRES_IN || process.env.JWT_EXPIRES_IN || '1d',
     user: user.toJSON(),
     tenant: tenant.toJSON(),
     branch: branch ? branch.toJSON() : null,

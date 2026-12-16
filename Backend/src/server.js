@@ -1,19 +1,21 @@
 import 'dotenv/config';
 import app from './app.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
+import { validateEnvironment } from './config/env.js';
 
 const PORT = Number(process.env.PORT || 5000);
 const HOST = process.env.HOST || '0.0.0.0';
 
 async function startServer() {
   try {
+    validateEnvironment();
     const conn = await connectDatabase();
     console.log(
       `MongoDB connected successfully (host: ${conn.connection.host}, db: ${conn.connection.name})`
     );
 
     const server = app.listen(PORT, HOST, () => {
-      console.log(`TravelPro RBAC API listening on http://${HOST}:${PORT}`);
+      console.log(`TravelPro ERP API listening on http://${HOST}:${PORT}`);
     });
 
     const shutdown = async (signal) => {

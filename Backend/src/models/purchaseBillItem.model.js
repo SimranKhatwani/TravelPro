@@ -5,6 +5,7 @@ const { Schema } = mongoose;
 
 const purchaseBillItemSchema = createEntitySchema(
   {
+    tenant_id: { type: Schema.Types.ObjectId, ref: 'Tenant', default: null },
     bill_id: { type: Schema.Types.ObjectId, ref: 'PurchaseBill', required: true, index: true },
     service_type: { type: String, trim: true, default: 'Other' },
     sac_code: { type: String, trim: true, default: '998559' },
@@ -23,6 +24,9 @@ const purchaseBillItemSchema = createEntitySchema(
   },
   { pk: 'bill_item_id', collection: 'purchase_bill_items' }
 );
+
+purchaseBillItemSchema.index({ tenant_id: 1, bill_id: 1 });
+purchaseBillItemSchema.index({ tenant_id: 1, service_type: 1 });
 
 export const PurchaseBillItem =
   mongoose.models.PurchaseBillItem || mongoose.model('PurchaseBillItem', purchaseBillItemSchema);

@@ -25,6 +25,9 @@ const bankReconciliationSchema = createEntitySchema(
   { pk: 'reconciliation_id', collection: 'bank_reconciliations' }
 );
 
+bankReconciliationSchema.index({ tenant_id: 1, branch_id: 1, status: 1, statement_end_date: -1 });
+bankReconciliationSchema.index({ tenant_id: 1, account_id: 1, statement_end_date: -1 });
+
 export const BankReconciliation =
   mongoose.models.BankReconciliation ||
   mongoose.model('BankReconciliation', bankReconciliationSchema);

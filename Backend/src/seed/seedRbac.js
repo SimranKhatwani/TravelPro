@@ -208,7 +208,7 @@ export async function seedSampleData() {
   return summary;
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
   connectDatabase()
     .then(async () => {
       const summary = await seedSampleData();

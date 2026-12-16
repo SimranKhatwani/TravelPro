@@ -1,0 +1,409 @@
+import assert from 'node:assert/strict';
+import test, { after, before } from 'node:test';
+import mongoose from 'mongoose';
+import { startTestContext } from './helpers/testHarness.js';
+import { Branch } from '../src/models/branch.model.js';
+import { Plan } from '../src/models/plan.model.js';
+import { Role } from '../src/models/role.model.js';
+import { Subscription } from '../src/models/subscription.model.js';
+import { Tenant } from '../src/models/tenant.model.js';
+import { User } from '../src/models/user.model.js';
+
+let ctx;
+let wanderAdmin;
+let wanderManager;
+let wanderAccountant;
+let wanderExec;
+let skylineAdmin;
+let platformToken;
+
+before(async () => {
+  ctx = await startTestContext('rbac');
+  wanderAdmin = await ctx.loginTenant('WANDERNEST', 'admin@wandernest.in');
+  wanderManager = await ctx.loginTenant('WANDERNEST', 'manager.jaipur@wandernest.in');
+  wanderAccountant = await ctx.loginTenant('WANDERNEST', 'accountant@wandernest.in');
+  wanderExec = await ctx.loginTenant('WANDERNEST', 'executive.jaipur@wandernest.in');
+  skylineAdmin = await ctx.loginTenant('SKYLINE', 'admin@skylinevoyages.in');
+  platformToken = await ctx.loginPlatformAdmin();
+});
+
+after(async () => {
+  if (ctx) await ctx.close();
+});
+
+test('A. Authentication: valid login omits password hash & change-password / logout invalidate old JWT', async () => {
+  assert.ok(wanderAdmin.token);
+  assert.equal(wanderAdmin.user.password, undefined);
+  assert.equal(wanderAdmin.user.password_hash, undefined);
+
+  const meRes = await ctx.request('GET', '/api/v1/auth/me', { token: wanderAdmin.token });
+  assert.equal(meRes.status, 200);
+  assert.equal(meRes.json.data.user.password, undefined);
+
+  // Missing JWT -> 401
+  const noJwt = await ctx.request('GET', '/api/v1/users');
+  assert.equal(noJwt.status, 401);
+
+  // Invalid password & missing tenant_code
+  const badPass = await ctx.request('POST', '/api/v1/auth/login', {
+    body: { tenant_code: 'WANDERNEST', email: 'admin@wandernest.in', password: 'WrongPassword!' },
+  });
+  assert.equal(badPass.status, 401);
+
+  const missingTenant = await ctx.request('POST', '/api/v1/auth/login', {
+    body: { email: 'admin@wandernest.in', password: 'Password@123' },
+  });
+  assert.equal(missingTenant.status, 400);
+
+  // Create disposable user to verify logout + change-password token invalidation
+  const execRoleId = wanderExec.role.role_id;
+  const created = await ctx.request('POST', '/api/v1/users', {
+    token: wanderAdmin.token,
+    body: {
+      full_name: 'Temp Auth Tester',
+      email: 'temp.auth@wandernest.in',
+      password: 'Password@123',
+      role_id: execRoleId,
+    },
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.json.data.password, undefined);
+
+  const session1 = await ctx.loginTenant('WANDERNEST', 'temp.auth@wandernest.in', 'Password@123');
+  const logoutRes = await ctx.request('POST', '/api/v1/auth/logout', { token: session1.token });
+  assert.equal(logoutRes.status, 200);
+  const afterLogoutMe = await ctx.request('GET', '/api/v1/auth/me', { token: session1.token });
+  assert.equal(afterLogoutMe.status, 401);
+
+  const session2 = await ctx.loginTenant('WANDERNEST', 'temp.auth@wandernest.in', 'Password@123');
+  const chgRes = await ctx.request('PATCH', '/api/v1/auth/change-password', {
+    token: session2.token,
+    body: { current_password: 'Password@123', new_password: 'NewPassword@456' },
+  });
+  assert.equal(chgRes.status, 200);
+
+  const oldTokenCheck = await ctx.request('GET', '/api/v1/auth/me', { token: session2.token });
+  assert.equal(oldTokenCheck.status, 401);
+
+  const newSession = await ctx.loginTenant('WANDERNEST', 'temp.auth@wandernest.in', 'NewPassword@456');
+  assert.ok(newSession.token);
+
+  // Inactive user login rejection
+  await User.updateOne({ _id: created.json.data.user_id }, { $set: { status: 'inactive' } });
+  const inactiveUserLogin = await ctx.request('POST', '/api/v1/auth/login', {
+    body: { tenant_code: 'WANDERNEST', email: 'temp.auth@wandernest.in', password: 'NewPassword@456' },
+  });
+  assert.equal(inactiveUserLogin.status, 403);
+});
+
+test('A. Inactive tenant login rejection', async () => {
+  await Tenant.updateOne({ tenant_code: 'SKYLINE' }, { $set: { status: 'suspended' } });
+  const res = await ctx.request('POST', '/api/v1/auth/login', {
+    body: { tenant_code: 'SKYLINE', email: 'admin@skylinevoyages.in', password: 'Password@123' },
+  });
+  assert.equal(res.status, 403);
+  await Tenant.updateOne({ tenant_code: 'SKYLINE' }, { $set: { status: 'active' } });
+});
+
+test('A. RBAC: permission enforcement, dynamic updates, duplicate role, system protection, active user guard', async () => {
+  // Travel executive cannot view journal entries -> 403
+  const forbiddenRes = await ctx.request('GET', '/api/v1/journal-entries', { token: wanderExec.token });
+  assert.equal(forbiddenRes.status, 403);
+
+  // Accountant can view journal entries -> 200
+  const allowedRes = await ctx.request('GET', '/api/v1/journal-entries', { token: wanderAccountant.token });
+  assert.equal(allowedRes.status, 200);
+
+  // Custom role creation & duplicate check
+  const customRole = await ctx.request('POST', '/api/v1/roles', {
+    token: wanderAdmin.token,
+    body: {
+      role_name: 'Junior Auditor',
+      description: 'Read-only finance viewer',
+      permissions: ['reports.view'],
+    },
+  });
+  assert.equal(customRole.status, 201);
+  const customRoleId = customRole.json.data.role.role_id;
+
+  const dupRole = await ctx.request('POST', '/api/v1/roles', {
+    token: wanderAdmin.token,
+    body: { role_name: 'Junior Auditor', permissions: ['reports.view'] },
+  });
+  assert.equal(dupRole.status, 409);
+
+  // Assign custom role to user & block deleting role while active user is assigned
+  const custUser = await ctx.request('POST', '/api/v1/users', {
+    token: wanderAdmin.token,
+    body: {
+      full_name: 'Auditor User',
+      email: 'auditor@wandernest.in',
+      password: 'Password@123',
+      role_id: customRoleId,
+    },
+  });
+  assert.equal(custUser.status, 201);
+
+  const deleteInUse = await ctx.request('DELETE', `/api/v1/roles/${customRoleId}`, {
+    token: wanderAdmin.token,
+  });
+  assert.equal(deleteInUse.status, 409);
+
+  // Dynamic permission enforcement before & after role permission update
+  const audSession = await ctx.loginTenant('WANDERNEST', 'auditor@wandernest.in');
+  const beforeUpdate = await ctx.request('GET', '/api/v1/journal-entries', { token: audSession.token });
+  assert.equal(beforeUpdate.status, 403);
+
+  const updPerms = await ctx.request('PUT', `/api/v1/roles/${customRoleId}/permissions`, {
+    token: wanderAdmin.token,
+    body: { permissions: ['reports.view', 'accounting_taxation.view'] },
+  });
+  assert.equal(updPerms.status, 200);
+
+  const afterUpdate = await ctx.request('GET', '/api/v1/journal-entries', { token: audSession.token });
+  assert.equal(afterUpdate.status, 200);
+
+  // Privilege escalation attempt (Travel Exec tries to grant administration.manage_roles if they could, or Accountant tries)
+  const privEsc = await ctx.request('POST', '/api/v1/roles', {
+    token: wanderExec.token,
+    body: { role_name: 'HackerRole', permissions: ['administration.manage_roles'] },
+  });
+  assert.equal(privEsc.status, 403);
+});
+
+test('B. Multi-tenant isolation: cross-tenant access and forged tenant_id blocked', async () => {
+  const skyBranches = await ctx.request('GET', '/api/v1/branches', { token: skylineAdmin.token });
+  assert.equal(skyBranches.status, 200);
+  const bomBranchId = skyBranches.json.data[0].branch_id;
+
+  // Tenant A cannot access Tenant B branch, user, or roles
+  const crossBranch = await ctx.request('GET', `/api/v1/branches/${bomBranchId}`, {
+    token: wanderAdmin.token,
+  });
+  assert.equal(crossBranch.status, 404);
+
+  const crossUser = await ctx.request('GET', `/api/v1/users/${skylineAdmin.user.user_id}`, {
+    token: wanderAdmin.token,
+  });
+  assert.equal(crossUser.status, 404);
+
+  const crossRole = await ctx.request('GET', `/api/v1/roles/${skylineAdmin.role.role_id}`, {
+    token: wanderAdmin.token,
+  });
+  assert.equal(crossRole.status, 404);
+
+  // Cannot assign Tenant B role to Tenant A user
+  const crossRoleAssign = await ctx.request('POST', '/api/v1/users', {
+    token: wanderAdmin.token,
+    body: {
+      full_name: 'Cross Tenant Bad',
+      email: 'crossbad@wandernest.in',
+      password: 'Password@123',
+      role_id: skylineAdmin.role.role_id,
+    },
+  });
+  assert.ok([400, 404].includes(crossRoleAssign.status));
+
+  // Client-supplied spoofed tenant_id in body is rejected with 403
+  const spoofedPartyRes = await ctx.request('POST', '/api/v1/parties', {
+    token: wanderAdmin.token,
+    body: {
+      tenant_id: skylineAdmin.tenant.tenant_id,
+      party_type: 'customer',
+      party_name: 'Spoofed Customer',
+    },
+  });
+  assert.equal(spoofedPartyRes.status, 403);
+
+  // Valid party created by Tenant A is always stamped with Tenant A's authenticated tenant_id and invisible to Tenant B
+  const partyRes = await ctx.request('POST', '/api/v1/parties', {
+    token: wanderAdmin.token,
+    body: {
+      party_type: 'customer',
+      party_name: 'Isolation Customer',
+    },
+  });
+  assert.equal(partyRes.status, 201);
+  assert.equal(String(partyRes.json.data.tenant_id), String(wanderAdmin.tenant.tenant_id));
+
+  const skyCrossParty = await ctx.request('GET', `/api/v1/parties/${partyRes.json.data.party_id}`, {
+    token: skylineAdmin.token,
+  });
+  assert.equal(skyCrossParty.status, 404);
+});
+
+test('C. Branch isolation: branch-restricted manager restricted from other branches', async () => {
+  const branchesRes = await ctx.request('GET', '/api/v1/branches', { token: wanderAdmin.token });
+  const jaiBranch = branchesRes.json.data.find((b) => b.branch_code === 'JAI');
+  const udrBranch = branchesRes.json.data.find((b) => b.branch_code === 'UDR');
+  assert.ok(jaiBranch && udrBranch);
+
+  const partyRes = await ctx.request('POST', '/api/v1/parties', {
+    token: wanderAdmin.token,
+    body: { party_type: 'customer', party_name: 'Branch Test Guest' },
+  });
+  const partyId = partyRes.json.data.party_id;
+
+  // Admin creates enquiry in Udaipur branch
+  const udrEnq = await ctx.request('POST', '/api/v1/enquiries', {
+    token: wanderAdmin.token,
+    body: {
+      party_id: partyId,
+      branch_id: udrBranch.branch_id,
+      destination: 'Udaipur',
+    },
+  });
+  assert.equal(udrEnq.status, 201);
+
+  // Jaipur-restricted manager cannot read Udaipur enquiry
+  const managerGetUdr = await ctx.request('GET', `/api/v1/enquiries/${udrEnq.json.data.enquiry_id}`, {
+    token: wanderManager.token,
+  });
+  assert.equal(managerGetUdr.status, 403);
+
+  // Jaipur-restricted manager cannot create enquiry specifying Udaipur branch
+  const managerCreateUdr = await ctx.request('POST', '/api/v1/enquiries', {
+    token: wanderManager.token,
+    body: {
+      party_id: partyId,
+      branch_id: udrBranch.branch_id,
+      destination: 'Udaipur',
+    },
+  });
+  assert.equal(managerCreateUdr.status, 403);
+
+  // Jaipur-restricted manager CAN create in Jaipur
+  const managerCreateJai = await ctx.request('POST', '/api/v1/enquiries', {
+    token: wanderManager.token,
+    body: {
+      party_id: partyId,
+      branch_id: jaiBranch.branch_id,
+      destination: 'Jaipur',
+    },
+  });
+  assert.equal(managerCreateJai.status, 201);
+});
+
+test('D & P0. Quotas, legacy deprecation headers, and Platform Super Admin catalog/subscription controls', async () => {
+  // P0: Tenant Admin must NOT create global booking providers
+  const tenantCreateProvider = await ctx.request('POST', '/api/v1/providers', {
+    token: wanderAdmin.token,
+    body: { provider_code: 'ROGUE', provider_name: 'Rogue GDS', provider_type: 'Flight' },
+  });
+  assert.equal(tenantCreateProvider.status, 403);
+
+  // P0: Platform Super Admin CAN create global provider & plan
+  const platformCreateProvider = await ctx.request('POST', '/api/v1/providers', {
+    token: platformToken,
+    body: {
+      provider_code: 'SABRE_SANDBOX',
+      provider_name: 'Sabre Sandbox Adapter',
+      provider_type: 'GDS',
+      supported_services: ['Flight', 'Hotel'],
+    },
+  });
+  assert.equal(platformCreateProvider.status, 201);
+
+  // P0: Tenant Admin CANNOT self-provision active paid subscription
+  const plansRes = await ctx.request('GET', '/api/v1/plans', { token: skylineAdmin.token });
+  const entPlan = plansRes.json.data.find((p) => p.plan_name === 'Enterprise');
+  const selfSub = await ctx.request('POST', '/api/v1/subscriptions', {
+    token: skylineAdmin.token,
+    body: { plan_id: entPlan.plan_id },
+  });
+  assert.equal(selfSub.status, 403);
+
+  // Tenant Admin CAN submit a pending subscription request
+  const subReq = await ctx.request('POST', '/api/v1/subscriptions/request', {
+    token: skylineAdmin.token,
+    body: { plan_id: entPlan.plan_id },
+  });
+  assert.equal(subReq.status, 201);
+  assert.equal(subReq.json.data.subscription_status, 'pending');
+  assert.equal(subReq.json.data.payment_status, 'pending');
+
+  // Platform Super Admin activates pending subscription
+  const activated = await ctx.request(
+    'PATCH',
+    `/api/v1/subscriptions/${subReq.json.data.subscription_id}/activate`,
+    { token: platformToken, body: { payment_status: 'paid', replace_active: true } }
+  );
+  assert.equal(activated.status, 200);
+  assert.equal(activated.json.data.subscription_status, 'active');
+
+  // Enforce branch quota strictly using a tight quota plan on Skyline
+  const tightPlan = await ctx.request('POST', '/api/v1/plans', {
+    token: platformToken,
+    body: {
+      plan_name: 'TightQuotaTest',
+      price: 999,
+      billing_cycle: 'monthly',
+      branch_limit: 1,
+      user_limit: 2,
+      features: ['travel_operations', 'booking_integrations', 'sales_purchases', 'financial_management', 'accounting_taxation', 'reports'],
+    },
+  });
+  assert.equal(tightPlan.status, 201);
+
+  const assignTight = await ctx.request('POST', '/api/v1/subscriptions', {
+    token: platformToken,
+    body: {
+      tenant_id: skylineAdmin.tenant.tenant_id,
+      plan_id: tightPlan.json.data.plan_id,
+      replace_active: true,
+    },
+  });
+  assert.equal(assignTight.status, 201);
+
+  // Legacy /api/branches enforces quota & returns Deprecation header
+  const overBranch = await ctx.request('POST', '/api/branches', {
+    token: skylineAdmin.token,
+    body: { branch_code: 'PUN', branch_name: 'Pune Over Quota' },
+  });
+  assert.equal(overBranch.status, 403);
+  assert.equal(overBranch.headers.get('deprecation'), 'true');
+  assert.equal(overBranch.json.code, 'BRANCH_QUOTA_EXCEEDED');
+
+  // User quota: Skyline has 1 user; adding 2nd succeeds, adding 3rd blocked by user_limit=2
+  const user2 = await ctx.request('POST', '/api/users', {
+    token: skylineAdmin.token,
+    body: {
+      full_name: 'Skyline Second User',
+      email: 'second@skylinevoyages.in',
+      password: 'Password@123',
+      role_id: skylineAdmin.role.role_id,
+    },
+  });
+  assert.equal(user2.status, 201);
+  assert.equal(user2.headers.get('deprecation'), 'true');
+
+  const user3Over = await ctx.request('POST', '/api/v1/users', {
+    token: skylineAdmin.token,
+    body: {
+      full_name: 'Skyline Over Quota',
+      email: 'third@skylinevoyages.in',
+      password: 'Password@123',
+      role_id: skylineAdmin.role.role_id,
+    },
+  });
+  assert.equal(user3Over.status, 403);
+  assert.equal(user3Over.json.code, 'USER_QUOTA_EXCEEDED');
+
+  // Expired/cancelled subscription blocks booking & integration creation
+  await Subscription.updateMany(
+    { tenant_id: mongoose.Types.ObjectId.createFromHexString(skylineAdmin.tenant.tenant_id) },
+    { $set: { subscription_status: 'expired' } }
+  );
+  const noSubRes = await ctx.request('POST', '/api/v1/bookings', {
+    token: skylineAdmin.token,
+    body: { party_id: new mongoose.Types.ObjectId().toString(), services: [] },
+  });
+  assert.equal(noSubRes.status, 403);
+  assert.equal(noSubRes.json.code, 'SUBSCRIPTION_REQUIRED');
+
+  const noSubInteg = await ctx.request('POST', '/api/v1/integrations', {
+    token: skylineAdmin.token,
+    body: { provider_id: new mongoose.Types.ObjectId().toString() },
+  });
+  assert.equal(noSubInteg.status, 403);
+});

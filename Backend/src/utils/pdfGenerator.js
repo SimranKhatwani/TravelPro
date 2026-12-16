@@ -281,3 +281,169 @@ export async function generateReportPdf({
     }
   });
 }
+
+/**
+ * Generate a downloadable Purchase Bill PDF buffer.
+ */
+export async function generatePurchaseBillPdf({ tenant, branch, bill, items = [], party }) {
+  return renderPdfToBuffer((doc) => {
+    drawBusinessHeader(doc, {
+      tenant,
+      branch,
+      title: 'PURCHASE BILL',
+      subtitle: `Bill #: ${bill.bill_number} | Status: ${String(bill.status).toUpperCase()}`,
+    });
+
+    doc.fontSize(10).fillColor('#0f172a').text(`Supplier: ${party?.party_name || '-'}`);
+    doc.fontSize(9).fillColor('#475569');
+    if (party?.billing_address) doc.text(party.billing_address);
+    if (party?.GSTIN) doc.text(`Supplier GSTIN: ${party.GSTIN}`);
+    if (bill.vendor_bill_reference) doc.text(`Vendor Bill Ref: ${bill.vendor_bill_reference}`);
+    doc.text(
+      `Bill Date: ${formatDate(bill.bill_date)}  |  Due Date: ${formatDate(bill.due_date)}  |  Place of Supply: ${bill.place_of_supply || '-'}`
+    );
+    if (bill.booking_id?.booking_number) {
+      doc.text(`Booking Ref: ${bill.booking_id.booking_number}`);
+    }
+
+    doc.moveDown(1);
+
+    const startX = 40;
+    let y = doc.y;
+    doc.rect(startX, y, doc.page.width - 80, 20).fill('#f1f5f9');
+    doc.fillColor('#0f172a').fontSize(8.5);
+    doc.text('#', startX + 5, y + 6, { width: 20 });
+    doc.text('Description / SAC', startX + 25, y + 6, { width: 190 });
+    doc.text('Qty', startX + 220, y + 6, { width: 30, align: 'right' });
+    doc.text('Rate', startX + 255, y + 6, { width: 70, align: 'right' });
+    doc.text('Taxable', startX + 330, y + 6, { width: 70, align: 'right' });
+    doc.text('GST', startX + 405, y + 6, { width: 55, align: 'right' });
+    doc.text('Total', startX + 465, y + 6, { width: 50, align: 'right' });
+
+    y += 24;
+    items.forEach((item, idx) => {
+      if (y > doc.page.height - 140) {
+        doc.addPage();
+        y = 50;
+      }
+      doc.fillColor('#1e293b').fontSize(8.5);
+      doc.text(String(idx + 1), startX + 5, y, { width: 20 });
+      doc.text(`${item.description} (SAC ${item.sac_code || '-'})`, startX + 25, y, { width: 190 });
+      doc.text(String(item.quantity), startX + 220, y, { width: 30, align: 'right' });
+      doc.text(round2(item.unit_price).toFixed(2), startX + 255, y, { width: 70, align: 'right' });
+      doc.text(round2(item.taxable_amount).toFixed(2), startX + 330, y, { width: 70, align: 'right' });
+      doc.text(
+        `${round2(item.tax_amount).toFixed(2)} (${item.tax_rate}%)`,
+        startX + 405,
+        y,
+        { width: 55, align: 'right' }
+      );
+      doc.text(round2(item.line_total).toFixed(2), startX + 465, y, { width: 50, align: 'right' });
+      y += 20;
+    });
+
+    doc.moveTo(40, y + 4).lineTo(doc.page.width - 40, y + 4).strokeColor('#cbd5e1').stroke();
+    doc.y = y + 12;
+
+    const summaryX = 330;
+    doc.fontSize(9).fillColor('#0f172a');
+    doc.text(`Subtotal: ${formatMoney(bill.subtotal)}`, summaryX, doc.y, { align: 'right', width: 185 });
+    doc.text(`Discount: ${formatMoney(bill.discount_amount)}`, summaryX, doc.y, { align: 'right', width: 185 });
+    doc.text(`Taxable Value: ${formatMoney(bill.taxable_amount)}`, summaryX, doc.y, { align: 'right', width: 185 });
+    if (bill.is_intra_state) {
+      doc.text(`CGST (Input): ${formatMoney(bill.cgst_amount)}`, summaryX, doc.y, { align: 'right', width: 185 });
+      doc.text(`SGST (Input): ${formatMoney(bill.sgst_amount)}`, summaryX, doc.y, { align: 'right', width: 185 });
+    } else {
+      doc.text(`IGST (Input): ${formatMoney(bill.igst_amount)}`, summaryX, doc.y, { align: 'right', width: 185 });
+    }
+    if (bill.tds_amount > 0) {
+      doc.text(`Less TDS (${bill.tds_rate}%): ${formatMoney(bill.tds_amount)}`, summaryX, doc.y, { align: 'right', width: 185 });
+    }
+    doc.fontSize(11).fillColor('#0f766e').text(`Net Payable: ${formatMoney(bill.net_payable_amount)}`, summaryX, doc.y + 4, { align: 'right', width: 185 });
+    doc.fontSize(9).fillColor('#334155');
+    doc.text(`Paid Amount: ${formatMoney(bill.paid_amount)}`, summaryX, doc.y + 2, { align: 'right', width: 185 });
+    doc.text(`Outstanding Balance: ${formatMoney(bill.outstanding_amount)}`, summaryX, doc.y, { align: 'right', width: 185 });
+  });
+}
+
+/**
+ * Generate a downloadable Travel Quotation PDF buffer.
+ */
+export async function generateQuotationPdf({ tenant, branch, quotation, items = [], party }) {
+  return renderPdfToBuffer((doc) => {
+    drawBusinessHeader(doc, {
+      tenant,
+      branch,
+      title: 'TRAVEL QUOTATION',
+      subtitle: `Quotation #: ${quotation.quotation_number} | Rev ${quotation.revision_number || 1} | Status: ${String(quotation.quotation_status).toUpperCase()}`,
+    });
+
+    doc.fontSize(10).fillColor('#0f172a').text(`Prepared For: ${party?.party_name || '-'}`);
+    doc.fontSize(9).fillColor('#475569');
+    if (party?.email || party?.phone) {
+      doc.text([party.email, party.phone].filter(Boolean).join(' | '));
+    }
+    doc.text(
+      `Quotation Date: ${formatDate(quotation.quotation_date)}  |  Valid Until: ${formatDate(quotation.validity_date)}`
+    );
+    if (quotation.enquiry_id?.enquiry_number) {
+      doc.text(
+        `Enquiry Ref: ${quotation.enquiry_id.enquiry_number}${quotation.enquiry_id.destination ? ` | Destination: ${quotation.enquiry_id.destination}` : ''}`
+      );
+    }
+
+    doc.moveDown(1);
+
+    const startX = 40;
+    let y = doc.y;
+    doc.rect(startX, y, doc.page.width - 80, 20).fill('#f1f5f9');
+    doc.fillColor('#0f172a').fontSize(8.5);
+    doc.text('#', startX + 5, y + 6, { width: 20 });
+    doc.text('Service & Description', startX + 25, y + 6, { width: 200 });
+    doc.text('Qty', startX + 230, y + 6, { width: 30, align: 'right' });
+    doc.text('Unit Price', startX + 265, y + 6, { width: 65, align: 'right' });
+    doc.text('Discount', startX + 335, y + 6, { width: 55, align: 'right' });
+    doc.text('GST', startX + 395, y + 6, { width: 55, align: 'right' });
+    doc.text('Total', startX + 455, y + 6, { width: 60, align: 'right' });
+
+    y += 24;
+    items.forEach((item, idx) => {
+      if (y > doc.page.height - 140) {
+        doc.addPage();
+        y = 50;
+      }
+      doc.fillColor('#1e293b').fontSize(8.5);
+      doc.text(String(idx + 1), startX + 5, y, { width: 20 });
+      doc.text(`${item.service_type}: ${item.description}`, startX + 25, y, { width: 200 });
+      doc.text(String(item.quantity), startX + 230, y, { width: 30, align: 'right' });
+      doc.text(round2(item.selling_price).toFixed(2), startX + 265, y, { width: 65, align: 'right' });
+      doc.text(round2(item.discount).toFixed(2), startX + 335, y, { width: 55, align: 'right' });
+      doc.text(
+        `${round2(item.tax_amount).toFixed(2)} (${item.tax_rate}%)`,
+        startX + 395,
+        y,
+        { width: 55, align: 'right' }
+      );
+      doc.text(round2(item.total_amount).toFixed(2), startX + 455, y, { width: 60, align: 'right' });
+      y += 20;
+    });
+
+    doc.moveTo(40, y + 4).lineTo(doc.page.width - 40, y + 4).strokeColor('#cbd5e1').stroke();
+    doc.y = y + 12;
+
+    const summaryX = 330;
+    doc.fontSize(9).fillColor('#0f172a');
+    doc.text(`Subtotal: ${formatMoney(quotation.subtotal)}`, summaryX, doc.y, { align: 'right', width: 185 });
+    doc.text(`Discount: ${formatMoney(quotation.discount)}`, summaryX, doc.y, { align: 'right', width: 185 });
+    doc.text(`CGST: ${formatMoney(quotation.cgst_amount)}`, summaryX, doc.y, { align: 'right', width: 185 });
+    doc.text(`SGST: ${formatMoney(quotation.sgst_amount)}`, summaryX, doc.y, { align: 'right', width: 185 });
+    doc.text(`IGST: ${formatMoney(quotation.igst_amount)}`, summaryX, doc.y, { align: 'right', width: 185 });
+    doc.fontSize(11).fillColor('#0f766e').text(`Total Quote: ${formatMoney(quotation.total_amount)}`, summaryX, doc.y + 4, { align: 'right', width: 185 });
+
+    if (quotation.terms_and_conditions) {
+      doc.moveDown(1.5);
+      doc.fontSize(9).fillColor('#0f172a').text('Terms & Conditions:', 40);
+      doc.fontSize(8.5).fillColor('#475569').text(quotation.terms_and_conditions, 40);
+    }
+  });
+}

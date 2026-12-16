@@ -6,8 +6,10 @@ import { enforceBranchAccess } from '../middlewares/branchAccess.js';
 import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
 import { validateObjectId } from '../middlewares/validateObjectId.js';
 import {
+  buildQuotationPdf,
   convertQuotationToBooking,
   createQuotation,
+  deleteDraftQuotation,
   getQuotationById,
   listQuotations,
   reviseQuotation,
@@ -47,6 +49,26 @@ router.get(
         queryParams: req.query,
       });
       res.status(200).json({ success: true, data: result.items, pagination: result.pagination });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get(
+  '/:id/pdf',
+  validateObjectId('id'),
+  authorizePermission(MODULES.TRAVEL_OPERATIONS, ACTIONS.VIEW),
+  async (req, res, next) => {
+    try {
+      const { buffer, filename } = await buildQuotationPdf({
+        tenantId: req.user.tenant_id,
+        quotationId: req.params.id,
+        branchScope: req.branchScope || null,
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.status(200).send(buffer);
     } catch (err) {
       next(err);
     }
@@ -125,6 +147,25 @@ router.post(
         payload: req.body,
       });
       res.status(201).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete(
+  '/:id',
+  validateObjectId('id'),
+  authorizePermission(MODULES.TRAVEL_OPERATIONS, ACTIONS.DELETE),
+  async (req, res, next) => {
+    try {
+      const result = await deleteDraftQuotation({
+        tenantId: req.user.tenant_id,
+        quotationId: req.params.id,
+        branchScope: req.branchScope || null,
+        actorUserId: req.user.user_id,
+      });
+      res.status(200).json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

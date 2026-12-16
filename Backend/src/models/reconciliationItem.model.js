@@ -5,6 +5,11 @@ const { Schema } = mongoose;
 
 const reconciliationItemSchema = createEntitySchema(
   {
+    tenant_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Tenant',
+      default: null,
+    },
     reconciliation_id: {
       type: Schema.Types.ObjectId,
       ref: 'BankReconciliation',
@@ -29,6 +34,9 @@ const reconciliationItemSchema = createEntitySchema(
   },
   { pk: 'reconciliation_item_id', collection: 'reconciliation_items' }
 );
+
+reconciliationItemSchema.index({ tenant_id: 1, reconciliation_id: 1, match_status: 1 });
+reconciliationItemSchema.index({ tenant_id: 1, matched_transaction_id: 1 });
 
 export const ReconciliationItem =
   mongoose.models.ReconciliationItem ||

@@ -12,7 +12,8 @@ import { recordAuditLog } from './auditLog.service.js';
 import { Booking } from '../models/booking.model.js';
 import { BookingService } from '../models/bookingService.model.js';
 import { Branch } from '../models/branch.model.js';
-import { createAndPostSystemJournal } from './journalEntry.service.js';
+import { JournalEntry } from '../models/journalEntry.model.js';
+import { createAndPostSystemJournal, reverseJournalEntryInSession } from './journalEntry.service.js';
 import { dispatchChannelNotifications } from './notificationDelivery.service.js';
 import { Party } from '../models/party.model.js';
 import { getOrCreateTenantSettings } from './setting.service.js';
@@ -210,6 +211,7 @@ export async function createSalesInvoiceInSession({
 
   const createdItems = await SalesInvoiceItem.insertMany(
     taxCalc.items.map((item) => ({
+      tenant_id: toObjectId(tenantId),
       invoice_id: invoice._id,
       service_type: item.service_type,
       sac_code: item.sac_code,
@@ -350,6 +352,218 @@ export async function issueDraftSalesInvoice({ tenantId, invoiceId, branchScope,
 
     const journal = await postSalesInvoiceJournal(invoice, items, actorUserId, session);
     return { ...invoice.toJSON(), journal: journal.entry };
+  });
+}
+
+export async function updateDraftSalesInvoice({
+  tenantId,
+  invoiceId,
+  branchScope,
+  actorUserId,
+  payload = {},
+}) {
+  return withTransaction(async (session) => {
+    const q = SalesInvoice.findOne({ _id: toObjectId(invoiceId), tenant_id: toObjectId(tenantId) });
+    if (session) q.session(session);
+    const invoice = await q;
+
+    if (!invoice) throw new AppError('Sales invoice not found', 404, 'INVOICE_NOT_FOUND');
+    if (branchScope && !sameObjectId(invoice.branch_id, branchScope)) {
+      throw new AppError('Forbidden: invoice belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+    }
+    if (invoice.invoice_status !== 'draft') {
+      throw new AppError(
+        'Only draft sales invoices can be edited. Use adjustment notes or cancellation for issued invoices.',
+        400,
+        'INVOICE_NOT_EDITABLE'
+      );
+    }
+
+    let partyId = invoice.party_id;
+    let party = null;
+    if (payload.party_id) {
+      party = await validatePartyRef(tenantId, payload.party_id, ['customer', 'corporate', 'agent'], session);
+      partyId = party._id;
+    } else {
+      party = await validatePartyRef(tenantId, partyId, ['customer', 'corporate', 'agent'], session);
+    }
+
+    let branchId = invoice.branch_id;
+    if (payload.branch_id !== undefined) {
+      const branch = await validateBranchRef(tenantId, payload.branch_id, branchScope, session);
+      branchId = branch ? branch._id : null;
+    }
+
+    let itemsInput = payload.items;
+    if (itemsInput !== undefined && (!Array.isArray(itemsInput) || itemsInput.length === 0)) {
+      throw new AppError('Sales invoice must include at least one line item', 400, 'VALIDATION_ERROR');
+    }
+    if (!itemsInput) {
+      const existingItemsQ = SalesInvoiceItem.find({ invoice_id: invoice._id });
+      if (session) existingItemsQ.session(session);
+      const existingItems = await existingItemsQ;
+      itemsInput = existingItems.map((i) => ({
+        service_type: i.service_type,
+        description: i.description,
+        quantity: i.quantity,
+        unit_price: i.unit_price,
+        discount: i.discount,
+        tax_rate: i.tax_rate,
+      }));
+    }
+
+    const settings = await getOrCreateTenantSettings(tenantId);
+    const applyTcs = payload.apply_tcs !== undefined ? Boolean(payload.apply_tcs) : invoice.tcs_rate > 0;
+    const tcsRate = payload.tcs_rate !== undefined ? Number(payload.tcs_rate) : invoice.tcs_rate;
+    const taxCalc = calculateDocumentTaxes({
+      items: itemsInput,
+      companyState: settings.company_state,
+      companyStateCode: settings.company_state_code,
+      placeOfSupply: payload.place_of_supply || invoice.place_of_supply || party.state || settings.company_state,
+      placeOfSupplyCode: payload.place_of_supply_code || party.state_code || '',
+      applyTcs,
+      tcsRate,
+      customTaxRules: settings.tax_rules || {},
+    });
+
+    invoice.party_id = partyId;
+    invoice.branch_id = branchId;
+    if (payload.invoice_date !== undefined) invoice.invoice_date = payload.invoice_date;
+    if (payload.due_date !== undefined) invoice.due_date = payload.due_date;
+    if (payload.notes !== undefined) invoice.notes = payload.notes;
+    invoice.place_of_supply = taxCalc.place_of_supply;
+    invoice.is_intra_state = taxCalc.is_intra_state;
+    invoice.subtotal = taxCalc.subtotal;
+    invoice.discount_amount = taxCalc.discount_amount;
+    invoice.taxable_amount = taxCalc.taxable_amount;
+    invoice.cgst_amount = taxCalc.cgst_amount;
+    invoice.sgst_amount = taxCalc.sgst_amount;
+    invoice.igst_amount = taxCalc.igst_amount;
+    invoice.total_tax = taxCalc.total_tax;
+    invoice.tcs_rate = taxCalc.tcs_rate;
+    invoice.tcs_amount = taxCalc.tcs_amount;
+    invoice.round_off = taxCalc.round_off;
+    invoice.grand_total = taxCalc.grand_total;
+    invoice.outstanding_amount = 0;
+
+    const opts = session ? { session } : undefined;
+    await invoice.save(opts);
+
+    await SalesInvoiceItem.deleteMany({ invoice_id: invoice._id }, opts);
+    const updatedItems = await SalesInvoiceItem.insertMany(
+      taxCalc.items.map((item) => ({
+        tenant_id: toObjectId(tenantId),
+        invoice_id: invoice._id,
+        service_type: item.service_type,
+        sac_code: item.sac_code,
+        description: item.description || item.service_type,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+        discount: item.discount,
+        taxable_amount: item.taxable_amount,
+        tax_rate: item.tax_rate,
+        cgst_amount: item.cgst_amount,
+        sgst_amount: item.sgst_amount,
+        igst_amount: item.igst_amount,
+        tax_amount: item.tax_amount,
+        line_total: item.line_total,
+      })),
+      opts
+    );
+
+    await recordAuditLog({
+      tenantId,
+      branchId: invoice.branch_id,
+      userId: actorUserId,
+      module: 'sales_purchases',
+      action: 'update_draft_sales_invoice',
+      entityType: 'SalesInvoice',
+      entityId: invoice._id,
+      summary: `Updated draft sales invoice ${invoice.invoice_number} (total ${invoice.grand_total})`,
+      session,
+    });
+
+    return {
+      ...invoice.toJSON(),
+      items: updatedItems.map((i) => i.toJSON()),
+    };
+  });
+}
+
+export async function cancelSalesInvoice({
+  tenantId,
+  invoiceId,
+  branchScope,
+  actorUserId,
+  reason = '',
+}) {
+  return withTransaction(async (session) => {
+    const q = SalesInvoice.findOne({ _id: toObjectId(invoiceId), tenant_id: toObjectId(tenantId) });
+    if (session) q.session(session);
+    const invoice = await q;
+
+    if (!invoice) throw new AppError('Sales invoice not found', 404, 'INVOICE_NOT_FOUND');
+    if (branchScope && !sameObjectId(invoice.branch_id, branchScope)) {
+      throw new AppError('Forbidden: invoice belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+    }
+    if (invoice.invoice_status === 'cancelled') {
+      throw new AppError('Sales invoice is already cancelled', 400, 'ALREADY_CANCELLED');
+    }
+    if (invoice.amount_paid > 0.01 || invoice.credited_amount > 0.01) {
+      throw new AppError(
+        'Cannot cancel an invoice with recorded payments or credit notes. Refund payments before cancellation.',
+        400,
+        'INVOICE_HAS_SETTLEMENTS'
+      );
+    }
+
+    let reversalJournal = null;
+    const postedJournalQ = JournalEntry.findOne({
+      tenant_id: toObjectId(tenantId),
+      source_type: 'SalesInvoice',
+      source_id: invoice._id,
+      status: 'posted',
+    });
+    if (session) postedJournalQ.session(session);
+    const postedJournal = await postedJournalQ;
+
+    if (postedJournal) {
+      const reversed = await reverseJournalEntryInSession({
+        tenantId,
+        entryId: postedJournal._id,
+        branchScope: null,
+        actorUserId,
+        reason: reason || `Cancelled Sales Invoice ${invoice.invoice_number}`,
+        session,
+      });
+      reversalJournal = reversed.reversal_entry;
+    }
+
+    invoice.invoice_status = 'cancelled';
+    invoice.outstanding_amount = 0;
+    if (reason) {
+      invoice.notes = invoice.notes
+        ? `${invoice.notes}\nCancellation reason: ${reason}`
+        : `Cancellation reason: ${reason}`;
+    }
+    await invoice.save(session ? { session } : undefined);
+
+    await recordAuditLog({
+      tenantId,
+      branchId: invoice.branch_id,
+      userId: actorUserId,
+      module: 'sales_purchases',
+      action: 'cancel_sales_invoice',
+      entityType: 'SalesInvoice',
+      entityId: invoice._id,
+      summary: `Cancelled sales invoice ${invoice.invoice_number}${reason ? `: ${reason}` : ''}`,
+      session,
+    });
+
+    return {
+      ...invoice.toJSON(),
+      reversal_journal: reversalJournal,
+    };
   });
 }
 

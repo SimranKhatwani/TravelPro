@@ -13,8 +13,11 @@ import { dispatchChannelNotifications } from './notificationDelivery.service.js'
 import { Party } from '../models/party.model.js';
 import { SalesInvoice } from '../models/salesInvoice.model.js';
 import { ensureBookingSalesInvoiceInSession } from './salesInvoice.service.js';
+import { TransactionAllocation } from '../models/transactionAllocation.model.js';
 import { Tenant } from '../models/tenant.model.js';
 import { DEMO_PAYMENT_METHODS, Payment } from '../models/payment.model.js';
+import { buildDateRangeFilter } from '../utils/financialYear.js';
+import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 
 const FORBIDDEN_PAYMENT_SECRET_KEYS = [
   'card_number',
@@ -463,6 +466,67 @@ export async function refundDemoPayment({
         : 'PARTIALLY_REFUNDED';
     await payment.save(opts);
 
+    // Offset original TransactionAllocation records with negative refund_reversal records (preserving history)
+    const createdRefundAllocations = [];
+    if (payment.financial_transaction_id) {
+      const origAllocQuery = TransactionAllocation.find({
+        tenant_id: toObjectId(tenantId),
+        transaction_id: payment.financial_transaction_id,
+        allocation_type: { $ne: 'refund_reversal' },
+      }).sort({ createdAt: 1 });
+      if (session) origAllocQuery.session(session);
+      const originalAllocations = await origAllocQuery;
+
+      let remainingToReverse = refundAmt;
+      for (const origAlloc of originalAllocations) {
+        if (remainingToReverse <= 0) break;
+
+        const existingForRefundQuery = TransactionAllocation.findOne({
+          tenant_id: toObjectId(tenantId),
+          source_refund_transaction_id: transactionDoc._id,
+          parent_allocation_id: origAlloc._id,
+        });
+        if (session) existingForRefundQuery.session(session);
+        const dupReversal = await existingForRefundQuery;
+        if (dupReversal) continue;
+
+        const priorRevQuery = TransactionAllocation.find({
+          tenant_id: toObjectId(tenantId),
+          parent_allocation_id: origAlloc._id,
+          allocation_type: 'refund_reversal',
+        });
+        if (session) priorRevQuery.session(session);
+        const priorReversals = await priorRevQuery;
+
+        const alreadyReversed = round2(
+          priorReversals.reduce((sum, rev) => sum + Math.abs(Number(rev.allocated_amount || 0)), 0)
+        );
+        const availableToReverse = round2(Math.max(0, origAlloc.allocated_amount - alreadyReversed));
+        const reverseAmt = round2(Math.min(remainingToReverse, availableToReverse));
+        if (reverseAmt <= 0) continue;
+
+        const [revAlloc] = await TransactionAllocation.create(
+          [
+            {
+              tenant_id: toObjectId(tenantId),
+              transaction_id: origAlloc.transaction_id,
+              target_type: origAlloc.target_type,
+              target_invoice_id: origAlloc.target_invoice_id,
+              target_bill_id: origAlloc.target_bill_id,
+              allocation_type: 'refund_reversal',
+              parent_allocation_id: origAlloc._id,
+              source_refund_transaction_id: transactionDoc._id,
+              allocated_amount: -reverseAmt,
+              created_by: toObjectId(actorUserId),
+            },
+          ],
+          opts
+        );
+        createdRefundAllocations.push(revAlloc.toJSON());
+        remainingToReverse = round2(remainingToReverse - reverseAmt);
+      }
+    }
+
     if (payment.invoice_id) {
       const iq = SalesInvoice.findOne({ _id: payment.invoice_id, tenant_id: toObjectId(tenantId) });
       if (session) iq.session(session);
@@ -506,8 +570,62 @@ export async function refundDemoPayment({
     return {
       payment: payment.toJSON(),
       refund_transaction: transactionDoc.toJSON(),
+      refund_allocations: createdRefundAllocations,
     };
   });
+}
+
+export async function listPayments({ tenantId, branchScope = null, queryParams = {} }) {
+  assertDemoModeEnabled();
+  const filter = { tenant_id: toObjectId(tenantId) };
+
+  if (branchScope) {
+    filter.branch_id = toObjectId(branchScope);
+  } else if (queryParams.branch_id && isValidObjectId(queryParams.branch_id)) {
+    filter.branch_id = toObjectId(queryParams.branch_id);
+  }
+
+  if (queryParams.booking_id && isValidObjectId(queryParams.booking_id)) {
+    filter.booking_id = toObjectId(queryParams.booking_id);
+  }
+  if (queryParams.invoice_id && isValidObjectId(queryParams.invoice_id)) {
+    filter.invoice_id = toObjectId(queryParams.invoice_id);
+  }
+  if (queryParams.party_id && isValidObjectId(queryParams.party_id)) {
+    filter.party_id = toObjectId(queryParams.party_id);
+  }
+  if (queryParams.status) {
+    filter.status = String(queryParams.status).toUpperCase();
+  }
+  if (queryParams.payment_method) {
+    filter.payment_method = String(queryParams.payment_method);
+  }
+  if (queryParams.search) {
+    const regex = new RegExp(String(queryParams.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    filter.$or = [{ payment_reference: regex }, { receipt_number: regex }];
+  }
+
+  const dateRange = buildDateRangeFilter(queryParams);
+  if (dateRange) {
+    filter.createdAt = dateRange;
+  }
+
+  const { page, limit, skip, sort } = parsePagination(queryParams, { createdAt: -1 });
+  const [items, total] = await Promise.all([
+    Payment.find(filter)
+      .populate('booking_id', 'booking_number total_amount amount_paid balance_amount booking_status')
+      .populate('invoice_id', 'invoice_number grand_total amount_paid outstanding_amount invoice_status')
+      .populate('party_id', 'party_name email phone')
+      .sort(sort)
+      .skip(skip)
+      .limit(limit),
+    Payment.countDocuments(filter),
+  ]);
+
+  return {
+    items: items.map((p) => p.toJSON()),
+    pagination: buildPaginationMeta(total, page, limit),
+  };
 }
 
 export async function getPaymentById({ tenantId, paymentId, branchScope = null }) {

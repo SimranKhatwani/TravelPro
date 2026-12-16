@@ -5,6 +5,11 @@ const { Schema } = mongoose;
 
 const journalLineSchema = createEntitySchema(
   {
+    tenant_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Tenant',
+      default: null,
+    },
     journal_entry_id: {
       type: Schema.Types.ObjectId,
       ref: 'JournalEntry',
@@ -40,6 +45,10 @@ const journalLineSchema = createEntitySchema(
   },
   { pk: 'journal_line_id', collection: 'journal_lines' }
 );
+
+journalLineSchema.index({ tenant_id: 1, journal_entry_id: 1 });
+journalLineSchema.index({ tenant_id: 1, account_id: 1 });
+journalLineSchema.index({ tenant_id: 1, party_id: 1 });
 
 export const JournalLine =
   mongoose.models.JournalLine || mongoose.model('JournalLine', journalLineSchema);

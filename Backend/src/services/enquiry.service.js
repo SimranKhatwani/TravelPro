@@ -11,8 +11,11 @@ import {
 import { withTransaction } from '../utils/withTransaction.js';
 import { recordAuditLog } from './auditLog.service.js';
 import { getOrCreateTenantSettings } from './setting.service.js';
+import { Booking } from '../models/booking.model.js';
 import { Enquiry } from '../models/enquiry.model.js';
 import { EnquiryItem } from '../models/enquiryItem.model.js';
+import { Quotation } from '../models/quotation.model.js';
+import { QuotationItem } from '../models/quotationItem.model.js';
 
 const ALLOWED_TRANSITIONS = {
   new: ['in_progress', 'quoted', 'lost', 'cancelled'],
@@ -80,6 +83,7 @@ export async function createEnquiry({
     let createdItems = [];
     if (Array.isArray(items) && items.length > 0) {
       const itemDocs = items.map((item) => ({
+        tenant_id: toObjectId(tenantId),
         enquiry_id: enquiry._id,
         service_type: item.service_type || 'Other',
         description: item.description || item.service_type || 'Travel requirement',
@@ -175,6 +179,7 @@ export async function addEnquiryItem({ tenantId, enquiryId, branchScope, payload
   }
 
   const item = await EnquiryItem.create({
+    tenant_id: toObjectId(tenantId),
     enquiry_id: enquiry._id,
     service_type: payload.service_type || 'Other',
     description: payload.description || payload.service_type || 'Travel requirement',
@@ -266,4 +271,180 @@ export async function updateEnquiryStatus({ tenantId, enquiryId, branchScope, ac
   });
 
   return enquiry.toJSON();
+}
+
+export async function updateEnquiryItem({
+  tenantId,
+  enquiryId,
+  itemId,
+  branchScope,
+  actorUserId,
+  payload = {},
+}) {
+  const enquiry = await Enquiry.findOne({
+    _id: toObjectId(enquiryId),
+    tenant_id: toObjectId(tenantId),
+  });
+  if (!enquiry) throw new AppError('Enquiry not found', 404, 'ENQUIRY_NOT_FOUND');
+  if (branchScope && !sameObjectId(enquiry.branch_id, branchScope)) {
+    throw new AppError('Forbidden: enquiry belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+  if (['converted', 'cancelled'].includes(enquiry.enquiry_status)) {
+    throw new AppError(
+      `Cannot edit items on an enquiry with status "${enquiry.enquiry_status}"`,
+      400,
+      'ENQUIRY_LOCKED'
+    );
+  }
+
+  const item = await EnquiryItem.findOne({
+    _id: toObjectId(itemId),
+    enquiry_id: enquiry._id,
+  });
+  if (!item) throw new AppError('Enquiry item not found', 404, 'ENQUIRY_ITEM_NOT_FOUND');
+
+  const allowedFields = [
+    'service_type',
+    'description',
+    'origin',
+    'destination',
+    'check_in_date',
+    'check_out_date',
+    'quantity',
+    'preferences',
+  ];
+  for (const field of allowedFields) {
+    if (payload[field] !== undefined) {
+      item[field] = field === 'quantity' ? Number(payload[field]) : payload[field];
+    }
+  }
+  item.tenant_id = toObjectId(tenantId);
+  await item.save();
+
+  await recordAuditLog({
+    tenantId,
+    branchId: enquiry.branch_id,
+    userId: actorUserId,
+    module: 'travel_operations',
+    action: 'update_enquiry_item',
+    entityType: 'EnquiryItem',
+    entityId: item._id,
+    summary: `Updated item on enquiry ${enquiry.enquiry_number}`,
+  });
+
+  return item.toJSON();
+}
+
+export async function deleteEnquiryItem({
+  tenantId,
+  enquiryId,
+  itemId,
+  branchScope,
+  actorUserId,
+}) {
+  const enquiry = await Enquiry.findOne({
+    _id: toObjectId(enquiryId),
+    tenant_id: toObjectId(tenantId),
+  });
+  if (!enquiry) throw new AppError('Enquiry not found', 404, 'ENQUIRY_NOT_FOUND');
+  if (branchScope && !sameObjectId(enquiry.branch_id, branchScope)) {
+    throw new AppError('Forbidden: enquiry belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+  if (['converted', 'cancelled'].includes(enquiry.enquiry_status)) {
+    throw new AppError(
+      `Cannot delete items on an enquiry with status "${enquiry.enquiry_status}"`,
+      400,
+      'ENQUIRY_LOCKED'
+    );
+  }
+
+  const item = await EnquiryItem.findOne({
+    _id: toObjectId(itemId),
+    enquiry_id: enquiry._id,
+  });
+  if (!item) throw new AppError('Enquiry item not found', 404, 'ENQUIRY_ITEM_NOT_FOUND');
+
+  const linkedQuoteItem = await QuotationItem.findOne({ enquiry_item_id: item._id });
+  if (linkedQuoteItem) {
+    throw new AppError(
+      'Cannot delete enquiry item referenced by an existing quotation item',
+      409,
+      'ENQUIRY_ITEM_IN_USE'
+    );
+  }
+
+  await EnquiryItem.deleteOne({ _id: item._id });
+
+  await recordAuditLog({
+    tenantId,
+    branchId: enquiry.branch_id,
+    userId: actorUserId,
+    module: 'travel_operations',
+    action: 'delete_enquiry_item',
+    entityType: 'EnquiryItem',
+    entityId: item._id,
+    summary: `Deleted item from enquiry ${enquiry.enquiry_number}`,
+  });
+
+  return { deleted: true, enquiry_item_id: item._id };
+}
+
+export async function deleteDraftEnquiry({
+  tenantId,
+  enquiryId,
+  branchScope,
+  actorUserId,
+}) {
+  return withTransaction(async (session) => {
+    const eq = Enquiry.findOne({ _id: toObjectId(enquiryId), tenant_id: toObjectId(tenantId) });
+    if (session) eq.session(session);
+    const enquiry = await eq;
+
+    if (!enquiry) throw new AppError('Enquiry not found', 404, 'ENQUIRY_NOT_FOUND');
+    if (branchScope && !sameObjectId(enquiry.branch_id, branchScope)) {
+      throw new AppError('Forbidden: enquiry belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+    }
+    if (!['new', 'in_progress'].includes(enquiry.enquiry_status)) {
+      throw new AppError(
+        `Only draft/open enquiries ("new" or "in_progress") can be deleted (current status: "${enquiry.enquiry_status}")`,
+        400,
+        'ENQUIRY_NOT_DELETABLE'
+      );
+    }
+
+    const [linkedQuotation, linkedBooking] = await Promise.all([
+      (session
+        ? Quotation.findOne({ tenant_id: toObjectId(tenantId), enquiry_id: enquiry._id }).session(session)
+        : Quotation.findOne({ tenant_id: toObjectId(tenantId), enquiry_id: enquiry._id })),
+      (session
+        ? Booking.findOne({ tenant_id: toObjectId(tenantId), enquiry_id: enquiry._id }).session(session)
+        : Booking.findOne({ tenant_id: toObjectId(tenantId), enquiry_id: enquiry._id })),
+    ]);
+
+    if (linkedQuotation || linkedBooking) {
+      throw new AppError(
+        'Cannot delete enquiry that is already linked to a quotation or booking',
+        409,
+        'ENQUIRY_HAS_DOWNSTREAM_RECORDS'
+      );
+    }
+
+    const opts = session ? { session } : undefined;
+    await EnquiryItem.deleteMany({ enquiry_id: enquiry._id }, opts);
+    await Enquiry.deleteOne({ _id: enquiry._id }, opts);
+
+    await recordAuditLog({
+      tenantId,
+      branchId: enquiry.branch_id,
+      userId: actorUserId,
+      module: 'travel_operations',
+      action: 'delete_draft_enquiry',
+      entityType: 'Enquiry',
+      entityId: enquiry._id,
+      summary: `Deleted draft enquiry ${enquiry.enquiry_number}`,
+      session,
+    });
+
+    return { deleted: true, enquiry_id: enquiry._id };
+  });
 }

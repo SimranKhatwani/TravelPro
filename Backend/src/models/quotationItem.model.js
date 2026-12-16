@@ -6,6 +6,11 @@ const { Schema } = mongoose;
 
 const quotationItemSchema = createEntitySchema(
   {
+    tenant_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Tenant',
+      default: null,
+    },
     quotation_id: {
       type: Schema.Types.ObjectId,
       ref: 'Quotation',
@@ -80,6 +85,9 @@ const quotationItemSchema = createEntitySchema(
   },
   { pk: 'quotation_item_id', collection: 'quotation_items' }
 );
+
+quotationItemSchema.index({ tenant_id: 1, quotation_id: 1 });
+quotationItemSchema.index({ tenant_id: 1, enquiry_item_id: 1 });
 
 export const QuotationItem =
   mongoose.models.QuotationItem || mongoose.model('QuotationItem', quotationItemSchema);

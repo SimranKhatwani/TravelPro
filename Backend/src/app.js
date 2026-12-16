@@ -18,8 +18,9 @@ import authRoutes from './routes/auth.routes.js';
 import bankReconciliationRoutes from './routes/bankReconciliation.routes.js';
 import bookingProviderRoutes from './routes/bookingProvider.routes.js';
 import bookingRoutes from './routes/booking.routes.js';
-import branchRoutes, { createBranchRouter } from './routes/branch.routes.js';
+import { createBranchRouter } from './routes/branch.routes.js';
 import commissionRoutes from './routes/commission.routes.js';
+import commissionRuleRoutes from './routes/commissionRule.routes.js';
 import commissionSettlementRoutes from './routes/commissionSettlement.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
 import employeeRoutes from './routes/employee.routes.js';
@@ -31,6 +32,7 @@ import notificationRoutes from './routes/notification.routes.js';
 import partyRoutes from './routes/party.routes.js';
 import paymentRoutes from './routes/payment.routes.js';
 import planRoutes from './routes/plan.routes.js';
+import platformRoutes from './routes/platform.routes.js';
 import providerBookingRoutes from './routes/providerBooking.routes.js';
 import purchaseBillRoutes from './routes/purchaseBill.routes.js';
 import quotationRoutes from './routes/quotation.routes.js';
@@ -42,15 +44,16 @@ import subscriptionRoutes from './routes/subscription.routes.js';
 import tenantRoutes from './routes/tenant.routes.js';
 import transactionAllocationRoutes from './routes/transactionAllocation.routes.js';
 import travelDocumentRoutes from './routes/travelDocument.routes.js';
-import userRoutes, { createUserRouter } from './routes/user.routes.js';
+import { createUserRouter } from './routes/user.routes.js';
 
 export function createApp() {
   const app = express();
 
   app.use(createSecurityHeaders());
+  const allowedOrigins = process.env.CORS_ORIGIN || process.env.CLIENT_URL;
   app.use(
     cors({
-      origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()) : '*',
+      origin: allowedOrigins ? allowedOrigins.split(',').map((s) => s.trim()) : '*',
       credentials: true,
     })
   );
@@ -81,11 +84,20 @@ export function createApp() {
   app.get('/api/v1/docs.json', (req, res) => res.status(200).json(openApiSpec));
   app.use('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
 
-  // RBAC & Core routes (backward-compatible /api/* mounts)
-  app.use('/api/auth', createAuthRateLimiter(), authRoutes);
-  app.use('/api/roles', roleRoutes);
-  app.use('/api/users', userRoutes);
-  app.use('/api/branches', branchRoutes);
+  const markDeprecatedApi = (req, res, next) => {
+    res.setHeader('Deprecation', 'true');
+    res.setHeader('Link', '</api/v1>; rel="successor-version"');
+    next();
+  };
+
+  // RBAC & Core routes (backward-compatible /api/* mounts with identical quota & isolation rules)
+  app.use('/api/auth', markDeprecatedApi, createAuthRateLimiter(), authRoutes);
+  app.use('/api/roles', markDeprecatedApi, roleRoutes);
+  app.use('/api/users', markDeprecatedApi, createUserRouter({ enforceQuota: true }));
+  app.use('/api/branches', markDeprecatedApi, createBranchRouter({ enforceQuota: true }));
+
+  // Platform Super Admin authentication
+  app.use('/api/v1/platform', createAuthRateLimiter(), platformRoutes);
 
   // Versioned TravelPro ERP REST API (/api/v1/*)
   app.use('/api/v1/auth', createAuthRateLimiter(), authRoutes);
@@ -116,6 +128,7 @@ export function createApp() {
   app.use('/api/v1/allocations', transactionAllocationRoutes);
   app.use('/api/v1/payments', paymentRoutes);
   app.use('/api/v1/commissions', commissionRoutes);
+  app.use('/api/v1/commission-rules', commissionRuleRoutes);
   app.use('/api/v1/commission-settlements', commissionSettlementRoutes);
   app.use('/api/v1/journal-entries', journalEntryRoutes);
   app.use('/api/v1/bank-reconciliations', bankReconciliationRoutes);

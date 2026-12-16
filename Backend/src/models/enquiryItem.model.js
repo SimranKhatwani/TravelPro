@@ -16,6 +16,11 @@ export const TRAVEL_SERVICE_TYPES = [
 
 const enquiryItemSchema = createEntitySchema(
   {
+    tenant_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Tenant',
+      default: null,
+    },
     enquiry_id: {
       type: Schema.Types.ObjectId,
       ref: 'Enquiry',
@@ -62,6 +67,8 @@ const enquiryItemSchema = createEntitySchema(
   },
   { pk: 'enquiry_item_id', collection: 'enquiry_items' }
 );
+
+enquiryItemSchema.index({ tenant_id: 1, enquiry_id: 1, service_type: 1 });
 
 export const EnquiryItem =
   mongoose.models.EnquiryItem || mongoose.model('EnquiryItem', enquiryItemSchema);

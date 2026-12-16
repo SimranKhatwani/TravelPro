@@ -5,6 +5,7 @@ const { Schema } = mongoose;
 
 const salesInvoiceItemSchema = createEntitySchema(
   {
+    tenant_id: { type: Schema.Types.ObjectId, ref: 'Tenant', default: null },
     invoice_id: { type: Schema.Types.ObjectId, ref: 'SalesInvoice', required: true, index: true },
     service_type: { type: String, trim: true, default: 'Other' },
     sac_code: { type: String, trim: true, default: '998559' },
@@ -22,6 +23,9 @@ const salesInvoiceItemSchema = createEntitySchema(
   },
   { pk: 'invoice_item_id', collection: 'sales_invoice_items' }
 );
+
+salesInvoiceItemSchema.index({ tenant_id: 1, invoice_id: 1 });
+salesInvoiceItemSchema.index({ tenant_id: 1, service_type: 1 });
 
 export const SalesInvoiceItem =
   mongoose.models.SalesInvoiceItem || mongoose.model('SalesInvoiceItem', salesInvoiceItemSchema);

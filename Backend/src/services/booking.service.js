@@ -135,6 +135,7 @@ export async function createBooking({ tenantId, branchScope, actorUserId, payloa
         supplierPartyId = supplier._id;
       }
       serviceDocs.push({
+        tenant_id: toObjectId(tenantId),
         booking_id: booking._id,
         service_type: calc.service_type,
         supplier_party_id: supplierPartyId,
@@ -160,6 +161,7 @@ export async function createBooking({ tenantId, branchScope, actorUserId, payloa
     if (Array.isArray(passengers) && passengers.length > 0) {
       createdPassengers = await BookingPassenger.insertMany(
         passengers.map((p) => ({
+          tenant_id: toObjectId(tenantId),
           booking_id: booking._id,
           passenger_name: p.passenger_name,
           passenger_type: p.passenger_type || 'adult',
@@ -398,6 +400,7 @@ export async function addBookingService({ tenantId, bookingId, branchScope, acto
     const [service] = await BookingService.create(
       [
         {
+          tenant_id: toObjectId(tenantId),
           booking_id: booking._id,
           service_type: calc.service_type,
           supplier_party_id: supplierPartyId,
@@ -481,6 +484,7 @@ export async function addBookingPassenger({ tenantId, bookingId, branchScope, pa
     throw new AppError('passenger_name is required', 400, 'VALIDATION_ERROR');
   }
   const passenger = await BookingPassenger.create({
+    tenant_id: toObjectId(tenantId),
     booking_id: booking._id,
     passenger_name: payload.passenger_name,
     passenger_type: payload.passenger_type || 'adult',

@@ -6,6 +6,11 @@ const { Schema } = mongoose;
 
 const bookingServiceSchema = createEntitySchema(
   {
+    tenant_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Tenant',
+      default: null,
+    },
     booking_id: {
       type: Schema.Types.ObjectId,
       ref: 'Booking',
@@ -93,6 +98,9 @@ const bookingServiceSchema = createEntitySchema(
   },
   { pk: 'booking_service_id', collection: 'booking_services' }
 );
+
+bookingServiceSchema.index({ tenant_id: 1, booking_id: 1, service_status: 1 });
+bookingServiceSchema.index({ tenant_id: 1, supplier_party_id: 1 });
 
 export const BookingService =
   mongoose.models.BookingService || mongoose.model('BookingService', bookingServiceSchema);

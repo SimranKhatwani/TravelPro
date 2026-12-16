@@ -92,15 +92,29 @@ router.put(
   }
 );
 
-router.delete('/:id', validateObjectId('id'), (req, res, next) => {
-  next(
-    new AppError(
-      'Journal entries cannot be deleted; use POST /api/v1/journal-entries/:id/reverse for corrections',
-      403,
-      'JOURNAL_DELETION_FORBIDDEN'
-    )
-  );
-});
+router.delete(
+  '/:id',
+  validateObjectId('id'),
+  authorizePermission(MODULES.ACCOUNTING_TAXATION, ACTIONS.APPROVE),
+  async (req, res, next) => {
+    try {
+      await getJournalEntryById({
+        tenantId: req.user.tenant_id,
+        entryId: req.params.id,
+        branchScope: req.branchScope || null,
+      });
+      return next(
+        new AppError(
+          'Journal entries cannot be deleted; use POST /api/v1/journal-entries/:id/reverse for corrections',
+          403,
+          'JOURNAL_DELETION_FORBIDDEN'
+        )
+      );
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
 
 router.post(
   '/:id/post',

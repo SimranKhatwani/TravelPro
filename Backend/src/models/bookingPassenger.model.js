@@ -5,6 +5,11 @@ const { Schema } = mongoose;
 
 const bookingPassengerSchema = createEntitySchema(
   {
+    tenant_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Tenant',
+      default: null,
+    },
     booking_id: {
       type: Schema.Types.ObjectId,
       ref: 'Booking',
@@ -59,6 +64,8 @@ const bookingPassengerSchema = createEntitySchema(
   },
   { pk: 'passenger_id', collection: 'booking_passengers' }
 );
+
+bookingPassengerSchema.index({ tenant_id: 1, booking_id: 1 });
 
 export const BookingPassenger =
   mongoose.models.BookingPassenger ||

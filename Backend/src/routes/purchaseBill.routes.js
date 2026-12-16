@@ -6,9 +6,12 @@ import { enforceBranchAccess } from '../middlewares/branchAccess.js';
 import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
 import { validateObjectId } from '../middlewares/validateObjectId.js';
 import {
+  buildPurchaseBillPdf,
   createPurchaseBill,
   getPurchaseBillById,
+  issueDraftPurchaseBill,
   listPurchaseBills,
+  updateDraftPurchaseBill,
 } from '../services/purchaseBill.service.js';
 
 const router = Router();
@@ -51,6 +54,26 @@ router.get(
 );
 
 router.get(
+  '/:id/pdf',
+  validateObjectId('id'),
+  authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.VIEW),
+  async (req, res, next) => {
+    try {
+      const { buffer, filename } = await buildPurchaseBillPdf({
+        tenantId: req.user.tenant_id,
+        billId: req.params.id,
+        branchScope: req.branchScope || null,
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.status(200).send(buffer);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get(
   '/:id',
   validateObjectId('id'),
   authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.VIEW),
@@ -60,6 +83,45 @@ router.get(
         tenantId: req.user.tenant_id,
         billId: req.params.id,
         branchScope: req.branchScope || null,
+      });
+      res.status(200).json({ success: true, data: bill });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.put(
+  '/:id',
+  validateObjectId('id'),
+  authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.EDIT),
+  async (req, res, next) => {
+    try {
+      const bill = await updateDraftPurchaseBill({
+        tenantId: req.user.tenant_id,
+        billId: req.params.id,
+        branchScope: req.branchScope || null,
+        actorUserId: req.user.user_id,
+        payload: req.body,
+      });
+      res.status(200).json({ success: true, data: bill });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/:id/issue',
+  validateObjectId('id'),
+  authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.APPROVE),
+  async (req, res, next) => {
+    try {
+      const bill = await issueDraftPurchaseBill({
+        tenantId: req.user.tenant_id,
+        billId: req.params.id,
+        branchScope: req.branchScope || null,
+        actorUserId: req.user.user_id,
       });
       res.status(200).json({ success: true, data: bill });
     } catch (err) {

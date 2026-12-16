@@ -2,6 +2,7 @@ import { AppError } from '../utils/AppError.js';
 import { buildDateRangeFilter } from '../utils/financialYear.js';
 import { isValidObjectId, sameObjectId, toObjectId } from '../utils/objectId.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
+import { generateQuotationPdf } from '../utils/pdfGenerator.js';
 import { generateDocumentNumber } from '../utils/sequence.js';
 import { calculateDocumentTaxes } from '../utils/taxCalculator.js';
 import { validateBranchRef, validatePartyRef } from '../utils/tenantRefs.js';
@@ -9,10 +10,13 @@ import { withTransaction } from '../utils/withTransaction.js';
 import { recordAuditLog } from './auditLog.service.js';
 import { Booking } from '../models/booking.model.js';
 import { BookingService } from '../models/bookingService.model.js';
+import { Branch } from '../models/branch.model.js';
 import { Enquiry } from '../models/enquiry.model.js';
 import { EnquiryItem } from '../models/enquiryItem.model.js';
 import { createNotification } from './notification.service.js';
+import { Party } from '../models/party.model.js';
 import { getOrCreateTenantSettings } from './setting.service.js';
+import { Tenant } from '../models/tenant.model.js';
 import { Quotation } from '../models/quotation.model.js';
 import { QuotationItem } from '../models/quotationItem.model.js';
 
@@ -130,6 +134,7 @@ export async function createQuotation({ tenantId, branchScope, actorUserId, payl
       }
 
       quotationItems.push({
+        tenant_id: toObjectId(tenantId),
         quotation_id: quotation._id,
         enquiry_item_id: enquiryItemId,
         service_type: calcItem.service_type,
@@ -259,6 +264,7 @@ export async function reviseQuotation({ tenantId, quotationId, branchScope, acto
       await QuotationItem.deleteMany({ quotation_id: quotation._id }, opts);
       await QuotationItem.insertMany(
         taxCalc.items.map((c, idx) => ({
+          tenant_id: toObjectId(tenantId),
           quotation_id: quotation._id,
           enquiry_item_id: items[idx].enquiry_item_id || null,
           service_type: c.service_type,
@@ -430,6 +436,7 @@ export async function convertQuotationToBooking({
 
     const services = await BookingService.insertMany(
       quotationItems.map((qi) => ({
+        tenant_id: toObjectId(tenantId),
         booking_id: booking._id,
         quotation_item_id: qi._id,
         service_type: qi.service_type,
@@ -482,5 +489,82 @@ export async function convertQuotationToBooking({
       booking: booking.toJSON(),
       services: services.map((s) => s.toJSON()),
     };
+  });
+}
+
+export async function buildQuotationPdf({ tenantId, quotationId, branchScope }) {
+  const quotation = await getQuotationById({ tenantId, quotationId, branchScope });
+  const [tenant, branch, party] = await Promise.all([
+    Tenant.findOne({ _id: toObjectId(tenantId) }),
+    quotation.branch_id
+      ? Branch.findOne({ _id: quotation.branch_id, tenant_id: toObjectId(tenantId) })
+      : null,
+    Party.findOne({
+      _id: quotation.party_id?.party_id || quotation.party_id,
+      tenant_id: toObjectId(tenantId),
+    }),
+  ]);
+
+  const buffer = await generateQuotationPdf({
+    tenant: tenant?.toJSON(),
+    branch: branch?.toJSON() || null,
+    quotation,
+    items: quotation.items || [],
+    party: party?.toJSON() || quotation.party_id,
+  });
+
+  return {
+    buffer,
+    filename: `${quotation.quotation_number}.pdf`,
+  };
+}
+
+export async function deleteDraftQuotation({
+  tenantId,
+  quotationId,
+  branchScope,
+  actorUserId,
+}) {
+  return withTransaction(async (session) => {
+    const q = Quotation.findOne({ _id: toObjectId(quotationId), tenant_id: toObjectId(tenantId) });
+    if (session) q.session(session);
+    const quotation = await q;
+
+    if (!quotation) throw new AppError('Quotation not found', 404, 'QUOTATION_NOT_FOUND');
+    if (branchScope && !sameObjectId(quotation.branch_id, branchScope)) {
+      throw new AppError('Forbidden: quotation belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+    }
+    if (quotation.quotation_status !== 'draft') {
+      throw new AppError(
+        `Only draft quotations can be deleted (current status: "${quotation.quotation_status}")`,
+        400,
+        'QUOTATION_NOT_DELETABLE'
+      );
+    }
+
+    const bq = Booking.findOne({ tenant_id: toObjectId(tenantId), quotation_id: quotation._id });
+    if (session) bq.session(session);
+    const linkedBooking = await bq;
+    if (linkedBooking) {
+      throw new AppError('Cannot delete quotation linked to a booking', 409, 'QUOTATION_HAS_BOOKING');
+    }
+
+    const opts = session ? { session } : undefined;
+    await QuotationItem.deleteMany({ quotation_id: quotation._id }, opts);
+    await Quotation.deleteOne({ _id: quotation._id }, opts);
+
+    await recordAuditLog({
+      tenantId,
+      branchId: quotation.branch_id,
+      userId: actorUserId,
+      module: 'travel_operations',
+      action: 'delete_draft_quotation',
+      entityType: 'Quotation',
+      entityId: quotation._id,
+      summary: `Deleted draft quotation ${quotation.quotation_number}`,
+      session,
+    });
+
+    return { deleted: true, quotation_id: quotation._id };
   });
 }

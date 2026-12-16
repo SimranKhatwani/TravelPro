@@ -1,13 +1,14 @@
 import { AppError } from '../utils/AppError.js';
 import { round2 } from '../utils/numbers.js';
-import { isValidObjectId, toObjectId } from '../utils/objectId.js';
+import { isValidObjectId, sameObjectId, toObjectId } from '../utils/objectId.js';
 import { generateDocumentNumber } from '../utils/sequence.js';
 import { validateEmployeeRef, validatePartyRef } from '../utils/tenantRefs.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { recordAuditLog } from './auditLog.service.js';
 import { Booking } from '../models/booking.model.js';
 import { BookingService } from '../models/bookingService.model.js';
-import { createAndPostSystemJournal } from './journalEntry.service.js';
+import { JournalEntry } from '../models/journalEntry.model.js';
+import { createAndPostSystemJournal, reverseJournalEntryInSession } from './journalEntry.service.js';
 import { getOrCreateTenantSettings } from './setting.service.js';
 import { Commission } from '../models/commission.model.js';
 import { CommissionRule } from '../models/commissionRule.model.js';
@@ -36,6 +37,42 @@ export async function createCommissionRule({ tenantId, payload = {} }) {
 export async function listCommissionRules({ tenantId }) {
   const rules = await CommissionRule.find({ tenant_id: toObjectId(tenantId) }).sort({ createdAt: -1 });
   return rules.map((r) => r.toJSON());
+}
+
+export async function updateCommissionRule({ tenantId, ruleId, payload = {} }) {
+  const rule = await CommissionRule.findOne({
+    _id: toObjectId(ruleId),
+    tenant_id: toObjectId(tenantId),
+  });
+  if (!rule) throw new AppError('Commission rule not found', 404, 'RULE_NOT_FOUND');
+
+  if (payload.rule_name !== undefined) {
+    const trimmed = String(payload.rule_name).trim();
+    if (!trimmed) throw new AppError('rule_name cannot be empty', 400, 'VALIDATION_ERROR');
+    if (trimmed !== rule.rule_name) {
+      const dup = await CommissionRule.findOne({
+        tenant_id: toObjectId(tenantId),
+        rule_name: trimmed,
+        _id: { $ne: rule._id },
+      });
+      if (dup) throw new AppError('Commission rule name already exists in this tenant', 409, 'DUPLICATE_RULE');
+    }
+    rule.rule_name = trimmed;
+  }
+  if (payload.beneficiary_type !== undefined) rule.beneficiary_type = payload.beneficiary_type;
+  if (payload.service_type !== undefined) rule.service_type = String(payload.service_type).trim();
+  if (payload.calculation_basis !== undefined) rule.calculation_basis = payload.calculation_basis;
+  if (payload.rate !== undefined) {
+    const rateNum = Number(payload.rate);
+    if (Number.isNaN(rateNum) || rateNum < 0) {
+      throw new AppError('rate must be a non-negative number', 400, 'VALIDATION_ERROR');
+    }
+    rule.rate = rateNum;
+  }
+  if (payload.status !== undefined) rule.status = payload.status;
+
+  await rule.save();
+  return rule.toJSON();
 }
 
 export async function calculateAndCreateCommission({
@@ -209,4 +246,118 @@ export async function listCommissions({ tenantId, branchScope, queryParams = {} 
     .populate('party_id', 'party_name party_type')
     .sort({ createdAt: -1 });
   return items.map((c) => c.toJSON());
+}
+
+export async function getCommissionById({ tenantId, commissionId, branchScope = null }) {
+  const commission = await Commission.findOne({
+    _id: toObjectId(commissionId),
+    tenant_id: toObjectId(tenantId),
+  })
+    .populate('booking_id', 'booking_number total_amount')
+    .populate('employee_id', 'employee_code employee_name')
+    .populate('party_id', 'party_name party_type')
+    .populate('commission_rule_id', 'rule_name calculation_basis rate');
+
+  if (!commission) throw new AppError('Commission not found', 404, 'COMMISSION_NOT_FOUND');
+  if (branchScope && !sameObjectId(commission.branch_id, branchScope)) {
+    throw new AppError('Forbidden: commission belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+  return commission.toJSON();
+}
+
+const ALLOWED_COMMISSION_STATUS_TRANSITIONS = {
+  pending: ['approved', 'cancelled'],
+  approved: ['cancelled'],
+  partially_settled: [],
+  settled: [],
+  cancelled: [],
+};
+
+export async function updateCommissionStatus({
+  tenantId,
+  commissionId,
+  branchScope = null,
+  actorUserId,
+  status,
+  reason = '',
+}) {
+  if (!status) throw new AppError('status is required', 400, 'VALIDATION_ERROR');
+
+  return withTransaction(async (session) => {
+    const q = Commission.findOne({
+      _id: toObjectId(commissionId),
+      tenant_id: toObjectId(tenantId),
+    });
+    if (session) q.session(session);
+    const commission = await q;
+
+    if (!commission) throw new AppError('Commission not found', 404, 'COMMISSION_NOT_FOUND');
+    if (branchScope && !sameObjectId(commission.branch_id, branchScope)) {
+      throw new AppError('Forbidden: commission belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+    }
+
+    const allowed = ALLOWED_COMMISSION_STATUS_TRANSITIONS[commission.status] || [];
+    if (!allowed.includes(status)) {
+      throw new AppError(
+        `Invalid commission status transition from "${commission.status}" to "${status}"`,
+        400,
+        'INVALID_STATUS_TRANSITION'
+      );
+    }
+
+    if (status === 'cancelled' && Number(commission.settled_amount || 0) > 0.01) {
+      throw new AppError(
+        'Cannot cancel a commission that already has settled payouts',
+        400,
+        'COMMISSION_HAS_SETTLEMENTS'
+      );
+    }
+
+    let reversalJournal = null;
+    if (status === 'cancelled') {
+      const jq = JournalEntry.findOne({
+        tenant_id: toObjectId(tenantId),
+        source_type: 'Commission',
+        source_id: commission._id,
+        status: 'posted',
+      });
+      if (session) jq.session(session);
+      const postedJournal = await jq;
+      if (postedJournal) {
+        const rev = await reverseJournalEntryInSession({
+          tenantId,
+          entryId: postedJournal._id,
+          branchScope: null,
+          actorUserId,
+          reason: reason || `Cancelled commission ${commission.commission_number}`,
+          session,
+        });
+        reversalJournal = rev.reversal_entry;
+      }
+      commission.pending_amount = 0;
+    }
+
+    commission.status = status;
+    if (reason) {
+      commission.notes = commission.notes ? `${commission.notes}\n${reason}` : reason;
+    }
+    await commission.save(session ? { session } : undefined);
+
+    await recordAuditLog({
+      tenantId,
+      branchId: commission.branch_id,
+      userId: actorUserId,
+      module: 'financial_management',
+      action: 'update_commission_status',
+      entityType: 'Commission',
+      entityId: commission._id,
+      summary: `Commission ${commission.commission_number} status set to ${status}`,
+      session,
+    });
+
+    return {
+      ...commission.toJSON(),
+      reversal_journal: reversalJournal,
+    };
+  });
 }

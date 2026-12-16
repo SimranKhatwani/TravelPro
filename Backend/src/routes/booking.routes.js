@@ -3,6 +3,7 @@ import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
 import { authorizePermission } from '../middlewares/authorizePermission.js';
 import { enforceBranchAccess } from '../middlewares/branchAccess.js';
+import { requireActiveSubscription } from '../middlewares/subscription.js';
 import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
 import { validateObjectId } from '../middlewares/validateObjectId.js';
 import { listBookingPayments } from '../services/payment.service.js';
@@ -25,6 +26,7 @@ router.use(authenticate, enforceTenantAccess, enforceBranchAccess());
 router.post(
   '/',
   authorizePermission(MODULES.TRAVEL_OPERATIONS, ACTIONS.CREATE),
+  requireActiveSubscription,
   async (req, res, next) => {
     try {
       const booking = await createBooking({

@@ -118,7 +118,9 @@ class S3StorageProvider {
 }
 
 export function getStorageProvider(providerOverride = null) {
-  const mode = String(providerOverride || process.env.STORAGE_PROVIDER || 'local').toLowerCase();
+  const mode = String(
+    providerOverride || process.env.STORAGE_DRIVER || process.env.STORAGE_PROVIDER || 'local'
+  ).toLowerCase();
   if (mode === 's3') {
     return new S3StorageProvider();
   }

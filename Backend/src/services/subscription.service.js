@@ -1,7 +1,9 @@
-import { AppError } from '../utils/AppError.js';
-import { toObjectId } from '../utils/objectId.js';
 import { Plan } from '../models/plan.model.js';
 import { Subscription } from '../models/subscription.model.js';
+import { Tenant } from '../models/tenant.model.js';
+import { AppError } from '../utils/AppError.js';
+import { isValidObjectId, toObjectId } from '../utils/objectId.js';
+import { withTransaction } from '../utils/withTransaction.js';
 
 export const PLAN_FEATURES = Object.freeze({
   TRAVEL_OPERATIONS: 'travel_operations',
@@ -81,7 +83,15 @@ export async function listPlans({ status } = {}) {
 }
 
 export async function createPlan(payload) {
-  const { plan_name, description = '', price, billing_cycle = 'monthly', branch_limit, user_limit = null, features = [] } = payload || {};
+  const {
+    plan_name,
+    description = '',
+    price,
+    billing_cycle = 'monthly',
+    branch_limit,
+    user_limit = null,
+    features = [],
+  } = payload || {};
   if (!plan_name || price === undefined || branch_limit === undefined) {
     throw new AppError('plan_name, price, and branch_limit are required', 400, 'VALIDATION_ERROR');
   }
@@ -95,6 +105,28 @@ export async function createPlan(payload) {
     features: Array.isArray(features) ? features : [],
     status: 'active',
   });
+  return plan.toJSON();
+}
+
+export async function updatePlan(planId, payload = {}) {
+  const plan = await Plan.findOne({ _id: toObjectId(planId) });
+  if (!plan) {
+    throw new AppError('Plan not found', 404, 'PLAN_NOT_FOUND');
+  }
+  const allowed = [
+    'plan_name',
+    'description',
+    'price',
+    'billing_cycle',
+    'branch_limit',
+    'user_limit',
+    'features',
+    'status',
+  ];
+  for (const field of allowed) {
+    if (payload[field] !== undefined) plan[field] = payload[field];
+  }
+  await plan.save();
   return plan.toJSON();
 }
 
@@ -122,22 +154,116 @@ export async function listTenantSubscriptions(tenantId) {
   return subs.map((s) => s.toJSON());
 }
 
+function computePeriodDates(plan, startDateInput = new Date(), endDateInput = null) {
+  const start = new Date(startDateInput);
+  if (Number.isNaN(start.getTime())) {
+    throw new AppError('Invalid start_date', 400, 'VALIDATION_ERROR');
+  }
+  let end = endDateInput ? new Date(endDateInput) : new Date(start);
+  if (!endDateInput) {
+    const months = plan.billing_cycle === 'annual' ? 12 : plan.billing_cycle === 'quarterly' ? 3 : 1;
+    end.setMonth(end.getMonth() + months);
+  }
+  if (Number.isNaN(end.getTime()) || end <= start) {
+    throw new AppError('end_date must be after start_date', 400, 'VALIDATION_ERROR');
+  }
+  return { start, end };
+}
+
 /**
- * Create a subscription for a tenant while preventing overlapping active subscriptions.
+ * Platform Super Admin creates/assigns a subscription for a tenant.
+ * Plan price and limits come strictly from the Plan document.
  */
 export async function createSubscriptionForTenant({ tenantId, payload }) {
   const {
     plan_id,
     start_date = new Date(),
-    end_date,
+    end_date = null,
     next_billing_date = null,
-    amount,
     payment_status = 'paid',
     subscription_status = 'active',
+    replace_active = false,
   } = payload || {};
 
-  if (!plan_id) {
-    throw new AppError('plan_id is required', 400, 'VALIDATION_ERROR');
+  if (!isValidObjectId(tenantId)) {
+    throw new AppError('Valid tenant_id is required', 400, 'VALIDATION_ERROR');
+  }
+  if (!isValidObjectId(plan_id)) {
+    throw new AppError('Valid plan_id is required', 400, 'VALIDATION_ERROR');
+  }
+
+  return withTransaction(async (session) => {
+    const tq = Tenant.findOne({ _id: toObjectId(tenantId), status: 'active' });
+    if (session) tq.session(session);
+    const tenant = await tq;
+    if (!tenant) {
+      throw new AppError('Active tenant not found', 404, 'TENANT_NOT_FOUND');
+    }
+
+    const pq = Plan.findOne({ _id: toObjectId(plan_id), status: 'active' });
+    if (session) pq.session(session);
+    const plan = await pq;
+    if (!plan) {
+      throw new AppError('Active plan not found', 404, 'PLAN_NOT_FOUND');
+    }
+
+    const { start, end } = computePeriodDates(plan, start_date, end_date);
+    const opts = session ? { session } : undefined;
+
+    if (subscription_status === 'active') {
+      const overlapQ = Subscription.findOne({
+        tenant_id: tenant._id,
+        subscription_status: 'active',
+        start_date: { $lte: end },
+        end_date: { $gte: start },
+      });
+      if (session) overlapQ.session(session);
+      const overlap = await overlapQ;
+
+      if (overlap) {
+        if (!replace_active) {
+          throw new AppError(
+            'An active subscription already overlaps with the requested period',
+            409,
+            'OVERLAPPING_SUBSCRIPTION'
+          );
+        }
+        overlap.subscription_status = 'cancelled';
+        await overlap.save(opts);
+      }
+    }
+
+    const [sub] = await Subscription.create(
+      [
+        {
+          tenant_id: tenant._id,
+          plan_id: plan._id,
+          start_date: start,
+          end_date: end,
+          next_billing_date: next_billing_date ? new Date(next_billing_date) : end,
+          amount: plan.price, // Strictly derived from Plan
+          payment_status,
+          subscription_status,
+        },
+      ],
+      opts
+    );
+
+    const popQ = Subscription.findOne({ _id: sub._id }).populate('plan_id');
+    if (session) popQ.session(session);
+    const populated = await popQ;
+    return populated.toJSON();
+  });
+}
+
+/**
+ * Tenant Admin submits a subscription/upgrade request.
+ * Always creates a PENDING record with server-derived plan pricing (never active/paid).
+ */
+export async function requestSubscriptionForTenant({ tenantId, payload = {} }) {
+  const { plan_id } = payload;
+  if (!isValidObjectId(plan_id)) {
+    throw new AppError('Valid plan_id is required', 400, 'VALIDATION_ERROR');
   }
 
   const plan = await Plan.findOne({ _id: toObjectId(plan_id), status: 'active' });
@@ -145,49 +271,74 @@ export async function createSubscriptionForTenant({ tenantId, payload }) {
     throw new AppError('Active plan not found', 404, 'PLAN_NOT_FOUND');
   }
 
-  const start = new Date(start_date);
-  if (Number.isNaN(start.getTime())) {
-    throw new AppError('Invalid start_date', 400, 'VALIDATION_ERROR');
-  }
-
-  let end = end_date ? new Date(end_date) : new Date(start);
-  if (!end_date) {
-    const months = plan.billing_cycle === 'annual' ? 12 : plan.billing_cycle === 'quarterly' ? 3 : 1;
-    end.setMonth(end.getMonth() + months);
-  }
-  if (Number.isNaN(end.getTime()) || end <= start) {
-    throw new AppError('end_date must be after start_date', 400, 'VALIDATION_ERROR');
-  }
-
-  if (subscription_status === 'active') {
-    const overlap = await Subscription.findOne({
-      tenant_id: toObjectId(tenantId),
-      subscription_status: 'active',
-      start_date: { $lte: end },
-      end_date: { $gte: start },
-    });
-    if (overlap) {
-      throw new AppError(
-        'An active subscription already overlaps with the requested period',
-        409,
-        'OVERLAPPING_SUBSCRIPTION'
-      );
-    }
-  }
+  const { start, end } = computePeriodDates(plan, new Date(), null);
 
   const sub = await Subscription.create({
     tenant_id: toObjectId(tenantId),
     plan_id: plan._id,
     start_date: start,
     end_date: end,
-    next_billing_date: next_billing_date ? new Date(next_billing_date) : end,
-    amount: amount !== undefined ? Number(amount) : plan.price,
-    payment_status,
-    subscription_status,
+    next_billing_date: end,
+    amount: plan.price,
+    payment_status: 'pending',
+    subscription_status: 'pending',
   });
 
   const populated = await Subscription.findOne({ _id: sub._id }).populate('plan_id');
   return populated.toJSON();
+}
+
+/**
+ * Platform Super Admin activates a pending subscription request.
+ */
+export async function activateSubscriptionByPlatformAdmin({
+  subscriptionId,
+  replace_active = true,
+}) {
+  return withTransaction(async (session) => {
+    const sq = Subscription.findOne({ _id: toObjectId(subscriptionId) }).populate('plan_id');
+    if (session) sq.session(session);
+    const sub = await sq;
+    if (!sub) {
+      throw new AppError('Subscription not found', 404, 'SUBSCRIPTION_NOT_FOUND');
+    }
+    if (sub.subscription_status !== 'pending') {
+      throw new AppError(
+        `Only pending subscriptions can be activated (current: ${sub.subscription_status})`,
+        400,
+        'INVALID_SUBSCRIPTION_STATUS'
+      );
+    }
+
+    const opts = session ? { session } : undefined;
+    const overlapQ = Subscription.findOne({
+      tenant_id: sub.tenant_id,
+      _id: { $ne: sub._id },
+      subscription_status: 'active',
+      start_date: { $lte: sub.end_date },
+      end_date: { $gte: sub.start_date },
+    });
+    if (session) overlapQ.session(session);
+    const overlap = await overlapQ;
+
+    if (overlap) {
+      if (!replace_active) {
+        throw new AppError(
+          'An active subscription overlaps this period',
+          409,
+          'OVERLAPPING_SUBSCRIPTION'
+        );
+      }
+      overlap.subscription_status = 'cancelled';
+      await overlap.save(opts);
+    }
+
+    sub.payment_status = 'paid';
+    sub.subscription_status = 'active';
+    await sub.save(opts);
+
+    return sub.toJSON();
+  });
 }
 
 export async function cancelSubscriptionForTenant({ tenantId, subscriptionId }) {

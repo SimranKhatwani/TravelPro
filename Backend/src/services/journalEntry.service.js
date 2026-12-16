@@ -179,7 +179,7 @@ export async function createAndPostSystemJournal({
   );
 
   const createdLines = await JournalLine.insertMany(
-    normalizedLines.map((l) => ({ ...l, journal_entry_id: entry._id })),
+    normalizedLines.map((l) => ({ ...l, tenant_id: entry.tenant_id, journal_entry_id: entry._id })),
     createOpts
   );
 
@@ -243,7 +243,7 @@ export async function createManualJournalEntry({
     );
 
     const createdLines = await JournalLine.insertMany(
-      normalizedLines.map((l) => ({ ...l, journal_entry_id: entry._id })),
+      normalizedLines.map((l) => ({ ...l, tenant_id: entry.tenant_id, journal_entry_id: entry._id })),
       createOpts
     );
 
@@ -299,7 +299,7 @@ export async function updateDraftJournalEntry({
       );
       await JournalLine.deleteMany({ journal_entry_id: entry._id }, opts);
       await JournalLine.insertMany(
-        normalizedLines.map((l) => ({ ...l, journal_entry_id: entry._id })),
+        normalizedLines.map((l) => ({ ...l, tenant_id: entry.tenant_id, journal_entry_id: entry._id })),
         opts
       );
       entry.total_debit = totalDebit;
@@ -376,6 +376,81 @@ export async function postJournalEntry({ tenantId, entryId, branchScope, actorUs
   return { ...entry.toJSON(), lines: lines.map((l) => l.toJSON()) };
 }
 
+export async function reverseJournalEntryInSession({
+  tenantId,
+  entryId,
+  branchScope,
+  actorUserId,
+  reason = '',
+  session = null,
+}) {
+  const q = JournalEntry.findOne({ _id: toObjectId(entryId), tenant_id: toObjectId(tenantId) });
+  if (session) q.session(session);
+  const original = await q;
+
+  if (!original) throw new AppError('Journal entry not found', 404, 'JOURNAL_NOT_FOUND');
+  if (branchScope && !sameObjectId(original.branch_id, branchScope)) {
+    throw new AppError('Forbidden: journal belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+  if (original.status !== 'posted') {
+    throw new AppError('Only posted journal entries can be reversed', 400, 'INVALID_STATUS');
+  }
+
+  const linesQuery = JournalLine.find({ journal_entry_id: original._id });
+  if (session) linesQuery.session(session);
+  const origLines = await linesQuery;
+
+  const reversalLines = origLines.map((l) => ({
+    account_id: l.account_id,
+    debit_amount: l.credit_amount,
+    credit_amount: l.debit_amount,
+    description: `Reversal: ${l.description || original.entry_number}`,
+    party_id: l.party_id,
+  }));
+
+  const { entry: reversalEntry, lines: createdReversalLines } =
+    await createAndPostSystemJournal({
+      tenantId,
+      branchId: original.branch_id,
+      entryDate: new Date(),
+      voucherType: 'Reversal',
+      narration: `Reversal of ${original.entry_number}${reason ? `: ${reason}` : ''}`,
+      sourceType: 'Reversal',
+      sourceId: original._id,
+      actorUserId,
+      lines: reversalLines,
+      session,
+    });
+
+  const opts = session ? { session } : undefined;
+  original.status = 'reversed';
+  await original.save(opts);
+
+  await JournalEntry.updateOne(
+    { _id: reversalEntry.journal_entry_id },
+    { $set: { reversed_entry_id: original._id } },
+    opts
+  );
+
+  await recordAuditLog({
+    tenantId,
+    branchId: original.branch_id,
+    userId: actorUserId,
+    module: 'accounting_taxation',
+    action: 'reverse_journal',
+    entityType: 'JournalEntry',
+    entityId: original._id,
+    summary: `Reversed journal ${original.entry_number} via ${reversalEntry.entry_number}`,
+    session,
+  });
+
+  return {
+    reversed_entry_id: original._id,
+    reversal_entry: reversalEntry,
+    lines: createdReversalLines,
+  };
+}
+
 export async function reverseJournalEntry({
   tenantId,
   entryId,
@@ -383,73 +458,16 @@ export async function reverseJournalEntry({
   actorUserId,
   reason = '',
 }) {
-  return withTransaction(async (session) => {
-    const q = JournalEntry.findOne({ _id: toObjectId(entryId), tenant_id: toObjectId(tenantId) });
-    if (session) q.session(session);
-    const original = await q;
-
-    if (!original) throw new AppError('Journal entry not found', 404, 'JOURNAL_NOT_FOUND');
-    if (branchScope && !sameObjectId(original.branch_id, branchScope)) {
-      throw new AppError('Forbidden: journal belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
-    }
-    if (original.status !== 'posted') {
-      throw new AppError('Only posted journal entries can be reversed', 400, 'INVALID_STATUS');
-    }
-
-    const linesQuery = JournalLine.find({ journal_entry_id: original._id });
-    if (session) linesQuery.session(session);
-    const origLines = await linesQuery;
-
-    const reversalLines = origLines.map((l) => ({
-      account_id: l.account_id,
-      debit_amount: l.credit_amount,
-      credit_amount: l.debit_amount,
-      description: `Reversal: ${l.description || original.entry_number}`,
-      party_id: l.party_id,
-    }));
-
-    const { entry: reversalEntry, lines: createdReversalLines } =
-      await createAndPostSystemJournal({
-        tenantId,
-        branchId: original.branch_id,
-        entryDate: new Date(),
-        voucherType: 'Reversal',
-        narration: `Reversal of ${original.entry_number}${reason ? `: ${reason}` : ''}`,
-        sourceType: 'Reversal',
-        sourceId: original._id,
-        actorUserId,
-        lines: reversalLines,
-        session,
-      });
-
-    const opts = session ? { session } : undefined;
-    original.status = 'reversed';
-    await original.save(opts);
-
-    await JournalEntry.updateOne(
-      { _id: reversalEntry.journal_entry_id },
-      { $set: { reversed_entry_id: original._id } },
-      opts
-    );
-
-    await recordAuditLog({
+  return withTransaction((session) =>
+    reverseJournalEntryInSession({
       tenantId,
-      branchId: original.branch_id,
-      userId: actorUserId,
-      module: 'accounting_taxation',
-      action: 'reverse_journal',
-      entityType: 'JournalEntry',
-      entityId: original._id,
-      summary: `Reversed journal ${original.entry_number} via ${reversalEntry.entry_number}`,
+      entryId,
+      branchScope,
+      actorUserId,
+      reason,
       session,
-    });
-
-    return {
-      reversed_entry_id: original._id,
-      reversal_entry: reversalEntry,
-      lines: createdReversalLines,
-    };
-  });
+    })
+  );
 }
 
 export async function listJournalEntries({ tenantId, branchScope, queryParams = {} }) {

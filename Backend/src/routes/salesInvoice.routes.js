@@ -7,10 +7,12 @@ import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
 import { validateObjectId } from '../middlewares/validateObjectId.js';
 import {
   buildSalesInvoicePdf,
+  cancelSalesInvoice,
   createSalesInvoice,
   getSalesInvoiceById,
   issueDraftSalesInvoice,
   listSalesInvoices,
+  updateDraftSalesInvoice,
 } from '../services/salesInvoice.service.js';
 
 const router = Router();
@@ -101,6 +103,46 @@ router.post(
         invoiceId: req.params.id,
         branchScope: req.branchScope || null,
         actorUserId: req.user.user_id,
+      });
+      res.status(200).json({ success: true, data: invoice });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.put(
+  '/:id',
+  validateObjectId('id'),
+  authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.EDIT),
+  async (req, res, next) => {
+    try {
+      const invoice = await updateDraftSalesInvoice({
+        tenantId: req.user.tenant_id,
+        invoiceId: req.params.id,
+        branchScope: req.branchScope || null,
+        actorUserId: req.user.user_id,
+        payload: req.body,
+      });
+      res.status(200).json({ success: true, data: invoice });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.patch(
+  '/:id/cancel',
+  validateObjectId('id'),
+  authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.APPROVE),
+  async (req, res, next) => {
+    try {
+      const invoice = await cancelSalesInvoice({
+        tenantId: req.user.tenant_id,
+        invoiceId: req.params.id,
+        branchScope: req.branchScope || null,
+        actorUserId: req.user.user_id,
+        reason: req.body?.reason || '',
       });
       res.status(200).json({ success: true, data: invoice });
     } catch (err) {

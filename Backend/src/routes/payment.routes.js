@@ -9,6 +9,7 @@ import {
   buildPaymentReceiptPdf,
   getPaymentById,
   initiateDemoPayment,
+  listPayments,
   processDemoPayment,
   refundDemoPayment,
 } from '../services/payment.service.js';
@@ -16,6 +17,23 @@ import {
 const router = Router();
 
 router.use(authenticate, enforceTenantAccess, enforceBranchAccess());
+
+router.get(
+  '/',
+  authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.VIEW),
+  async (req, res, next) => {
+    try {
+      const result = await listPayments({
+        tenantId: req.user.tenant_id,
+        branchScope: req.branchScope || null,
+        queryParams: req.query,
+      });
+      res.status(200).json({ success: true, data: result.items, pagination: result.pagination });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 router.post(
   '/initiate',

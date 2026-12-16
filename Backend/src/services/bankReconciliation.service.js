@@ -87,6 +87,7 @@ export async function createBankReconciliation({
     if (Array.isArray(items) && items.length > 0) {
       createdItems = await ReconciliationItem.insertMany(
         items.map((item) => ({
+          tenant_id: toObjectId(tenantId),
           reconciliation_id: recon._id,
           statement_date: item.statement_date || new Date(),
           description: item.description || 'Bank statement entry',

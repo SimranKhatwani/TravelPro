@@ -84,5 +84,8 @@ const travelDocumentSchema = createEntitySchema(
   { pk: 'document_id', collection: 'travel_documents' }
 );
 
+travelDocumentSchema.index({ tenant_id: 1, branch_id: 1, booking_id: 1, document_type: 1 });
+travelDocumentSchema.index({ tenant_id: 1, status: 1, expiry_date: 1 });
+
 export const TravelDocument =
   mongoose.models.TravelDocument || mongoose.model('TravelDocument', travelDocumentSchema);

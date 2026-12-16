@@ -454,8 +454,17 @@ async function aggregatePostedAccountBalances(tenantId, branchScope, queryParams
     ...(dateRange ? { 'entry.entry_date': dateRange } : {}),
   };
 
-  const [accounts, movements] = await Promise.all([
-    Account.find({ tenant_id: tid, status: 'active' }).sort({ account_code: 1 }),
+  const priorDateStart = dateRange?.$gte || null;
+  const priorMatch = priorDateStart
+    ? {
+        'entry.tenant_id': tid,
+        'entry.status': 'posted',
+        ...(branchId ? { 'entry.branch_id': branchId } : {}),
+        'entry.entry_date': { $lt: priorDateStart },
+      }
+    : null;
+
+  const aggregateByEntryMatch = (matchFilter) =>
     JournalLine.aggregate([
       {
         $lookup: {
@@ -466,27 +475,73 @@ async function aggregatePostedAccountBalances(tenantId, branchScope, queryParams
         },
       },
       { $unwind: '$entry' },
-      { $match: entryMatch },
+      { $match: matchFilter },
       {
         $group: {
           _id: '$account_id',
-          period_debit: { $sum: '$debit_amount' },
-          period_credit: { $sum: '$credit_amount' },
+          debit: { $sum: '$debit_amount' },
+          credit: { $sum: '$credit_amount' },
         },
       },
-    ]),
+    ]);
+
+  const [accounts, movements, priorMovements] = await Promise.all([
+    Account.find({ tenant_id: tid, status: 'active' }).sort({ account_code: 1 }),
+    aggregateByEntryMatch(entryMatch),
+    priorMatch ? aggregateByEntryMatch(priorMatch) : Promise.resolve([]),
   ]);
 
   const moveMap = new Map(movements.map((m) => [String(m._id), m]));
+  const priorMap = new Map(priorMovements.map((m) => [String(m._id), m]));
+
+  // Carry forward prior-period nominal (Income - Expense) profit/loss into Retained Earnings (3002)
+  let priorNominalNetProfit = 0;
+  let retainedEarningsAccId = null;
+  let fallbackEquityAccId = null;
+
+  for (const acc of accounts) {
+    if (acc.account_code === '3002') retainedEarningsAccId = String(acc._id);
+    if (!fallbackEquityAccId && acc.account_type === 'Equity') fallbackEquityAccId = String(acc._id);
+
+    if (priorMatch && ['Income', 'Expense'].includes(acc.account_type)) {
+      const pm = priorMap.get(String(acc._id));
+      if (pm) {
+        priorNominalNetProfit = round2(priorNominalNetProfit + (Number(pm.credit || 0) - Number(pm.debit || 0)));
+      }
+    }
+  }
+  const targetRetainedId = retainedEarningsAccId || fallbackEquityAccId;
 
   return accounts.map((acc) => {
-    const mv = moveMap.get(String(acc._id)) || { period_debit: 0, period_credit: 0 };
-    const opening = Number(acc.opening_balance || 0);
-    const openingDebit = acc.normal_balance === 'Debit' ? opening : 0;
-    const openingCredit = acc.normal_balance === 'Credit' ? opening : 0;
+    const accIdStr = String(acc._id);
+    const mv = moveMap.get(accIdStr) || { debit: 0, credit: 0 };
+    const pm = priorMap.get(accIdStr) || { debit: 0, credit: 0 };
+    const staticOpening = Number(acc.opening_balance || 0);
 
-    const totalDebit = round2(openingDebit + mv.period_debit);
-    const totalCredit = round2(openingCredit + mv.period_credit);
+    let openingDebit = acc.normal_balance === 'Debit' ? staticOpening : 0;
+    let openingCredit = acc.normal_balance === 'Credit' ? staticOpening : 0;
+
+    if (priorMatch && ['Asset', 'Liability', 'Equity'].includes(acc.account_type)) {
+      openingDebit = round2(openingDebit + Number(pm.debit || 0));
+      openingCredit = round2(openingCredit + Number(pm.credit || 0));
+    }
+
+    if (priorMatch && targetRetainedId === accIdStr && priorNominalNetProfit !== 0) {
+      if (priorNominalNetProfit > 0) {
+        openingCredit = round2(openingCredit + priorNominalNetProfit);
+      } else {
+        openingDebit = round2(openingDebit + Math.abs(priorNominalNetProfit));
+      }
+    }
+
+    const netOpening = round2(openingDebit - openingCredit);
+    const normalizedOpeningDebit = netOpening > 0 ? netOpening : 0;
+    const normalizedOpeningCredit = netOpening < 0 ? round2(Math.abs(netOpening)) : 0;
+
+    const periodDebit = round2(mv.debit || 0);
+    const periodCredit = round2(mv.credit || 0);
+    const totalDebit = round2(normalizedOpeningDebit + periodDebit);
+    const totalCredit = round2(normalizedOpeningCredit + periodCredit);
     const net = round2(totalDebit - totalCredit);
 
     return {
@@ -496,9 +551,14 @@ async function aggregatePostedAccountBalances(tenantId, branchScope, queryParams
       account_type: acc.account_type,
       account_group: acc.account_group,
       normal_balance: acc.normal_balance,
-      opening_balance: opening,
-      period_debit: round2(mv.period_debit),
-      period_credit: round2(mv.period_credit),
+      opening_balance:
+        acc.normal_balance === 'Credit'
+          ? round2(normalizedOpeningCredit - normalizedOpeningDebit)
+          : round2(normalizedOpeningDebit - normalizedOpeningCredit),
+      opening_debit: normalizedOpeningDebit,
+      opening_credit: normalizedOpeningCredit,
+      period_debit: periodDebit,
+      period_credit: periodCredit,
       closing_debit: net > 0 ? net : 0,
       closing_credit: net < 0 ? round2(Math.abs(net)) : 0,
       net_balance: net,
@@ -509,21 +569,38 @@ async function aggregatePostedAccountBalances(tenantId, branchScope, queryParams
 export async function getTrialBalanceReport({ tenantId, branchScope, queryParams }) {
   const rows = await aggregatePostedAccountBalances(tenantId, branchScope, queryParams);
   const nonZero = rows.filter(
-    (r) => r.period_debit !== 0 || r.period_credit !== 0 || r.opening_balance !== 0
+    (r) =>
+      r.opening_debit !== 0 ||
+      r.opening_credit !== 0 ||
+      r.period_debit !== 0 ||
+      r.period_credit !== 0 ||
+      r.closing_debit !== 0 ||
+      r.closing_credit !== 0
   );
+  const totalOpeningDebit = round2(nonZero.reduce((s, r) => s + r.opening_debit, 0));
+  const totalOpeningCredit = round2(nonZero.reduce((s, r) => s + r.opening_credit, 0));
   const totalPeriodDebit = round2(nonZero.reduce((s, r) => s + r.period_debit, 0));
   const totalPeriodCredit = round2(nonZero.reduce((s, r) => s + r.period_credit, 0));
   const totalClosingDebit = round2(nonZero.reduce((s, r) => s + r.closing_debit, 0));
   const totalClosingCredit = round2(nonZero.reduce((s, r) => s + r.closing_credit, 0));
 
+  const isOpeningBalanced = Math.abs(totalOpeningDebit - totalOpeningCredit) <= 0.05;
+  const isPeriodBalanced = Math.abs(totalPeriodDebit - totalPeriodCredit) <= 0.05;
+  const isClosingBalanced = Math.abs(totalClosingDebit - totalClosingCredit) <= 0.05;
+
   return {
     rows: nonZero,
     totals: {
+      opening_debit: totalOpeningDebit,
+      opening_credit: totalOpeningCredit,
       period_debit: totalPeriodDebit,
       period_credit: totalPeriodCredit,
       closing_debit: totalClosingDebit,
       closing_credit: totalClosingCredit,
-      is_balanced: Math.abs(totalPeriodDebit - totalPeriodCredit) <= 0.05,
+      is_opening_balanced: isOpeningBalanced,
+      is_period_balanced: isPeriodBalanced,
+      is_closing_balanced: isClosingBalanced,
+      is_balanced: isOpeningBalanced && isPeriodBalanced && isClosingBalanced,
     },
   };
 }

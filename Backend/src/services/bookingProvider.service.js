@@ -1,4 +1,5 @@
 import { AppError } from '../utils/AppError.js';
+import { toObjectId } from '../utils/objectId.js';
 import { BookingProvider } from '../models/bookingProvider.model.js';
 
 export const DEFAULT_PROVIDERS = Object.freeze([
@@ -62,5 +63,31 @@ export async function createProvider(payload = {}) {
     provider_code: String(provider_code).trim().toUpperCase(),
     provider_name: String(provider_name).trim(),
   });
+  return provider.toJSON();
+}
+
+export async function updateProvider(providerId, payload = {}) {
+  const provider = await BookingProvider.findOne({ _id: toObjectId(providerId) });
+  if (!provider) {
+    throw new AppError('Booking provider not found', 404, 'PROVIDER_NOT_FOUND');
+  }
+
+  const allowed = [
+    'provider_name',
+    'provider_type',
+    'description',
+    'supported_services',
+    'capabilities',
+    'required_credential_fields',
+    'base_url',
+    'status',
+  ];
+  for (const field of allowed) {
+    if (payload[field] !== undefined) {
+      provider[field] = payload[field];
+    }
+  }
+
+  await provider.save();
   return provider.toJSON();
 }
