@@ -358,9 +358,10 @@ export default function Topbar({ onOpenMobile }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
                     setProfileOpen(false);
-                    logout();
+                    await logout();
+                    navigate('/', { replace: true });
                   }}
                   className="w-full px-3.5 py-2 text-left text-xs text-red-700 hover:bg-red-50 flex items-center gap-2 border-t border-slate-100 mt-1"
                 >

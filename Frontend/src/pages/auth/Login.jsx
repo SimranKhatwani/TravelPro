@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Compass, AlertCircle } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.jsx';
 
 export default function Login() {
+  const navigate = useNavigate();
   const { loginTenant } = useERP();
   const [tenantCode, setTenantCode] = useState('');
   const [email, setEmail] = useState('');
@@ -20,6 +22,7 @@ export default function Login() {
         email: email.trim(),
         password,
       });
+      navigate('/', { replace: true });
     } catch (err) {
       setError(err?.message || 'Authentication failed. Check your credentials and try again.');
     } finally {
