@@ -1,0 +1,66 @@
+import { AppError } from '../../utils/AppError.js';
+import { BookingProvider } from './bookingProvider.model.js';
+
+export const DEFAULT_PROVIDERS = Object.freeze([
+  {
+    provider_code: 'AMADEUS',
+    provider_name: 'Amadeus GDS',
+    provider_type: 'GDS',
+    description: 'Global Distribution System for flights, hotels, and car rentals',
+    supported_services: ['Flight', 'Hotel', 'Transfer'],
+    capabilities: ['availability_search', 'external_booking', 'sync_status'],
+    required_credential_fields: ['api_key', 'api_secret'],
+  },
+  {
+    provider_code: 'TBO_HOLIDAYS',
+    provider_name: 'TBO Travel API',
+    provider_type: 'Aggregator',
+    description: 'Flight, hotel, and holiday package B2B aggregator',
+    supported_services: ['Flight', 'Hotel', 'Holiday Package'],
+    capabilities: ['availability_search', 'external_booking', 'sync_status'],
+    required_credential_fields: ['api_key', 'api_secret'],
+  },
+  {
+    provider_code: 'REDBUS_PARTNER',
+    provider_name: 'RedBus Partner API',
+    provider_type: 'Bus',
+    description: 'Intercity bus inventory and ticketing API',
+    supported_services: ['Bus'],
+    capabilities: ['availability_search', 'external_booking', 'sync_status'],
+    required_credential_fields: ['api_key', 'api_secret'],
+  },
+]);
+
+export async function seedDefaultProviders() {
+  for (const def of DEFAULT_PROVIDERS) {
+    await BookingProvider.findOneAndUpdate(
+      { provider_code: def.provider_code },
+      { $setOnInsert: { ...def, status: 'active' } },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
+    );
+  }
+}
+
+export async function listProviders({ status } = {}) {
+  const filter = {};
+  if (status) filter.status = status;
+  const providers = await BookingProvider.find(filter).sort({ provider_name: 1 });
+  return providers.map((p) => p.toJSON());
+}
+
+export async function createProvider(payload = {}) {
+  const { provider_code, provider_name, provider_type } = payload;
+  if (!provider_code || !provider_name || !provider_type) {
+    throw new AppError(
+      'provider_code, provider_name, and provider_type are required',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+  const provider = await BookingProvider.create({
+    ...payload,
+    provider_code: String(provider_code).trim().toUpperCase(),
+    provider_name: String(provider_name).trim(),
+  });
+  return provider.toJSON();
+}
