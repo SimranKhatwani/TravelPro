@@ -1,187 +1,203 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Eye, Printer } from 'lucide-react';
+import { Plus } from 'lucide-react';
+import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import DataTable from '../../components/ui/DataTable.jsx';
 import Modal from '../../components/ui/Modal.jsx';
-import { PAYMENT_MODES, formatDate, formatINR, toISODate } from '../../utils/formatters.js';
+import StatusLabel from '../../components/ui/StatusLabel.jsx';
+import { ErrorState } from '../../components/ui/StateBanner.jsx';
+import { PAYMENT_MODES, formatDate, formatINR } from '../../utils/formatters.js';
 
 export default function VendorPayments() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { state, enriched, recordVendorPayment } = useERP();
+  const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
+  const canCreate = hasPermission('financial_management.create');
+
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [vendors, setVendors] = useState([]);
+  const [bills, setBills] = useState([]);
+  const [bankAccounts, setBankAccounts] = useState([]);
+
   const [open, setOpen] = useState(false);
-  const [viewPay, setViewPay] = useState(null);
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
-    vendorId: state.vendors[0]?.id || '',
-    billId: '',
-    bookingId: '',
-    branchId: 'BR-JAI',
-    date: toISODate(),
+    transaction_type: 'payment',
+    party_id: '',
+    bill_id: '',
+    branch_id: '',
+    payment_mode: 'Bank Transfer',
+    account_id: '',
     amount: 0,
-    paymentMode: 'Bank Transfer',
-    accountId: '1002',
-    referenceNumber: '',
-    notes: '',
+    reference_number: '',
+    description: '',
   });
 
+  const defaultBranchId =
+    activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
+
+  const loadData = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [payRes, advRes, pRes, billRes, accRes] = await Promise.all([
+        api.get('/transactions', scopeQuery({ transaction_type: 'payment', limit: 50 })),
+        api.get('/transactions', scopeQuery({ transaction_type: 'advance_paid', limit: 50 })).catch(() => ({ data: [] })),
+        api.get('/parties', { limit: 100 }).catch(() => ({ data: [] })),
+        api.get('/purchase-bills', { limit: 100 }).catch(() => ({ data: [] })),
+        api.get('/accounts').catch(() => ({ data: [] })),
+      ]);
+      setRows([...(payRes?.data || []), ...(advRes?.data || [])]);
+      const vendList = (pRes?.data || []).filter((p) => ['vendor', 'supplier', 'agent'].includes(p.party_type));
+      setVendors(vendList);
+      setBills((billRes?.data || []).filter((b) => !['draft', 'cancelled'].includes(b.status) && b.outstanding_amount > 0));
+      const banks = (accRes?.data || []).filter((a) => ['Cash & Cash Equivalents', 'Bank Accounts'].includes(a.account_group));
+      setBankAccounts(banks);
+      if (vendList[0] && !form.party_id) {
+        setForm((p) => ({ ...p, party_id: vendList[0].party_id, branch_id: defaultBranchId, account_id: banks[0]?.account_id || '' }));
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    if (searchParams.get('new') === '1') {
+    loadData();
+  }, [activeBranchId]);
+
+  useEffect(() => {
+    if (searchParams.get('new') === '1' && canCreate) {
       setOpen(true);
       setSearchParams({}, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams]);
 
-  const rows = enriched.payments.map((p) => ({
-    ...p,
-    vendorName: state.vendors.find((v) => v.id === p.vendorId)?.name || 'Vendor',
-    billNumber: state.purchaseBills.find((b) => b.id === p.billId)?.billNumber || (p.isAdvance ? 'Vendor Advance' : '-'),
-    accountName: state.bankAccounts.find((b) => b.id === p.accountId)?.name || p.accountId,
-  }));
-
-  const vendorOpenBills = enriched.bills.filter(
-    (b) => b.vendorId === form.vendorId && b.outstanding > 0 && b.status !== 'Draft' && b.status !== 'Cancelled'
-  );
-
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    const res = recordVendorPayment({ ...form, amount: Number(form.amount) });
-    if (res) setOpen(false);
+    setSaving(true);
+    try {
+      await api.post('/transactions', {
+        transaction_type: form.transaction_type,
+        party_id: form.party_id,
+        branch_id: form.branch_id || null,
+        payment_mode: form.payment_mode,
+        account_id: form.account_id || null,
+        amount: Number(form.amount),
+        reference_number: form.reference_number,
+        description: form.description || 'Vendor payment',
+        allocations:
+          form.transaction_type === 'payment' && form.bill_id
+            ? [{ target_type: 'PurchaseBill', target_bill_id: form.bill_id, allocated_amount: Number(form.amount) }]
+            : [],
+      });
+      showToast('Vendor payment posted & AP ledger updated');
+      setOpen(false);
+      await loadData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const columns = [
-    { key: 'paymentNumber', header: 'Payment #', sortable: true, render: (r) => <span className="font-mono-num font-semibold">{r.paymentNumber}</span> },
-    { key: 'date', header: 'Date', sortable: true, render: (r) => <span className="font-mono-num">{formatDate(r.date)}</span> },
-    { key: 'vendorName', header: 'Vendor', sortable: true },
-    { key: 'billNumber', header: 'Purchase Bill / Type', render: (r) => <span className="font-mono-num">{r.billNumber}</span> },
-    { key: 'paymentMode', header: 'Mode & Account', render: (r) => `${r.paymentMode} · ${r.accountName}` },
-    { key: 'referenceNumber', header: 'UTR / Ref', render: (r) => <span className="font-mono-num text-[11px]">{r.referenceNumber || '-'}</span> },
-    { key: 'amount', header: 'Amount Paid', align: 'right', sortable: true, render: (r) => <span className="font-semibold text-blue-700">{formatINR(r.amount)}</span> },
-    {
-      key: 'actions',
-      header: 'Voucher',
-      render: (r) => (
-        <button type="button" onClick={() => setViewPay(r)} className="p-1.5 rounded text-slate-500 hover:text-teal-700 hover:bg-slate-100" title="View Payment Voucher">
-          <Eye className="w-3.5 h-3.5" />
-        </button>
-      ),
-    },
+    { key: 'transaction_number', header: 'Payment #', render: (r) => <span className="font-mono-num font-semibold">{r.transaction_number}</span> },
+    { key: 'transaction_date', header: 'Date', render: (r) => <span className="font-mono-num">{formatDate(r.transaction_date)}</span> },
+    { key: 'transaction_type', header: 'Type', render: (r) => <span className="capitalize">{r.transaction_type.replace('_', ' ')}</span> },
+    { key: 'party', header: 'Vendor', render: (r) => r.party_id?.party_name || '-' },
+    { key: 'payment_mode', header: 'Mode' },
+    { key: 'reference_number', header: 'Reference', render: (r) => <span className="font-mono-num">{r.reference_number || '-'}</span> },
+    { key: 'total_amount', header: 'Amount', align: 'right', render: (r) => <span className="font-semibold">{formatINR(r.total_amount)}</span> },
+    { key: 'status', header: 'Status', render: (r) => <StatusLabel status={r.status} /> },
   ];
 
   return (
     <div>
       <PageHeader
-        title="Vendor Payments"
-        subtitle="Record supplier payouts against Purchase Bills or vendor advances and auto-post Payment Vouchers"
+        title="Vendor & Supplier Payments"
+        subtitle="Settle purchase bills or pay supplier advances with automated Accounts Payable & Bank journal entries"
         actions={
-          <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700">
-            <Plus className="w-3.5 h-3.5" /> Record Payment
-          </button>
+          canCreate && (
+            <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700">
+              <Plus className="w-3.5 h-3.5" /> Record Vendor Payment
+            </button>
+          )
         }
       />
 
-      <DataTable
-        data={rows}
-        columns={columns}
-        searchPlaceholder="Search payment #, vendor, bill, UTR..."
-        searchKeys={['paymentNumber', 'vendorName', 'billNumber', 'referenceNumber']}
-        filters={[{ key: 'paymentMode', label: 'Modes', options: PAYMENT_MODES }]}
-      />
+      <ErrorState message={error} onRetry={loadData} />
 
-      <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        title="Record Vendor Payment"
-        footer={
-          <>
-            <button type="button" onClick={() => setOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md">Cancel</button>
-            <button type="submit" form="pay-form" className="px-4 py-2 text-xs font-medium bg-teal-600 text-white rounded-md">Save & Post Payment</button>
-          </>
-        }
-      >
-        <form id="pay-form" onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-          <div>
-            <label className="block font-medium mb-1">Vendor *</label>
-            <select value={form.vendorId} onChange={(e) => setForm({ ...form, vendorId: e.target.value, billId: '' })} className="w-full px-3 py-2 border border-slate-300 rounded-md">
-              {state.vendors.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.type})</option>)}
-            </select>
+      <DataTable data={rows} columns={columns} rowKey="transaction_id" loading={loading} searchPlaceholder="Search payment #, ref..." searchKeys={['transaction_number', 'reference_number']} />
+
+      <Modal open={open} onClose={() => setOpen(false)} title="Record Vendor Payment / Advance" size="md">
+        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Type</label>
+              <select value={form.transaction_type} onChange={(e) => setForm({ ...form, transaction_type: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
+                <option value="payment">Vendor Payment</option>
+                <option value="advance_paid">Advance to Vendor</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Supplier / Vendor *</label>
+              <select required value={form.party_id} onChange={(e) => setForm({ ...form, party_id: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
+                <option value="">Select Supplier</option>
+                {vendors.map((v) => <option key={v.party_id} value={v.party_id}>{v.party_name}</option>)}
+              </select>
+            </div>
+            {form.transaction_type === 'payment' && (
+              <div className="col-span-2">
+                <label className="block font-medium text-slate-700 mb-1">Allocate to Purchase Bill (Optional)</label>
+                <select
+                  value={form.bill_id}
+                  onChange={(e) => {
+                    const b = bills.find((x) => x.bill_id === e.target.value);
+                    setForm({ ...form, bill_id: e.target.value, amount: b ? b.outstanding_amount : form.amount });
+                  }}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                >
+                  <option value="">On-Account Payment</option>
+                  {bills.filter((b) => !form.party_id || (b.party_id?.party_id || b.party_id) === form.party_id).map((b) => (
+                    <option key={b.bill_id} value={b.bill_id}>
+                      {b.bill_number} (O/S {formatINR(b.outstanding_amount)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Amount *</label>
+              <input type="number" required min={1} step="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num" />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Payment Mode</label>
+              <select value={form.payment_mode} onChange={(e) => setForm({ ...form, payment_mode: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
+                {PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Paid From Account</label>
+              <select value={form.account_id} onChange={(e) => setForm({ ...form, account_id: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
+                <option value="">Default Bank/Cash</option>
+                {bankAccounts.map((a) => <option key={a.account_id} value={a.account_id}>{a.account_code} - {a.account_name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">UTR / Cheque #</label>
+              <input value={form.reference_number} onChange={(e) => setForm({ ...form, reference_number: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num" />
+            </div>
           </div>
-          <div>
-            <label className="block font-medium mb-1">Against Purchase Bill</label>
-            <select
-              value={form.billId}
-              onChange={(e) => {
-                const bill = vendorOpenBills.find((b) => b.id === e.target.value);
-                setForm({ ...form, billId: e.target.value, bookingId: bill?.bookingId || '', amount: bill ? bill.outstanding : form.amount });
-              }}
-              className="w-full px-3 py-2 border border-slate-300 rounded-md"
-            >
-              <option value="">Vendor Advance (No Bill)</option>
-              {vendorOpenBills.map((b) => (
-                <option key={b.id} value={b.id}>{b.billNumber} — Bal: {formatINR(b.outstanding)}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block font-medium mb-1">Payment Date</label>
-            <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-md" />
-          </div>
-          <div>
-            <label className="block font-medium mb-1">Amount (INR) *</label>
-            <input type="number" min="1" step="0.01" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-md font-mono-num" />
-          </div>
-          <div>
-            <label className="block font-medium mb-1">Payment Mode</label>
-            <select value={form.paymentMode} onChange={(e) => setForm({ ...form, paymentMode: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-md">
-              {PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="block font-medium mb-1">Paid From Account</label>
-            <select value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-md">
-              {state.bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="block font-medium mb-1">UTR / Cheque Reference</label>
-            <input value={form.referenceNumber} onChange={(e) => setForm({ ...form, referenceNumber: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-md font-mono-num" />
-          </div>
-          <div>
-            <label className="block font-medium mb-1">Notes</label>
-            <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-md" />
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button type="button" onClick={() => setOpen(false)} className="px-3.5 py-2 border border-slate-300 rounded-md">Cancel</button>
+            <button type="submit" disabled={saving} className="px-4 py-2 bg-teal-600 text-white font-medium rounded-md">{saving ? 'Posting...' : 'Post Payment'}</button>
           </div>
         </form>
-      </Modal>
-
-      <Modal
-        open={Boolean(viewPay)}
-        onClose={() => setViewPay(null)}
-        title={`Payment Voucher ${viewPay?.paymentNumber || ''}`}
-        size="md"
-        footer={
-          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs bg-slate-900 text-white rounded-md">
-            <Printer className="w-3.5 h-3.5" /> Print Voucher
-          </button>
-        }
-      >
-        {viewPay && (
-          <div className="print-container p-4 border border-slate-200 rounded space-y-3 text-xs">
-            <div className="flex justify-between border-b border-slate-200 pb-2">
-              <div><div className="font-bold text-sm">{state.company.name}</div><div className="text-slate-500">Payment Voucher</div></div>
-              <div className="text-right font-mono-num"><div className="font-semibold">{viewPay.paymentNumber}</div><div>{formatDate(viewPay.date)}</div></div>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div><span className="text-slate-500">Paid To:</span> {viewPay.vendorName}</div>
-              <div><span className="text-slate-500">Against Bill:</span> {viewPay.billNumber}</div>
-              <div><span className="text-slate-500">Mode:</span> {viewPay.paymentMode} ({viewPay.accountName})</div>
-              <div><span className="text-slate-500">UTR / Ref:</span> {viewPay.referenceNumber || '-'}</div>
-            </div>
-            <div className="p-3 bg-blue-50 border border-blue-200 rounded flex justify-between items-center font-semibold text-sm">
-              <span>Amount Paid</span>
-              <span className="font-mono-num text-blue-800">{formatINR(viewPay.amount)}</span>
-            </div>
-          </div>
-        )}
       </Modal>
     </div>
   );

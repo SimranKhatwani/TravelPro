@@ -1,673 +1,578 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Eye, Pencil, Trash2, Printer, ArrowDownLeft, XCircle, FileMinus2 } from 'lucide-react';
+import { Plus, Eye, Pencil, FileDown, CheckCircle2, XCircle, FileMinus2 } from 'lucide-react';
+import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import DataTable from '../../components/ui/DataTable.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
-import {
-  INDIAN_STATES,
-  PAYMENT_MODES,
-  SAC_CATALOG,
-  formatDate,
-  formatINR,
-  numberToWordsINR,
-  toISODate,
-} from '../../utils/formatters.js';
-import { calculateDocumentTotals } from '../../utils/taxEngine.js';
-
-function emptyInvoice(state) {
-  const firstCust = state.customers[0];
-  return {
-    invoiceDate: toISODate(),
-    dueDate: toISODate(new Date(Date.now() + 15 * 86400000)),
-    customerId: firstCust?.id || '',
-    bookingId: '',
-    branchId: state.activeBranchId === 'ALL' ? 'BR-JAI' : state.activeBranchId,
-    placeOfSupplyCode: firstCust?.stateCode || state.company.stateCode,
-    applyTcs: false,
-    tcsRate: 0,
-    status: 'Unpaid',
-    items: [
-      { description: 'Tour Package / Travel Service', sac: '998554', qty: 1, rate: 0, discount: 0, gstRate: 5 },
-    ],
-  };
-}
+import { ErrorState } from '../../components/ui/StateBanner.jsx';
+import { INDIAN_STATES, TRAVEL_SERVICE_TYPES, formatDate, formatINR, toISODate } from '../../utils/formatters.js';
 
 export default function SalesInvoices() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const {
-    state,
-    enriched,
-    saveSalesInvoice,
-    deleteDraftInvoice,
-    cancelSalesInvoice,
-    recordCustomerReceipt,
-    saveCreditNote,
-    showToast,
-  } = useERP();
+  const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
+
+  const canCreate = hasPermission('sales_purchases.create');
+  const canEdit = hasPermission('sales_purchases.edit');
+  const canApprove = hasPermission('sales_purchases.approve');
+
+  const [rows, setRows] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [customers, setCustomers] = useState([]);
+  const [bookings, setBookings] = useState([]);
 
   const [formOpen, setFormOpen] = useState(false);
-  const [form, setForm] = useState(() => emptyInvoice(state));
-  const [viewInv, setViewInv] = useState(null);
-  const [deleteTarget, setDeleteTarget] = useState(null);
-  const [cancelTarget, setCancelTarget] = useState(null);
-  const [payModal, setPayModal] = useState(null);
-  const [cnModal, setCnModal] = useState(null);
-
-  useEffect(() => {
-    if (searchParams.get('new') === '1') {
-      setForm(emptyInvoice(state));
-      setFormOpen(true);
-      setSearchParams({}, { replace: true });
-    }
-  }, [searchParams, setSearchParams, state]);
-
-  const liveCalc = calculateDocumentTotals({
-    items: form.items,
-    companyStateCode: state.company.stateCode,
-    placeOfSupplyCode: form.placeOfSupplyCode,
-    applyTcs: form.applyTcs,
-    tcsRate: form.tcsRate,
-    tcsConfig: state.tcsConfig,
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    party_id: '',
+    booking_id: '',
+    branch_id: '',
+    due_date: '',
+    place_of_supply: 'Rajasthan',
+    apply_tcs: false,
+    tcs_rate: 0,
+    invoice_status: 'issued',
+    notes: '',
+    items: [{ service_type: 'Holiday Package', description: '', quantity: 1, unit_price: 0, discount: 0, tax_rate: 5 }],
   });
 
-  const handleBookingPick = (bookingId) => {
-    if (!bookingId) {
-      setForm((p) => ({ ...p, bookingId: '' }));
-      return;
+  const [viewInv, setViewInv] = useState(null);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cnModal, setCnModal] = useState(null);
+  const [cnForm, setCnForm] = useState({ subtotal: 0, tax_rate: 5, reason: '' });
+
+  const defaultBranchId =
+    activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
+
+  const loadData = async (targetPage = page) => {
+    setLoading(true);
+    setError('');
+    try {
+      const [invRes, pRes, bRes] = await Promise.all([
+        api.get('/sales-invoices', scopeQuery({ page: targetPage, limit: 10 })),
+        api.get('/parties', { limit: 100 }).catch(() => ({ data: [] })),
+        api.get('/bookings', { limit: 100 }).catch(() => ({ data: [] })),
+      ]);
+      setRows(Array.isArray(invRes?.data) ? invRes.data : []);
+      setPagination(invRes?.pagination || null);
+      setCustomers(
+        (pRes?.data || []).filter((p) => ['customer', 'corporate', 'agent'].includes(p.party_type))
+      );
+      setBookings(Array.isArray(bRes?.data) ? bRes.data : []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
     }
-    const bkg = state.bookings.find((b) => b.id === bookingId);
-    if (!bkg) return;
-    const cust = state.customers.find((c) => c.id === bkg.customerId);
-    setForm((p) => ({
-      ...p,
-      bookingId,
-      customerId: bkg.customerId,
-      placeOfSupplyCode: cust?.stateCode || state.company.stateCode,
-      applyTcs: Boolean(bkg.applyTcs),
-      tcsRate: Number(bkg.tcsRate || 0),
-      items: bkg.services?.length
-        ? bkg.services.map((s, idx) => ({
-            description: s.description,
-            sac: s.sac || '998554',
-            qty: Number(s.qty || 1),
-            rate: Number(s.rate || 0),
-            discount: idx === 0 ? Number(bkg.discount || 0) : 0,
-            gstRate: Number(s.gstRate ?? bkg.gstRate ?? 5),
-          }))
-        : [{ description: `${bkg.category} - ${bkg.destination}`, sac: '998554', qty: 1, rate: bkg.sellingPrice, discount: bkg.discount || 0, gstRate: bkg.gstRate || 5 }],
-    }));
   };
 
-  const handleSubmit = (e, targetStatus) => {
-    e.preventDefault();
-    if (!form.customerId || form.items.length === 0) {
-      showToast('Customer and at least one line item are required.', 'error');
-      return;
+  useEffect(() => {
+    loadData(1);
+    setPage(1);
+  }, [activeBranchId]);
+
+  const openCreateModal = () => {
+    const firstCust = customers[0];
+    setForm({
+      party_id: firstCust?.party_id || '',
+      booking_id: '',
+      branch_id: defaultBranchId,
+      due_date: toISODate(new Date(Date.now() + 15 * 86400000)),
+      place_of_supply: firstCust?.state || 'Rajasthan',
+      apply_tcs: false,
+      tcs_rate: 0,
+      invoice_status: 'issued',
+      notes: '',
+      items: [{ service_type: 'Holiday Package', description: 'Tour Package Service', quantity: 1, unit_price: 0, discount: 0, tax_rate: 5 }],
+    });
+    setFormOpen(true);
+  };
+
+  useEffect(() => {
+    if (searchParams.get('new') === '1' && canCreate) {
+      openCreateModal();
+      setSearchParams({}, { replace: true });
     }
-    const res = saveSalesInvoice({ ...form, status: targetStatus || form.status });
-    if (res) setFormOpen(false);
+  }, [searchParams]);
+
+  const openEditDraft = async (row) => {
+    try {
+      const res = await api.get(`/sales-invoices/${row.invoice_id}`);
+      const full = res.data;
+      setForm({
+        invoice_id: full.invoice_id,
+        party_id: full.party_id?.party_id || full.party_id || '',
+        booking_id: full.booking_id?.booking_id || '',
+        branch_id: full.branch_id || defaultBranchId,
+        due_date: full.due_date ? String(full.due_date).slice(0, 10) : '',
+        place_of_supply: full.place_of_supply || 'Rajasthan',
+        apply_tcs: Number(full.tcs_rate || 0) > 0,
+        tcs_rate: full.tcs_rate || 0,
+        invoice_status: full.invoice_status,
+        notes: full.notes || '',
+        items: (full.items || []).map((i) => ({
+          service_type: i.service_type,
+          description: i.description,
+          quantity: i.quantity,
+          unit_price: i.unit_price,
+          discount: i.discount,
+          tax_rate: i.tax_rate,
+        })),
+      });
+      setFormOpen(true);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const openDetails = async (id) => {
+    try {
+      const res = await api.get(`/sales-invoices/${id}`);
+      setViewInv(res.data);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const payload = {
+        party_id: form.party_id || null,
+        booking_id: form.booking_id || null,
+        branch_id: form.branch_id || null,
+        due_date: form.due_date || null,
+        place_of_supply: form.place_of_supply,
+        apply_tcs: Boolean(form.apply_tcs),
+        tcs_rate: form.apply_tcs ? Number(form.tcs_rate || 5) : 0,
+        invoice_status: form.invoice_status,
+        notes: form.notes,
+        items: form.items.map((i) => ({
+          ...i,
+          quantity: Number(i.quantity || 1),
+          unit_price: Number(i.unit_price || 0),
+          discount: Number(i.discount || 0),
+          tax_rate: Number(i.tax_rate || 0),
+        })),
+      };
+
+      if (form.invoice_id) {
+        await api.put(`/sales-invoices/${form.invoice_id}`, payload);
+        showToast('Draft sales invoice updated');
+      } else {
+        await api.post('/sales-invoices', payload);
+        showToast('Sales invoice saved');
+      }
+      setFormOpen(false);
+      await loadData(page);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleIssueDraft = async (inv) => {
+    try {
+      await api.post(`/sales-invoices/${inv.invoice_id}/issue`, {});
+      showToast(`Issued ${inv.invoice_number} and posted balanced Sales journal`);
+      await loadData(page);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleIssueCreditNote = async (e) => {
+    e.preventDefault();
+    if (!cnModal) return;
+    try {
+      await api.post('/adjustment-notes', {
+        note_type: 'credit_note',
+        target_invoice_id: cnModal.invoice_id,
+        subtotal: Number(cnForm.subtotal),
+        tax_rate: Number(cnForm.tax_rate || 0),
+        reason: cnForm.reason,
+      });
+      showToast('Credit note issued and sales journal adjusted');
+      setCnModal(null);
+      await loadData(page);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   };
 
   const columns = [
     {
-      key: 'invoiceNumber',
+      key: 'invoice_number',
       header: 'Invoice #',
       sortable: true,
-      render: (r) => (
-        <div>
-          <div className="font-mono-num font-semibold text-slate-900">{r.invoiceNumber}</div>
-          <div className="text-[11px] text-slate-500">{formatDate(r.invoiceDate)}</div>
-        </div>
-      ),
+      render: (r) => <span className="font-mono-num font-semibold text-slate-900">{r.invoice_number}</span>,
     },
     {
-      key: 'customerName',
-      header: 'Customer',
+      key: 'invoice_date',
+      header: 'Date / Due',
       sortable: true,
       render: (r) => (
-        <div>
-          <div className="font-medium text-slate-900">{r.customerName}</div>
-          <div className="text-[11px] text-slate-500">
-            POS: {r.placeOfSupply} {r.isIntraState ? '(CGST+SGST)' : '(IGST)'}
-          </div>
+        <div className="font-mono-num text-[11px]">
+          <div>{formatDate(r.invoice_date)}</div>
+          <div className="text-slate-500">Due: {r.due_date ? formatDate(r.due_date) : '-'}</div>
         </div>
       ),
     },
-    { key: 'dueDate', header: 'Due Date', render: (r) => <span className="font-mono-num">{formatDate(r.dueDate)}</span> },
-    { key: 'totalGst', header: 'GST + TCS', align: 'right', render: (r) => formatINR(r.totalGst + (r.tcsAmount || 0)) },
-    { key: 'grandTotal', header: 'Grand Total', align: 'right', sortable: true, render: (r) => <span className="font-semibold">{formatINR(r.grandTotal)}</span> },
     {
-      key: 'outstanding',
-      header: 'Balance',
+      key: 'customer',
+      header: 'Customer',
+      render: (r) => (
+        <div>
+          <div className="font-medium">{r.party_id?.party_name || '-'}</div>
+          {r.booking_id?.booking_number && (
+            <div className="text-[11px] font-mono-num text-slate-500">Bkg: {r.booking_id.booking_number}</div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'grand_total',
+      header: 'Grand Total',
       align: 'right',
       sortable: true,
-      render: (r) => <span className={r.outstanding > 0 ? 'font-semibold text-amber-700' : 'text-slate-600'}>{formatINR(r.outstanding)}</span>,
+      render: (r) => <span className="font-semibold">{formatINR(r.grand_total)}</span>,
     },
-    { key: 'status', header: 'Status', render: (r) => <StatusLabel status={r.status} /> },
+    {
+      key: 'outstanding_amount',
+      header: 'Outstanding',
+      align: 'right',
+      render: (r) => (
+        <span className={r.outstanding_amount > 0 ? 'font-semibold text-amber-700' : 'text-slate-500'}>
+          {formatINR(r.outstanding_amount)}
+        </span>
+      ),
+    },
+    { key: 'invoice_status', header: 'Status', render: (r) => <StatusLabel status={r.invoice_status} /> },
     {
       key: 'actions',
       header: 'Actions',
       render: (r) => (
         <div className="flex items-center gap-1">
-          <button type="button" onClick={() => setViewInv(r)} className="p-1.5 rounded text-slate-500 hover:text-teal-700 hover:bg-slate-100" title="View / Print A4 Invoice">
+          <button type="button" onClick={() => openDetails(r.invoice_id)} className="p-1.5 rounded text-slate-500 hover:bg-slate-100" title="View Invoice">
             <Eye className="w-3.5 h-3.5" />
           </button>
-          {r.status === 'Draft' && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setForm(r);
-                  setFormOpen(true);
-                }}
-                className="p-1.5 rounded text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                title="Edit Draft"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button type="button" onClick={() => setDeleteTarget(r)} className="p-1.5 rounded text-slate-500 hover:text-red-600 hover:bg-slate-100" title="Delete Draft">
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </>
-          )}
-          {r.outstanding > 0 && r.status !== 'Cancelled' && r.status !== 'Draft' && (
-            <button
-              type="button"
-              onClick={() =>
-                setPayModal({
-                  customerId: r.customerId,
-                  invoiceId: r.id,
-                  bookingId: r.bookingId || '',
-                  branchId: r.branchId,
-                  date: toISODate(),
-                  amount: r.outstanding,
-                  paymentMode: 'Bank Transfer',
-                  accountId: '1002',
-                  referenceNumber: '',
-                  notes: `Receipt for ${r.invoiceNumber}`,
-                })
-              }
-              className="p-1.5 rounded text-slate-500 hover:text-emerald-700 hover:bg-slate-100"
-              title="Record Payment"
-            >
-              <ArrowDownLeft className="w-3.5 h-3.5" />
+          <button
+            type="button"
+            onClick={() => api.download(`/sales-invoices/${r.invoice_id}/pdf`, `${r.invoice_number}.pdf`)}
+            className="p-1.5 rounded text-slate-600 hover:bg-slate-100"
+            title="Download PDF"
+          >
+            <FileDown className="w-3.5 h-3.5" />
+          </button>
+          {canEdit && r.invoice_status === 'draft' && (
+            <button type="button" onClick={() => openEditDraft(r)} className="p-1.5 rounded text-slate-600 hover:bg-slate-100" title="Edit Draft">
+              <Pencil className="w-3.5 h-3.5" />
             </button>
           )}
-          {r.status !== 'Draft' && r.status !== 'Cancelled' && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  setCnModal({
-                    date: toISODate(),
-                    customerId: r.customerId,
-                    invoiceId: r.id,
-                    bookingId: r.bookingId || '',
-                    branchId: r.branchId,
-                    taxableAmount: Math.min(5000, r.taxableAmount),
-                    gstRate: r.items?.[0]?.gstRate ?? 5,
-                    reason: '',
-                  })
-                }
-                className="p-1.5 rounded text-slate-500 hover:text-blue-700 hover:bg-slate-100"
-                title="Issue Credit Note"
-              >
-                <FileMinus2 className="w-3.5 h-3.5" />
-              </button>
-              <button type="button" onClick={() => setCancelTarget(r)} className="p-1.5 rounded text-slate-500 hover:text-red-600 hover:bg-slate-100" title="Cancel Invoice">
-                <XCircle className="w-3.5 h-3.5" />
-              </button>
-            </>
+          {canApprove && r.invoice_status === 'draft' && (
+            <button type="button" onClick={() => handleIssueDraft(r)} className="p-1.5 rounded text-emerald-600 hover:bg-emerald-50" title="Issue & Post Journal">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {canCreate && ['issued', 'partially_paid', 'overdue'].includes(r.invoice_status) && r.outstanding_amount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setCnModal(r);
+                setCnForm({ subtotal: r.outstanding_amount, tax_rate: 0, reason: '' });
+              }}
+              className="p-1.5 rounded text-blue-600 hover:bg-blue-50"
+              title="Issue Credit Note"
+            >
+              <FileMinus2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {canApprove && ['draft', 'issued', 'overdue'].includes(r.invoice_status) && Number(r.amount_paid || 0) === 0 && (
+            <button type="button" onClick={() => setCancelTarget(r)} className="p-1.5 rounded text-red-600 hover:bg-red-50" title="Cancel Invoice">
+              <XCircle className="w-3.5 h-3.5" />
+            </button>
           )}
         </div>
       ),
     },
   ];
 
-  const viewCustomer = viewInv ? state.customers.find((c) => c.id === viewInv.customerId) : null;
-  const viewReceipts = viewInv ? state.customerReceipts.filter((r) => r.invoiceId === viewInv.id) : [];
-
   return (
     <div>
       <PageHeader
-        title="Sales Invoices (GST Tax Invoices)"
-        subtitle="Generate compliant GST & TCS invoices with automatic CGST/SGST/IGST split, A4 print view, and receipt tracking"
+        title="Sales Invoices"
+        subtitle="Create drafts or issue GST/TCS Tax Invoices with automatic balanced Revenue & AR journals and PDF exports"
         actions={
-          <button
-            type="button"
-            onClick={() => {
-              setForm(emptyInvoice(state));
-              setFormOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700"
-          >
-            <Plus className="w-3.5 h-3.5" /> Create Invoice
-          </button>
+          canCreate && (
+            <button type="button" onClick={openCreateModal} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700">
+              <Plus className="w-3.5 h-3.5" /> New Sales Invoice
+            </button>
+          )
         }
       />
 
+      <ErrorState message={error} onRetry={() => loadData(page)} />
+
       <DataTable
-        data={enriched.invoices}
+        data={rows}
         columns={columns}
-        searchPlaceholder="Search invoice #, customer, place of supply..."
-        searchKeys={['invoiceNumber', 'customerName', 'placeOfSupply']}
-        filters={[{ key: 'status', label: 'Statuses', options: ['Draft', 'Unpaid', 'Partially Paid', 'Paid', 'Overdue', 'Cancelled'] }]}
+        rowKey="invoice_id"
+        loading={loading}
+        searchPlaceholder="Search invoice #..."
+        searchKeys={['invoice_number']}
+        serverPagination={
+          pagination
+            ? {
+                ...pagination,
+                onPageChange: (nextPage) => {
+                  setPage(nextPage);
+                  loadData(nextPage);
+                },
+              }
+            : null
+        }
       />
 
-      {/* Create / Edit Invoice Modal */}
+      {/* Create / Edit Draft Invoice Modal */}
       <Modal
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        title={form.id ? `Edit Draft Invoice ${form.invoiceNumber}` : 'Create GST Sales Invoice'}
+        title={form.invoice_id ? 'Edit Draft Sales Invoice' : 'New Sales Invoice'}
         size="xl"
-        footer={
-          <>
-            <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 text-xs bg-white border border-slate-300 rounded-md">Cancel</button>
-            <button type="button" onClick={(e) => handleSubmit(e, 'Draft')} className="px-3.5 py-2 text-xs font-medium bg-slate-700 text-white rounded-md">Save as Draft</button>
-            <button type="button" onClick={(e) => handleSubmit(e, 'Unpaid')} className="px-4 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700">Save & Post Invoice</button>
-          </>
-        }
       >
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <form onSubmit={handleSave} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Link Booking (Optional)</label>
-              <select value={form.bookingId} onChange={(e) => handleBookingPick(e.target.value)} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
-                <option value="">Standalone Invoice</option>
-                {state.bookings
-                  .filter((b) => b.status !== 'Cancelled')
-                  .map((b) => (
-                    <option key={b.id} value={b.id}>{b.bookingNumber} · {b.destination}</option>
-                  ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Customer *</label>
+              <label className="block font-medium text-slate-700 mb-1">Customer *</label>
               <select
-                value={form.customerId}
+                required={!form.booking_id}
+                value={form.party_id}
                 onChange={(e) => {
-                  const c = state.customers.find((x) => x.id === e.target.value);
-                  setForm({ ...form, customerId: e.target.value, placeOfSupplyCode: c?.stateCode || form.placeOfSupplyCode });
+                  const cust = customers.find((c) => c.party_id === e.target.value);
+                  setForm({
+                    ...form,
+                    party_id: e.target.value,
+                    place_of_supply: cust?.state || form.place_of_supply,
+                  });
                 }}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
               >
-                {state.customers.map((c) => <option key={c.id} value={c.id}>{c.companyName || c.name}</option>)}
+                <option value="">Select Customer</option>
+                {customers.map((c) => <option key={c.party_id} value={c.party_id}>{c.party_name}</option>)}
+              </select>
+            </div>
+            {!form.invoice_id && (
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Linked Booking (Optional)</label>
+                <select
+                  value={form.booking_id}
+                  onChange={(e) => setForm({ ...form, booking_id: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                >
+                  <option value="">Standalone Invoice</option>
+                  {bookings.map((b) => (
+                    <option key={b.booking_id} value={b.booking_id}>
+                      {b.booking_number} · {formatINR(b.total_amount)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Place of Supply (GST)</label>
+              <select
+                value={form.place_of_supply}
+                onChange={(e) => setForm({ ...form, place_of_supply: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              >
+                {INDIAN_STATES.map((s) => <option key={s.code} value={s.name}>{s.code} - {s.name}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Place of Supply</label>
-              <select value={form.placeOfSupplyCode} onChange={(e) => setForm({ ...form, placeOfSupplyCode: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
-                {INDIAN_STATES.map((s) => <option key={s.code} value={s.code}>{s.code} - {s.name}</option>)}
+              <label className="block font-medium text-slate-700 mb-1">Branch</label>
+              <select
+                value={form.branch_id}
+                onChange={(e) => setForm({ ...form, branch_id: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              >
+                <option value="">Default Branch</option>
+                {branches.map((b) => <option key={b.branch_id} value={b.branch_id}>{b.branch_name}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Invoice Date</label>
-              <input type="date" value={form.invoiceDate} onChange={(e) => setForm({ ...form, invoiceDate: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+              <label className="block font-medium text-slate-700 mb-1">Due Date</label>
+              <input type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Due Date</label>
-              <input type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
-            </div>
-            <div className="flex items-end pb-2">
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
-                <input type="checkbox" checked={form.applyTcs} onChange={(e) => setForm({ ...form, applyTcs: e.target.checked, tcsRate: e.target.checked ? 5 : 0 })} />
-                Apply TCS Sec 206C(1G)
-              </label>
-            </div>
+            {!form.invoice_id && (
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Save Mode</label>
+                <select value={form.invoice_status} onChange={(e) => setForm({ ...form, invoice_status: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
+                  <option value="issued">Issue Immediately (Post Journal)</option>
+                  <option value="draft">Save as Draft</option>
+                </select>
+              </div>
+            )}
           </div>
 
-          <div className="border-t border-slate-200 pt-3">
-            <div className="flex items-center justify-between mb-2">
-              <h4 className="text-xs font-semibold text-slate-800">Invoice Line Items</h4>
-              <button
-                type="button"
-                onClick={() => setForm((p) => ({ ...p, items: [...p.items, { description: '', sac: '998554', qty: 1, rate: 0, discount: 0, gstRate: 5 }] }))}
-                className="text-xs font-medium text-teal-700 hover:underline inline-flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Line Item
+          <div className="flex items-center gap-4 bg-slate-50 p-2.5 rounded border border-slate-200">
+            <label className="inline-flex items-center gap-2 font-medium text-slate-700">
+              <input type="checkbox" checked={form.apply_tcs} onChange={(e) => setForm({ ...form, apply_tcs: e.target.checked, tcs_rate: e.target.checked ? 5 : 0 })} />
+              Apply Outbound Tour TCS (206C(1G))
+            </label>
+            {form.apply_tcs && (
+              <div className="flex items-center gap-1.5">
+                <span>Rate %:</span>
+                <input type="number" min={0} max={20} step="0.1" value={form.tcs_rate} onChange={(e) => setForm({ ...form, tcs_rate: e.target.value })} className="w-20 px-2 py-1 border border-slate-300 rounded font-mono-num" />
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex justify-between">
+              <span className="font-semibold text-slate-800">Line Items</span>
+              <button type="button" onClick={() => setForm((p) => ({ ...p, items: [...p.items, { service_type: 'Flight', description: '', quantity: 1, unit_price: 0, discount: 0, tax_rate: 5 }] }))} className="text-teal-700 hover:underline font-medium">
+                + Add Line Item
               </button>
             </div>
-            <div className="space-y-2">
-              {form.items.map((item, idx) => (
-                <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded border border-slate-200">
-                  <input
-                    placeholder="Service description"
-                    value={item.description}
-                    onChange={(e) => setForm({ ...form, items: form.items.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)) })}
-                    className="col-span-12 sm:col-span-4 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded"
-                  />
-                  <select
-                    value={item.sac}
-                    onChange={(e) => setForm({ ...form, items: form.items.map((x, i) => (i === idx ? { ...x, sac: e.target.value } : x)) })}
-                    className="col-span-4 sm:col-span-2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded font-mono-num"
-                  >
-                    {SAC_CATALOG.map((s) => <option key={s.code} value={s.code}>{s.code}</option>)}
+            {form.items.map((item, idx) => (
+              <div key={idx} className="grid grid-cols-12 gap-2 items-end bg-slate-50 p-2 rounded border border-slate-200">
+                <div className="col-span-2">
+                  <label className="text-[10px] text-slate-500">Service</label>
+                  <select value={item.service_type} onChange={(e) => { const arr = [...form.items]; arr[idx].service_type = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white">
+                    {TRAVEL_SERVICE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
-                  <input
-                    type="number"
-                    min="1"
-                    placeholder="Qty"
-                    value={item.qty}
-                    onChange={(e) => setForm({ ...form, items: form.items.map((x, i) => (i === idx ? { ...x, qty: Number(e.target.value) } : x)) })}
-                    className="col-span-2 sm:col-span-1 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded font-mono-num"
-                  />
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="Rate"
-                    value={item.rate}
-                    onChange={(e) => setForm({ ...form, items: form.items.map((x, i) => (i === idx ? { ...x, rate: Number(e.target.value) } : x)) })}
-                    className="col-span-3 sm:col-span-2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded font-mono-num"
-                  />
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="Disc"
-                    value={item.discount}
-                    onChange={(e) => setForm({ ...form, items: form.items.map((x, i) => (i === idx ? { ...x, discount: Number(e.target.value) } : x)) })}
-                    className="col-span-3 sm:col-span-1 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded font-mono-num"
-                  />
-                  <select
-                    value={item.gstRate}
-                    onChange={(e) => setForm({ ...form, items: form.items.map((x, i) => (i === idx ? { ...x, gstRate: Number(e.target.value) } : x)) })}
-                    className="col-span-10 sm:col-span-1 px-1.5 py-1.5 text-xs bg-white border border-slate-300 rounded font-mono-num"
-                  >
-                    {[0, 5, 12, 18].map((r) => <option key={r} value={r}>{r}%</option>)}
-                  </select>
-                  {form.items.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setForm({ ...form, items: form.items.filter((_, i) => i !== idx) })}
-                      className="col-span-2 sm:col-span-1 p-1 text-red-600 hover:bg-red-50 rounded flex justify-center"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
                 </div>
-              ))}
-            </div>
+                <div className="col-span-4">
+                  <label className="text-[10px] text-slate-500">Description *</label>
+                  <input required value={item.description} onChange={(e) => { const arr = [...form.items]; arr[idx].description = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white" />
+                </div>
+                <div className="col-span-1">
+                  <label className="text-[10px] text-slate-500">Qty</label>
+                  <input type="number" min={1} value={item.quantity} onChange={(e) => { const arr = [...form.items]; arr[idx].quantity = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
+                </div>
+                <div className="col-span-2">
+                  <label className="text-[10px] text-slate-500">Rate *</label>
+                  <input type="number" required min={0} value={item.unit_price} onChange={(e) => { const arr = [...form.items]; arr[idx].unit_price = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
+                </div>
+                <div className="col-span-2">
+                  <label className="text-[10px] text-slate-500">Discount</label>
+                  <input type="number" min={0} value={item.discount} onChange={(e) => { const arr = [...form.items]; arr[idx].discount = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
+                </div>
+                <div className="col-span-1">
+                  <label className="text-[10px] text-slate-500">GST%</label>
+                  <input type="number" min={0} value={item.tax_rate} onChange={(e) => { const arr = [...form.items]; arr[idx].tax_rate = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
+                </div>
+              </div>
+            ))}
           </div>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-md p-3 text-xs grid grid-cols-2 sm:grid-cols-6 gap-3">
-            <div><span className="text-slate-500 block">Taxable</span><span className="font-mono-num font-semibold">{formatINR(liveCalc.taxableAmount)}</span></div>
-            <div><span className="text-slate-500 block">CGST</span><span className="font-mono-num">{formatINR(liveCalc.cgst)}</span></div>
-            <div><span className="text-slate-500 block">SGST</span><span className="font-mono-num">{formatINR(liveCalc.sgst)}</span></div>
-            <div><span className="text-slate-500 block">IGST</span><span className="font-mono-num">{formatINR(liveCalc.igst)}</span></div>
-            <div><span className="text-slate-500 block">TCS ({liveCalc.tcsRate}%)</span><span className="font-mono-num">{formatINR(liveCalc.tcsAmount)}</span></div>
-            <div><span className="text-slate-500 block">Grand Total</span><span className="font-mono-num font-bold text-teal-700">{formatINR(liveCalc.grandTotal)}</span></div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 border border-slate-300 rounded-md">Cancel</button>
+            <button type="submit" disabled={saving} className="px-4 py-2 bg-teal-600 text-white font-medium rounded-md hover:bg-teal-700 disabled:opacity-60">
+              {saving ? 'Saving...' : 'Save Sales Invoice'}
+            </button>
           </div>
-        </div>
+        </form>
       </Modal>
 
-      {/* Printable A4 GST Tax Invoice */}
-      <Modal
-        open={Boolean(viewInv)}
-        onClose={() => setViewInv(null)}
-        title={viewInv ? `Tax Invoice ${viewInv.invoiceNumber}` : ''}
-        size="xl"
-        footer={
-          <>
-            <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-slate-900 text-white rounded-md">
-              <Printer className="w-3.5 h-3.5" /> Print / Download PDF
-            </button>
-          </>
-        }
-      >
+      {/* Detail Modal */}
+      <Modal open={Boolean(viewInv)} onClose={() => setViewInv(null)} title={`Tax Invoice ${viewInv?.invoice_number || ''}`} size="lg">
         {viewInv && (
-          <div className="space-y-4">
-            <div className="print-container bg-white border border-slate-300 p-6 rounded text-xs space-y-5">
-              <div className="flex justify-between items-start border-b border-slate-300 pb-4">
-                <div>
-                  <h2 className="text-xl font-bold text-slate-900">{state.company.legalName}</h2>
-                  <p className="text-slate-600">{state.company.address}, {state.company.city}, {state.company.state} - {state.company.pincode}</p>
-                  <p className="text-slate-600 font-mono-num">GSTIN: {state.company.gstin} · PAN: {state.company.pan}</p>
-                  <p className="text-slate-600">Email: {state.company.email} · Tel: {state.company.phone}</p>
-                </div>
-                <div className="text-right">
-                  <div className="text-base font-bold text-teal-800 tracking-wide">TAX INVOICE</div>
-                  <div className="font-mono-num font-semibold text-sm">{viewInv.invoiceNumber}</div>
-                  <div className="text-slate-600">Date: {formatDate(viewInv.invoiceDate)}</div>
-                  <div className="text-slate-600">Due Date: {formatDate(viewInv.dueDate)}</div>
-                </div>
+          <div className="space-y-4 text-xs">
+            <div className="flex justify-between items-center bg-slate-50 p-3 rounded border border-slate-200">
+              <div>
+                <div>Customer: <strong>{viewInv.party_id?.party_name}</strong> ({viewInv.party_id?.GSTIN || 'No GSTIN'})</div>
+                <div className="text-slate-500">Place of Supply: {viewInv.place_of_supply} · {viewInv.is_intra_state ? 'CGST + SGST' : 'IGST'}</div>
               </div>
-
-              <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3 rounded border border-slate-200">
-                <div>
-                  <div className="font-semibold text-slate-500 uppercase text-[10px]">Bill To</div>
-                  <div className="font-semibold text-slate-900 text-sm">{viewInv.customerName}</div>
-                  <div>{viewCustomer?.address}, {viewCustomer?.state}</div>
-                  <div className="font-mono-num">GSTIN: {viewCustomer?.gstin || 'Unregistered'} · Mobile: {viewCustomer?.mobile}</div>
-                </div>
-                <div className="text-right">
-                  <div className="font-semibold text-slate-500 uppercase text-[10px]">Supply Details</div>
-                  <div>Place of Supply: {viewInv.placeOfSupplyCode} - {viewInv.placeOfSupply}</div>
-                  <div>Tax Type: {viewInv.isIntraState ? 'Intra-State (CGST + SGST)' : 'Inter-State (IGST)'}</div>
-                  <div>Status: {viewInv.status}</div>
-                </div>
-              </div>
-
-              <table className="w-full border border-slate-300">
-                <thead className="bg-slate-100 border-b border-slate-300">
+              <button
+                type="button"
+                onClick={() => api.download(`/sales-invoices/${viewInv.invoice_id}/pdf`, `${viewInv.invoice_number}.pdf`)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded"
+              >
+                <FileDown className="w-3.5 h-3.5" /> Download PDF
+              </button>
+            </div>
+            <div className="border border-slate-200 rounded overflow-hidden">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
                   <tr>
-                    <th className="px-2.5 py-2 text-left">Description</th>
-                    <th className="px-2.5 py-2">SAC</th>
-                    <th className="px-2.5 py-2 text-right">Qty</th>
-                    <th className="px-2.5 py-2 text-right">Rate</th>
-                    <th className="px-2.5 py-2 text-right">Taxable</th>
-                    <th className="px-2.5 py-2 text-right">GST %</th>
-                    <th className="px-2.5 py-2 text-right">Tax Amt</th>
-                    <th className="px-2.5 py-2 text-right">Total</th>
+                    <th className="px-3 py-2">Description / SAC</th>
+                    <th className="px-3 py-2 text-right">Qty</th>
+                    <th className="px-3 py-2 text-right">Taxable</th>
+                    <th className="px-3 py-2 text-right">GST</th>
+                    <th className="px-3 py-2 text-right">Total</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {(viewInv.items || []).map((item, idx) => (
-                    <tr key={idx}>
-                      <td className="px-2.5 py-2">{item.description}</td>
-                      <td className="px-2.5 py-2 text-center font-mono-num">{item.sac}</td>
-                      <td className="px-2.5 py-2 text-right font-mono-num">{item.qty}</td>
-                      <td className="px-2.5 py-2 text-right font-mono-num">{formatINR(item.rate)}</td>
-                      <td className="px-2.5 py-2 text-right font-mono-num">{formatINR(item.taxableAmount)}</td>
-                      <td className="px-2.5 py-2 text-right font-mono-num">{item.gstRate}%</td>
-                      <td className="px-2.5 py-2 text-right font-mono-num">{formatINR(item.gstAmount)}</td>
-                      <td className="px-2.5 py-2 text-right font-mono-num font-medium">{formatINR(item.lineTotal)}</td>
+                <tbody className="divide-y divide-slate-100">
+                  {(viewInv.items || []).map((it) => (
+                    <tr key={it.invoice_item_id}>
+                      <td className="px-3 py-2">{it.description} <span className="text-slate-400">(SAC {it.sac_code})</span></td>
+                      <td className="px-3 py-2 text-right font-mono-num">{it.quantity}</td>
+                      <td className="px-3 py-2 text-right font-mono-num">{formatINR(it.taxable_amount)}</td>
+                      <td className="px-3 py-2 text-right font-mono-num">{formatINR(it.tax_amount)} ({it.tax_rate}%)</td>
+                      <td className="px-3 py-2 text-right font-mono-num font-semibold">{formatINR(it.line_total)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-                <div className="space-y-2">
-                  <div>
-                    <span className="font-semibold text-slate-700">Amount in Words: </span>
-                    <span>{numberToWordsINR(viewInv.grandTotal)}</span>
-                  </div>
-                  <div className="p-2.5 border border-slate-200 rounded bg-slate-50">
-                    <div className="font-semibold text-slate-800 mb-1">Bank Details for Remittance</div>
-                    <div className="font-mono-num">
-                      {state.company.bankName} ({state.company.bankBranch}) · A/c: {state.company.bankAccountNo} · IFSC: {state.company.ifsc}
-                    </div>
-                  </div>
-                  <div className="text-[11px] text-slate-500">{state.company.terms}</div>
-                </div>
-
-                <div className="border border-slate-200 rounded p-3 space-y-1.5">
-                  <div className="flex justify-between"><span>Taxable Value</span><span className="font-mono-num">{formatINR(viewInv.taxableAmount)}</span></div>
-                  {viewInv.isIntraState ? (
-                    <>
-                      <div className="flex justify-between"><span>CGST</span><span className="font-mono-num">{formatINR(viewInv.cgst)}</span></div>
-                      <div className="flex justify-between"><span>SGST</span><span className="font-mono-num">{formatINR(viewInv.sgst)}</span></div>
-                    </>
-                  ) : (
-                    <div className="flex justify-between"><span>IGST</span><span className="font-mono-num">{formatINR(viewInv.igst)}</span></div>
-                  )}
-                  {viewInv.tcsAmount > 0 && (
-                    <div className="flex justify-between"><span>TCS Sec 206C(1G) ({viewInv.tcsRate}% Demo)</span><span className="font-mono-num">{formatINR(viewInv.tcsAmount)}</span></div>
-                  )}
-                  <div className="flex justify-between"><span>Round Off</span><span className="font-mono-num">{formatINR(viewInv.roundOff)}</span></div>
-                  <div className="flex justify-between font-bold text-sm border-t border-slate-200 pt-1.5">
-                    <span>Grand Total</span><span className="font-mono-num">{formatINR(viewInv.grandTotal)}</span>
-                  </div>
-                  <div className="flex justify-between text-emerald-700"><span>Paid Till Date</span><span className="font-mono-num">{formatINR(viewInv.paidAmount)}</span></div>
-                  <div className="flex justify-between font-semibold text-amber-700"><span>Balance Due</span><span className="font-mono-num">{formatINR(viewInv.outstanding)}</span></div>
-                </div>
-              </div>
-
-              <div className="flex justify-between items-end pt-6 border-t border-slate-200">
-                <div className="text-[11px] text-slate-500">This is a computer-generated GST tax invoice.</div>
-                <div className="text-right">
-                  <div className="font-semibold text-slate-800">For {state.company.legalName}</div>
-                  <div className="mt-6 border-t border-slate-400 pt-1 text-[11px] text-slate-600">Authorized Signatory</div>
-                </div>
-              </div>
             </div>
-
-            {viewReceipts.length > 0 && (
-              <div className="no-print">
-                <h4 className="text-xs font-semibold text-slate-800 mb-2">Payment History</h4>
-                <div className="border border-slate-200 rounded overflow-hidden">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 border-b border-slate-200">
-                      <tr>
-                        <th className="px-3 py-1.5">Receipt #</th>
-                        <th className="px-3 py-1.5">Date</th>
-                        <th className="px-3 py-1.5">Mode / Ref</th>
-                        <th className="px-3 py-1.5 text-right">Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {viewReceipts.map((r) => (
-                        <tr key={r.id}>
-                          <td className="px-3 py-1.5 font-mono-num">{r.receiptNumber}</td>
-                          <td className="px-3 py-1.5 font-mono-num">{formatDate(r.date)}</td>
-                          <td className="px-3 py-1.5">{r.paymentMode} ({r.referenceNumber})</td>
-                          <td className="px-3 py-1.5 text-right font-mono-num text-emerald-700 font-medium">{formatINR(r.amount)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
-
-      {/* Record Receipt Modal */}
-      <Modal
-        open={Boolean(payModal)}
-        onClose={() => setPayModal(null)}
-        title="Record Invoice Receipt"
-        size="sm"
-        footer={
-          <>
-            <button type="button" onClick={() => setPayModal(null)} className="px-3 py-1.5 text-xs border border-slate-300 rounded">Cancel</button>
-            <button
-              type="button"
-              onClick={() => {
-                const res = recordCustomerReceipt(payModal);
-                if (res) setPayModal(null);
-              }}
-              className="px-3.5 py-1.5 text-xs font-medium bg-emerald-600 text-white rounded"
-            >
-              Post Receipt
-            </button>
-          </>
-        }
-      >
-        {payModal && (
-          <div className="space-y-3 text-xs">
-            <div>
-              <label className="block font-medium mb-1">Amount Received (INR)</label>
-              <input type="number" value={payModal.amount} onChange={(e) => setPayModal({ ...payModal, amount: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded font-mono-num" />
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Payment Date</label>
-              <input type="date" value={payModal.date} onChange={(e) => setPayModal({ ...payModal, date: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded" />
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Payment Mode</label>
-              <select value={payModal.paymentMode} onChange={(e) => setPayModal({ ...payModal, paymentMode: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded">
-                {PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Deposit Account</label>
-              <select value={payModal.accountId} onChange={(e) => setPayModal({ ...payModal, accountId: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded">
-                {state.bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Reference Number</label>
-              <input value={payModal.referenceNumber} onChange={(e) => setPayModal({ ...payModal, referenceNumber: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded font-mono-num" />
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded border border-slate-200">
+              <div>Taxable: <strong className="font-mono-num">{formatINR(viewInv.taxable_amount)}</strong></div>
+              <div>GST: <strong className="font-mono-num">{formatINR(viewInv.total_tax)}</strong></div>
+              <div>TCS: <strong className="font-mono-num">{formatINR(viewInv.tcs_amount)}</strong></div>
+              <div className="text-teal-700 font-bold">Grand Total: {formatINR(viewInv.grand_total)}</div>
             </div>
           </div>
         )}
       </Modal>
 
-      {/* Credit Note Quick Issue Modal */}
-      <Modal
-        open={Boolean(cnModal)}
-        onClose={() => setCnModal(null)}
-        title="Issue Credit Note"
-        size="sm"
-        footer={
-          <>
-            <button type="button" onClick={() => setCnModal(null)} className="px-3 py-1.5 text-xs border border-slate-300 rounded">Cancel</button>
-            <button
-              type="button"
-              onClick={() => {
-                saveCreditNote(cnModal);
-                setCnModal(null);
-              }}
-              className="px-3.5 py-1.5 text-xs font-medium bg-teal-600 text-white rounded"
-            >
-              Issue Credit Note
-            </button>
-          </>
-        }
-      >
-        {cnModal && (
-          <div className="space-y-3 text-xs">
-            <div>
-              <label className="block font-medium mb-1">Taxable Credit Amount (INR)</label>
-              <input type="number" value={cnModal.taxableAmount} onChange={(e) => setCnModal({ ...cnModal, taxableAmount: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded font-mono-num" />
-            </div>
-            <div>
-              <label className="block font-medium mb-1">GST Rate %</label>
-              <select value={cnModal.gstRate} onChange={(e) => setCnModal({ ...cnModal, gstRate: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded">
-                {[0, 5, 12, 18].map((r) => <option key={r} value={r}>{r}%</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Reason</label>
-              <input value={cnModal.reason} onChange={(e) => setCnModal({ ...cnModal, reason: e.target.value })} placeholder="Discount / partial cancellation" className="w-full px-3 py-2 border border-slate-300 rounded" />
-            </div>
+      {/* Inline Credit Note Modal */}
+      <Modal open={Boolean(cnModal)} onClose={() => setCnModal(null)} title={`Issue Credit Note — ${cnModal?.invoice_number || ''}`} size="sm">
+        <form onSubmit={handleIssueCreditNote} className="space-y-3 text-xs">
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Taxable Credit Amount *</label>
+            <input type="number" required min={1} step="0.01" value={cnForm.subtotal} onChange={(e) => setCnForm({ ...cnForm, subtotal: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num" />
           </div>
-        )}
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">GST Rate %</label>
+            <input type="number" min={0} value={cnForm.tax_rate} onChange={(e) => setCnForm({ ...cnForm, tax_rate: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num" />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Reason *</label>
+            <input required value={cnForm.reason} onChange={(e) => setCnForm({ ...cnForm, reason: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setCnModal(null)} className="px-3.5 py-2 border border-slate-300 rounded-md">Cancel</button>
+            <button type="submit" className="px-4 py-2 bg-teal-600 text-white font-medium rounded-md">Issue Credit Note</button>
+          </div>
+        </form>
       </Modal>
-
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={() => deleteDraftInvoice(deleteTarget.id)}
-        title="Delete Draft Invoice"
-        message={`Delete draft invoice ${deleteTarget?.invoiceNumber}?`}
-        confirmLabel="Delete Draft"
-      />
 
       <ConfirmDialog
         open={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
-        onConfirm={(reason) => cancelSalesInvoice(cancelTarget.id, reason)}
-        title="Cancel Posted Sales Invoice"
-        message={`Posted invoices cannot be deleted. Cancelling ${cancelTarget?.invoiceNumber} will post an automatic accounting reversal journal entry.`}
-        confirmLabel="Cancel & Reverse"
+        title="Cancel Sales Invoice"
+        message={`Cancel ${cancelTarget?.invoice_number}? Any posted Sales journal will be safely reversed via an immutable reversal journal.`}
+        confirmLabel="Cancel Invoice"
         requireReason
-        reasonLabel="Cancellation Reason"
+        onConfirm={async (reason) => {
+          try {
+            await api.patch(`/sales-invoices/${cancelTarget.invoice_id}/cancel`, { reason });
+            showToast('Sales invoice cancelled and journal reversed');
+            await loadData(page);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        }}
       />
     </div>
   );

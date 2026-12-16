@@ -1,168 +1,167 @@
-import { useState } from 'react';
-import { Plus, CheckCircle2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { RotateCcw } from 'lucide-react';
+import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import DataTable from '../../components/ui/DataTable.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
-import { PAYMENT_MODES, formatDate, formatINR, toISODate } from '../../utils/formatters.js';
+import { ErrorState } from '../../components/ui/StateBanner.jsx';
+import { formatDate, formatINR, round2 } from '../../utils/formatters.js';
 
 export default function Refunds() {
-  const { state, enriched, saveRefund } = useERP();
-  const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({
-    date: toISODate(),
-    refundType: 'Customer Refund',
-    refundScope: 'Partial Refund',
-    partyId: state.customers[0]?.id || '',
-    partyName: state.customers[0]?.companyName || state.customers[0]?.name || '',
-    bookingId: '',
-    referenceDoc: '',
-    grossAmount: 0,
-    cancellationCharges: 0,
-    paymentMode: 'Bank Transfer',
-    accountId: '1002',
-    status: 'Processed',
-    branchId: 'BR-JAI',
-    notes: '',
-  });
+  const { hasPermission, activeBranchId, scopeQuery, showToast } = useERP();
+  const canApprove = hasPermission('financial_management.approve');
 
-  const handleSubmit = (e) => {
+  const [refundRows, setRefundRows] = useState([]);
+  const [refundablePayments, setRefundablePayments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ payment_id: '', amount: 0, reason: '' });
+
+  const loadData = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [txRes, payRes] = await Promise.all([
+        api.get('/transactions', scopeQuery({ transaction_type: 'refund', limit: 50 })),
+        api.get('/payments', scopeQuery({ limit: 50 })).catch(() => ({ data: [] })),
+      ]);
+      setRefundRows(Array.isArray(txRes?.data) ? txRes.data : []);
+      const eligible = (payRes?.data || []).filter(
+        (p) => ['SUCCESS', 'PARTIALLY_REFUNDED'].includes(p.status) && round2(p.amount - (p.refunded_amount || 0)) > 0.01
+      );
+      setRefundablePayments(eligible);
+      if (eligible[0]) {
+        setForm({
+          payment_id: eligible[0].payment_id,
+          amount: round2(eligible[0].amount - (eligible[0].refunded_amount || 0)),
+          reason: '',
+        });
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, [activeBranchId]);
+
+  const handleRefund = async (e) => {
     e.preventDefault();
-    saveRefund(form);
-    setOpen(false);
+    if (!form.payment_id) return;
+    setSaving(true);
+    try {
+      await api.post(`/payments/${form.payment_id}/refund`, {
+        amount: Number(form.amount),
+        reason: form.reason || 'Customer refund processed',
+      });
+      showToast('Refund posted with reversal journal & negative TransactionAllocation');
+      setOpen(false);
+      await loadData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const columns = [
-    { key: 'refundNumber', header: 'Refund #', sortable: true, render: (r) => <span className="font-mono-num font-semibold">{r.refundNumber}</span> },
-    { key: 'date', header: 'Date', sortable: true, render: (r) => <span className="font-mono-num">{formatDate(r.date)}</span> },
-    { key: 'refundType', header: 'Type', render: (r) => <div><div>{r.refundType}</div><div className="text-[11px] text-slate-500">{r.refundScope}</div></div> },
-    { key: 'partyName', header: 'Customer / Vendor', sortable: true },
-    { key: 'referenceDoc', header: 'Original Ref', render: (r) => <span className="font-mono-num">{r.referenceDoc || '-'}</span> },
-    { key: 'grossAmount', header: 'Gross', align: 'right', render: (r) => formatINR(r.grossAmount) },
-    { key: 'cancellationCharges', header: 'Cancel Fee', align: 'right', render: (r) => formatINR(r.cancellationCharges) },
-    { key: 'netRefundAmount', header: 'Net Refund', align: 'right', sortable: true, render: (r) => <span className="font-semibold">{formatINR(r.netRefundAmount)}</span> },
+    { key: 'transaction_number', header: 'Refund #', render: (r) => <span className="font-mono-num font-semibold">{r.transaction_number}</span> },
+    { key: 'transaction_date', header: 'Date', render: (r) => <span className="font-mono-num">{formatDate(r.transaction_date)}</span> },
+    { key: 'party', header: 'Customer', render: (r) => r.party_id?.party_name || '-' },
+    { key: 'reference_number', header: 'Original Payment Ref', render: (r) => <span className="font-mono-num">{r.reference_number || '-'}</span> },
+    { key: 'description', header: 'Reason' },
+    { key: 'total_amount', header: 'Refund Amount', align: 'right', render: (r) => <span className="font-semibold text-red-700">{formatINR(r.total_amount)}</span> },
     { key: 'status', header: 'Status', render: (r) => <StatusLabel status={r.status} /> },
-    {
-      key: 'actions',
-      header: 'Action',
-      render: (r) =>
-        r.status === 'Pending' ? (
-          <button
-            type="button"
-            onClick={() => saveRefund({ ...r, status: 'Processed' })}
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] bg-emerald-600 text-white rounded hover:bg-emerald-700"
-          >
-            <CheckCircle2 className="w-3 h-3" /> Process
-          </button>
-        ) : (
-          <span className="text-[11px] text-slate-400">Posted</span>
-        ),
-    },
   ];
+
+  const selectedPay = refundablePayments.find((p) => p.payment_id === form.payment_id);
+  const maxRefundable = selectedPay ? round2(selectedPay.amount - (selectedPay.refunded_amount || 0)) : 0;
 
   return (
     <div>
       <PageHeader
-        title="Refunds & Cancellations"
-        subtitle="Manage full/partial customer refunds, supplier refunds, and cancellation fee accounting"
+        title="Customer Refunds & Reversals"
+        subtitle="Process partial or full refunds against eligible payments with auditable accounting & allocation reversals"
         actions={
-          <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700">
-            <Plus className="w-3.5 h-3.5" /> Record Refund
-          </button>
+          canApprove && (
+            <button
+              type="button"
+              disabled={refundablePayments.length === 0}
+              onClick={() => setOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700 disabled:opacity-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Process Payment Refund
+            </button>
+          )
         }
       />
 
-      <DataTable
-        data={enriched.refunds}
-        columns={columns}
-        searchPlaceholder="Search refund #, party, booking ref..."
-        searchKeys={['refundNumber', 'partyName', 'referenceDoc']}
-        filters={[
-          { key: 'refundType', label: 'Types', options: ['Customer Refund', 'Vendor Refund'] },
-          { key: 'status', label: 'Statuses', options: ['Pending', 'Processed'] },
-        ]}
-      />
+      <ErrorState message={error} onRetry={loadData} />
 
-      <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        title="Create Refund Record"
-        footer={
-          <>
-            <button type="button" onClick={() => setOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md">Cancel</button>
-            <button type="submit" form="ref-form" className="px-4 py-2 text-xs font-medium bg-teal-600 text-white rounded-md">Save Refund</button>
-          </>
-        }
-      >
-        <form id="ref-form" onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+      <DataTable data={refundRows} columns={columns} rowKey="transaction_id" loading={loading} searchPlaceholder="Search refund #, payment ref..." searchKeys={['transaction_number', 'reference_number', 'description']} />
+
+      <Modal open={open} onClose={() => setOpen(false)} title="Process Demo Payment Refund" size="md">
+        <form onSubmit={handleRefund} className="space-y-3 text-xs">
           <div>
-            <label className="block font-medium mb-1">Refund Direction</label>
+            <label className="block font-medium text-slate-700 mb-1">Select Eligible Payment *</label>
             <select
-              value={form.refundType}
+              required
+              value={form.payment_id}
               onChange={(e) => {
-                const isCust = e.target.value === 'Customer Refund';
-                const first = isCust ? state.customers[0] : state.vendors[0];
-                setForm({ ...form, refundType: e.target.value, partyId: first?.id || '', partyName: first?.companyName || first?.name || '' });
+                const pm = refundablePayments.find((p) => p.payment_id === e.target.value);
+                setForm({
+                  ...form,
+                  payment_id: e.target.value,
+                  amount: pm ? round2(pm.amount - (pm.refunded_amount || 0)) : 0,
+                });
               }}
-              className="w-full px-3 py-2 border border-slate-300 rounded-md"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
             >
-              <option value="Customer Refund">Customer Refund (Payout)</option>
-              <option value="Vendor Refund">Vendor Refund (Received Back)</option>
-            </select>
-          </div>
-          <div>
-            <label className="block font-medium mb-1">Scope</label>
-            <select value={form.refundScope} onChange={(e) => setForm({ ...form, refundScope: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-md">
-              <option value="Partial Refund">Partial Refund</option>
-              <option value="Full Refund">Full Refund</option>
-            </select>
-          </div>
-          <div>
-            <label className="block font-medium mb-1">Party</label>
-            <select
-              value={form.partyId}
-              onChange={(e) => {
-                const list = form.refundType === 'Customer Refund' ? state.customers : state.vendors;
-                const p = list.find((x) => x.id === e.target.value);
-                setForm({ ...form, partyId: e.target.value, partyName: p?.companyName || p?.name || '' });
-              }}
-              className="w-full px-3 py-2 border border-slate-300 rounded-md"
-            >
-              {(form.refundType === 'Customer Refund' ? state.customers : state.vendors).map((p) => (
-                <option key={p.id} value={p.id}>{p.companyName || p.name}</option>
+              {refundablePayments.map((p) => (
+                <option key={p.payment_id} value={p.payment_id}>
+                  {p.payment_reference} ({p.receipt_number}) · Refundable: {formatINR(round2(p.amount - (p.refunded_amount || 0)))}
+                </option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block font-medium mb-1">Original Transaction / Booking Ref</label>
-            <input value={form.referenceDoc} onChange={(e) => setForm({ ...form, referenceDoc: e.target.value })} placeholder="e.g. WNT-BKG-2610" className="w-full px-3 py-2 border border-slate-300 rounded-md font-mono-num" />
+            <label className="block font-medium text-slate-700 mb-1">
+              Refund Amount * (Max {formatINR(maxRefundable)})
+            </label>
+            <input
+              type="number"
+              required
+              min={1}
+              max={maxRefundable}
+              step="0.01"
+              value={form.amount}
+              onChange={(e) => setForm({ ...form, amount: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num"
+            />
           </div>
           <div>
-            <label className="block font-medium mb-1">Gross Amount (INR)</label>
-            <input type="number" min="1" required value={form.grossAmount} onChange={(e) => setForm({ ...form, grossAmount: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded-md font-mono-num" />
+            <label className="block font-medium text-slate-700 mb-1">Refund Reason *</label>
+            <input
+              required
+              value={form.reason}
+              onChange={(e) => setForm({ ...form, reason: e.target.value })}
+              placeholder="Cancellation / partial service drop"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
           </div>
-          <div>
-            <label className="block font-medium mb-1">Cancellation Charges (INR)</label>
-            <input type="number" min="0" value={form.cancellationCharges} onChange={(e) => setForm({ ...form, cancellationCharges: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded-md font-mono-num" />
-          </div>
-          <div>
-            <label className="block font-medium mb-1">Mode & Account</label>
-            <div className="flex gap-2">
-              <select value={form.paymentMode} onChange={(e) => setForm({ ...form, paymentMode: e.target.value })} className="flex-1 px-2 py-2 border border-slate-300 rounded-md">
-                {PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
-              <select value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })} className="flex-1 px-2 py-2 border border-slate-300 rounded-md">
-                {state.bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </div>
-          </div>
-          <div>
-            <label className="block font-medium mb-1">Status</label>
-            <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-md">
-              <option value="Processed">Processed (Post Entry)</option>
-              <option value="Pending">Pending Approval</option>
-            </select>
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button type="button" onClick={() => setOpen(false)} className="px-3.5 py-2 border border-slate-300 rounded-md">Cancel</button>
+            <button type="submit" disabled={saving} className="px-4 py-2 bg-red-600 text-white font-medium rounded-md hover:bg-red-700">
+              {saving ? 'Refunding...' : 'Confirm Refund'}
+            </button>
           </div>
         </form>
       </Modal>

@@ -54,9 +54,21 @@ export const PAYMENT_MODES = [
   'Bank Transfer',
   'UPI',
   'Cash',
+  'Credit Card',
+  'Debit Card',
+  'Net Banking',
   'Cheque',
-  'Card',
-  'Payment Gateway',
+];
+
+export const TRAVEL_SERVICE_TYPES = [
+  'Flight',
+  'Hotel',
+  'Bus',
+  'Train',
+  'Visa',
+  'Holiday Package',
+  'Transfer',
+  'Other',
 ];
 
 export const EXPENSE_CATEGORIES = [

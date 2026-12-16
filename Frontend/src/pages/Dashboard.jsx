@@ -1,555 +1,340 @@
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ResponsiveContainer,
   BarChart,
   Bar,
-  LineChart,
-  Line,
-  AreaChart,
-  Area,
-  PieChart,
-  Pie,
-  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
+  PieChart,
+  Pie,
+  Cell,
 } from 'recharts';
-import { Plus, ArrowRight } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
+import { api } from '../services/apiClient.js';
 import { useERP } from '../context/ERPContext.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import StatusLabel from '../components/ui/StatusLabel.jsx';
-import { formatDate, formatINR, formatINRCompact, round2, toISODate } from '../utils/formatters.js';
+import { ErrorState, LoadingState } from '../components/ui/StateBanner.jsx';
+import { formatDate, formatINR, formatINRCompact } from '../utils/formatters.js';
 
-const CHART_COLORS = ['#0d9488', '#0284c7', '#2563eb', '#d97706', '#7c3aed', '#059669', '#dc2626', '#475569'];
-
-const FY_MONTHS = [
-  { key: '2026-04', label: 'Apr' },
-  { key: '2026-05', label: 'May' },
-  { key: '2026-06', label: 'Jun' },
-  { key: '2026-07', label: 'Jul' },
-  { key: '2026-08', label: 'Aug' },
-  { key: '2026-09', label: 'Sep' },
-  { key: '2026-10', label: 'Oct' },
-  { key: '2026-11', label: 'Nov' },
-  { key: '2026-12', label: 'Dec' },
-];
+const COLORS = ['#0d9488', '#0284c7', '#2563eb', '#d97706', '#dc2626'];
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { state, enriched } = useERP();
-  const today = toISODate();
+  const { activeBranchId, activeFinancialYear, scopeQuery, hasPermission, isPlatformAdmin } = useERP();
 
-  const metrics = useMemo(() => {
-    const activeInvoices = enriched.invoices.filter((i) => i.status !== 'Draft' && i.status !== 'Cancelled');
-    const totalSales = round2(activeInvoices.reduce((s, i) => s + Number(i.grandTotal || 0), 0));
-    const totalBookings = enriched.bookings.length;
-    const activeBookingsCount = enriched.bookings.filter((b) => b.status !== 'Cancelled').length;
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [data, setData] = useState(null);
 
-    const pnl = enriched.statements.profitAndLoss;
-    const totalRevenue = pnl.totalIncome;
-    const totalExpenses = round2(pnl.totalDirectExpenses + pnl.totalIndirectExpenses);
-    const netProfit = pnl.netProfit;
-
-    const customerReceivables = round2(
-      enriched.invoices.reduce((s, i) => s + Number(i.outstanding || 0), 0)
-    );
-    const vendorPayables = round2(
-      enriched.bills.reduce((s, b) => s + Number(b.outstanding || 0), 0)
-    );
-
-    const cashBalance = enriched.statements.cashSummary.cashBalance;
-    const bankBalance = enriched.statements.cashSummary.bankBalance;
-
-    const outputGst = enriched.statements.balances.find((b) => b.id === '2002')?.netBalance || 0;
-    const inputGst = enriched.statements.balances.find((b) => b.id === '1103')?.netBalance || 0;
-    const gstPayable = round2(Math.max(0, outputGst - inputGst));
-    const tcsPayable = enriched.statements.balances.find((b) => b.id === '2003')?.netBalance || 0;
-
-    return {
-      totalSales,
-      totalBookings,
-      activeBookingsCount,
-      totalRevenue,
-      customerReceivables,
-      vendorPayables,
-      totalExpenses,
-      netProfit,
-      cashBalance,
-      bankBalance,
-      gstPayable,
-      tcsPayable,
-    };
-  }, [enriched]);
-
-  const monthlySeries = useMemo(() => {
-    return FY_MONTHS.map((m) => {
-      const monthInvoices = enriched.invoices.filter(
-        (i) => i.status !== 'Draft' && i.status !== 'Cancelled' && (i.invoiceDate || '').startsWith(m.key)
+  const loadDashboard = async () => {
+    if (isPlatformAdmin) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const res = await api.get(
+        '/dashboard',
+        scopeQuery({
+          ...(startDate ? { start_date: startDate } : {}),
+          ...(endDate ? { end_date: endDate } : {}),
+        })
       );
-      const monthBills = enriched.bills.filter(
-        (b) => b.status !== 'Draft' && b.status !== 'Cancelled' && (b.billDate || '').startsWith(m.key)
-      );
-      const monthExpenses = enriched.expenses.filter((e) => (e.date || '').startsWith(m.key));
-      const monthBookings = enriched.bookings.filter((b) => (b.bookingDate || '').startsWith(m.key));
-      const monthReceipts = enriched.receipts.filter((r) => (r.date || '').startsWith(m.key));
-      const monthPayments = enriched.payments.filter((p) => (p.date || '').startsWith(m.key));
+      setData(res?.data || null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-      const sales = round2(monthInvoices.reduce((s, i) => s + Number(i.taxableAmount || 0), 0));
-      const directCost = round2(monthBills.reduce((s, b) => s + Number(b.taxableAmount || 0), 0));
-      const opex = round2(monthExpenses.reduce((s, e) => s + Number(e.amount || 0), 0));
-      const totalExp = round2(directCost + opex);
-      const profit = round2(sales - totalExp);
-      const collections = round2(monthReceipts.reduce((s, r) => s + Number(r.amount || 0), 0));
-      const payouts = round2(monthPayments.reduce((s, p) => s + Number(p.amount || 0), 0));
+  useEffect(() => {
+    loadDashboard();
+  }, [activeBranchId, activeFinancialYear, startDate, endDate, isPlatformAdmin]);
 
-      return {
-        month: m.label,
-        sales,
-        expenses: totalExp,
-        profit,
-        bookings: monthBookings.length,
-        collections,
-        payouts,
-      };
-    });
-  }, [enriched]);
+  if (isPlatformAdmin) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-lg p-6 text-sm text-slate-700 space-y-3">
+        <h2 className="text-base font-semibold text-slate-900">Platform Super Admin Workspace</h2>
+        <p className="text-xs text-slate-600">
+          Use the left navigation to manage global SaaS Plans, Tenant Subscriptions, and Booking Provider catalogs.
+        </p>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/admin/subscriptions')}
+            className="px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md"
+          >
+            Subscriptions &amp; Plans
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/providers')}
+            className="px-3.5 py-2 text-xs font-medium border border-slate-300 rounded-md"
+          >
+            Booking Providers
+          </button>
+        </div>
+      </div>
+    );
+  }
 
-  const serviceRevenue = useMemo(() => {
-    const map = {};
-    enriched.bookings
-      .filter((b) => b.status !== 'Cancelled')
-      .forEach((b) => {
-        const key = b.category || 'Other';
-        map[key] = round2((map[key] || 0) + Number(b.sellingPrice || 0) - Number(b.discount || 0));
-      });
-    return Object.entries(map)
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value);
-  }, [enriched.bookings]);
+  const fin = data?.financials || {};
+  const opsData = data
+    ? [
+        { name: 'Total Enquiries', count: data.enquiries?.total || 0 },
+        { name: 'Pending Enq.', count: data.enquiries?.pending || 0 },
+        { name: 'Quotations', count: data.quotations?.total || 0 },
+        { name: 'Confirmed Bkg.', count: data.bookings?.confirmed || 0 },
+        { name: 'Cancelled Bkg.', count: data.bookings?.cancelled || 0 },
+      ]
+    : [];
 
-  const recentBookings = enriched.bookings.slice(0, 4);
-  const recentInvoices = enriched.invoices.slice(0, 4);
-  const recentPayments = useMemo(() => {
-    const combined = [
-      ...enriched.receipts.map((r) => ({
-        id: r.id,
-        date: r.date,
-        number: r.receiptNumber,
-        party: state.customers.find((c) => c.id === r.customerId)?.name || 'Customer',
-        type: 'Receipt',
-        mode: r.paymentMode,
-        amount: r.amount,
-      })),
-      ...enriched.payments.map((p) => ({
-        id: p.id,
-        date: p.date,
-        number: p.paymentNumber,
-        party: state.vendors.find((v) => v.id === p.vendorId)?.name || 'Vendor',
-        type: 'Payment',
-        mode: p.paymentMode,
-        amount: p.amount,
-      })),
-    ];
-    return combined.sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 4);
-  }, [enriched.receipts, enriched.payments, state.customers, state.vendors]);
-
-  const upcomingTravel = useMemo(() => {
-    return enriched.bookings
-      .filter((b) => b.status !== 'Cancelled' && b.travelStartDate >= today)
-      .sort((a, b) => (a.travelStartDate > b.travelStartDate ? 1 : -1))
-      .slice(0, 4);
-  }, [enriched.bookings, today]);
-
-  const overdueInvoices = useMemo(
-    () => enriched.invoices.filter((i) => i.status === 'Overdue' || (i.status === 'Partially Paid' && i.outstanding > 0)),
-    [enriched.invoices]
-  );
-
-  const pendingVendorBills = useMemo(
-    () => enriched.bills.filter((b) => b.status === 'Overdue' || b.status === 'Unpaid' || b.status === 'Partially Paid'),
-    [enriched.bills]
-  );
-
-  const kpiCards = [
-    {
-      label: 'Total Sales (Invoiced)',
-      value: formatINR(metrics.totalSales),
-      sub: `${metrics.totalBookings} bookings · ${metrics.activeBookingsCount} active`,
-      link: '/invoices',
-    },
-    {
-      label: 'Accounting Revenue',
-      value: formatINR(metrics.totalRevenue),
-      sub: 'Net sales + fees + commission',
-      link: '/reports/profit-loss',
-    },
-    {
-      label: 'Total Expenses & Costs',
-      value: formatINR(metrics.totalExpenses),
-      sub: 'Service costs + operating exp',
-      link: '/expenses',
-    },
-    {
-      label: `Net Profit (FY ${state.activeFinancialYear})`,
-      value: formatINR(metrics.netProfit),
-      sub: metrics.netProfit >= 0 ? 'Operating surplus' : 'Operating deficit',
-      link: '/reports/profit-loss',
-      highlight: true,
-    },
-    {
-      label: 'Customer Receivables',
-      value: formatINR(metrics.customerReceivables),
-      sub: `${overdueInvoices.length} pending/overdue invoices`,
-      link: '/reports/outstanding',
-    },
-    {
-      label: 'Vendor Payables',
-      value: formatINR(metrics.vendorPayables),
-      sub: `${pendingVendorBills.length} unpaid/partial bills`,
-      link: '/bills',
-    },
-    {
-      label: 'Cash & Bank Balance',
-      value: formatINR(metrics.cashBalance + metrics.bankBalance),
-      sub: `Cash ${formatINRCompact(metrics.cashBalance)} · Bank ${formatINRCompact(metrics.bankBalance)}`,
-      link: '/accounting/bank-book',
-    },
-    {
-      label: 'GST & TCS Payable',
-      value: formatINR(metrics.gstPayable + metrics.tcsPayable),
-      sub: `GST ${formatINRCompact(metrics.gstPayable)} · TCS ${formatINRCompact(metrics.tcsPayable)}`,
-      link: '/gst',
-    },
-  ];
+  const financialBarData = data
+    ? [
+        { metric: 'Sales', amount: fin.total_sales || 0 },
+        { metric: 'Purchases', amount: fin.total_purchases || 0 },
+        { metric: 'Revenue', amount: fin.revenue || 0 },
+        { metric: 'Expenses', amount: fin.expenses || 0 },
+        { metric: 'Receivables', amount: fin.receivables || 0 },
+        { metric: 'Payables', amount: fin.payables || 0 },
+      ]
+    : [];
 
   return (
-    <div className="space-y-4">
-      <div className="[&>div]:mb-0">
-        <PageHeader
-          title="Financial Dashboard"
-          subtitle={`${state.company.name} · Jaipur, Rajasthan · FY ${state.activeFinancialYear}`}
-          actions={
-            <>
+    <div className="space-y-5">
+      <PageHeader
+        title="Executive Dashboard"
+        subtitle={`Live tenant operational & double-entry accounting KPIs (FY ${activeFinancialYear})`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+              title="From date"
+            />
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+              title="To date"
+            />
+            <button
+              type="button"
+              onClick={loadDashboard}
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Refresh
+            </button>
+            {hasPermission('travel_operations.create') && (
               <button
                 type="button"
                 onClick={() => navigate('/bookings?new=1')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700"
               >
                 <Plus className="w-3.5 h-3.5" /> New Booking
               </button>
-              <button
-                type="button"
-                onClick={() => navigate('/invoices?new=1')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 text-slate-700 rounded-md hover:bg-slate-50 whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" /> New Invoice
-              </button>
-            </>
-          }
-        />
-      </div>
+            )}
+          </div>
+        }
+      />
 
-      {/* Primary KPI Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-        {kpiCards.map((kpi) => (
-          <button
-            key={kpi.label}
-            type="button"
-            onClick={() => navigate(kpi.link)}
-            className="bg-white border border-slate-200 rounded-lg px-3.5 py-3 text-left hover:border-teal-400 transition-colors"
-          >
-            <div className="text-[11px] font-medium text-slate-500">{kpi.label}</div>
-            <div
-              className={`text-base font-semibold mt-0.5 font-mono-num ${
-                kpi.highlight
-                  ? metrics.netProfit >= 0
-                    ? 'text-emerald-700'
-                    : 'text-red-700'
-                  : 'text-slate-900'
-              }`}
-            >
-              {kpi.value}
+      <ErrorState message={error} onRetry={loadDashboard} />
+
+      {loading ? (
+        <LoadingState label="Loading aggregated metrics from MongoDB..." />
+      ) : (
+        data && (
+          <>
+            {/* Top KPI Grid */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <div className="text-xs text-slate-500">Enquiries &amp; Quotations</div>
+                <div className="text-xl font-bold font-mono-num text-slate-900 mt-1">
+                  {data.enquiries?.total || 0} / {data.quotations?.total || 0}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1">
+                  {data.enquiries?.pending || 0} pending enquiries · {data.quotations?.approved || 0} approved
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <div className="text-xs text-slate-500">Bookings Summary</div>
+                <div className="text-xl font-bold font-mono-num text-teal-700 mt-1">
+                  {data.bookings?.confirmed || 0} Confirmed
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1">
+                  {data.bookings?.upcoming || 0} upcoming · {data.bookings?.cancelled || 0} cancelled
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <div className="text-xs text-slate-500">Sales &amp; Receivables</div>
+                <div className="text-xl font-bold font-mono-num text-slate-900 mt-1">
+                  {formatINRCompact(fin.total_sales || 0)}
+                </div>
+                <div className="text-[11px] text-amber-700 mt-1">
+                  Receivables: {formatINR(fin.receivables || 0)}
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <div className="text-xs text-slate-500">Net Accounting Profit</div>
+                <div
+                  className={`text-xl font-bold font-mono-num mt-1 ${
+                    (fin.profit || 0) >= 0 ? 'text-emerald-700' : 'text-red-700'
+                  }`}
+                >
+                  {formatINR(fin.profit || 0)}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1">
+                  Payables: {formatINR(fin.payables || 0)}
+                </div>
+              </div>
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5 truncate">{kpi.sub}</div>
-          </button>
-        ))}
-      </div>
 
-      {/* Charts Row 1: Monthly Sales vs Expenses + Profit Trends */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        <div className="bg-white border border-slate-200 rounded-lg p-3.5">
-          <div className="flex items-center justify-between mb-2">
-            <div>
-              <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Monthly Sales vs Expenses</h2>
-              <p className="text-[11px] text-slate-500">Taxable invoiced sales vs direct & operating costs</p>
+            {/* Secondary Metrics */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5 text-xs">
+              <div className="bg-white border border-slate-200 rounded-lg p-3.5">
+                <div className="text-slate-500">Total Purchases</div>
+                <div className="text-sm font-semibold font-mono-num mt-0.5">{formatINR(fin.total_purchases || 0)}</div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-3.5">
+                <div className="text-slate-500">Customer Receipts</div>
+                <div className="text-sm font-semibold font-mono-num text-emerald-700 mt-0.5">
+                  {formatINR(fin.receipts || 0)}
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-3.5">
+                <div className="text-slate-500">Vendor Payments</div>
+                <div className="text-sm font-semibold font-mono-num mt-0.5">
+                  {formatINR(fin.vendor_payments || 0)}
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-3.5">
+                <div className="text-slate-500">Overdue Invoices / Pending Bills</div>
+                <div className="text-sm font-semibold font-mono-num text-red-700 mt-0.5">
+                  {data.pending_activities?.overdue_invoices || 0} / {data.pending_activities?.pending_bills || 0}
+                </div>
+              </div>
             </div>
-          </div>
-          <div className="h-44">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={monthlySeries}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="month" tick={{ fontSize: 10, fill: '#64748b' }} />
-                <YAxis tickFormatter={(v) => formatINRCompact(v)} tick={{ fontSize: 10, fill: '#64748b' }} width={52} />
-                <Tooltip formatter={(val) => formatINR(val)} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="sales" name="Sales" fill="#0d9488" radius={[3, 3, 0, 0]} />
-                <Bar dataKey="expenses" name="Expenses" fill="#64748b" radius={[3, 3, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-3.5">
-          <div className="flex items-center justify-between mb-2">
-            <div>
-              <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Profit & Booking Trends</h2>
-              <p className="text-[11px] text-slate-500">Monthly net operating margin (INR)</p>
+            {/* Charts */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h3 className="text-sm font-semibold text-slate-900 mb-3">Financial Position Overview (INR)</h3>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={financialBarData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="metric" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip formatter={(v) => formatINR(v)} />
+                      <Bar dataKey="amount" fill="#0d9488" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h3 className="text-sm font-semibold text-slate-900 mb-3">Travel Pipeline Volume</h3>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={opsData} dataKey="count" nameKey="name" cx="50%" cy="50%" outerRadius={85} label>
+                        {opsData.map((_, idx) => (
+                          <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
             </div>
-          </div>
-          <div className="h-44">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={monthlySeries}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="month" tick={{ fontSize: 10, fill: '#64748b' }} />
-                <YAxis yAxisId="left" tickFormatter={(v) => formatINRCompact(v)} tick={{ fontSize: 10, fill: '#64748b' }} width={52} />
-                <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10, fill: '#64748b' }} width={28} />
-                <Tooltip formatter={(val, name) => (name === 'Bookings' ? val : formatINR(val))} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Line yAxisId="left" type="monotone" dataKey="profit" name="Net Margin" stroke="#0284c7" strokeWidth={2} dot={{ r: 2.5 }} />
-                <Line yAxisId="right" type="monotone" dataKey="bookings" name="Bookings" stroke="#d97706" strokeWidth={2} dot={{ r: 2.5 }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
 
-      {/* Charts Row 2: Revenue by Service + Payment Collection Trends */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        <div className="bg-white border border-slate-200 rounded-lg p-3.5">
-          <div className="mb-2">
-            <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Revenue by Travel Service</h2>
-            <p className="text-[11px] text-slate-500">Gross booking volume split across travel categories</p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-            <div className="h-44">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={serviceRevenue}
-                    dataKey="value"
-                    nameKey="name"
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={36}
-                    outerRadius={64}
-                    paddingAngle={2}
+            {/* Recent Bookings & Transactions */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                  <span className="text-sm font-semibold text-slate-900">Recent Bookings</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/bookings')}
+                    className="text-xs text-teal-700 hover:underline"
                   >
-                    {serviceRevenue.map((_, idx) => (
-                      <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(val) => formatINR(val)} />
-                </PieChart>
-              </ResponsiveContainer>
+                    View all
+                  </button>
+                </div>
+                <div className="divide-y divide-slate-100 text-xs">
+                  {(data.recent_bookings || []).length === 0 ? (
+                    <div className="p-6 text-center text-slate-500">No bookings recorded yet.</div>
+                  ) : (
+                    data.recent_bookings.map((b) => (
+                      <div key={b.booking_id} className="px-4 py-2.5 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono-num font-semibold text-slate-900">{b.booking_number}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {b.party_id?.party_name || '-'} · {formatDate(b.booking_date)}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="font-mono-num font-semibold">{formatINR(b.total_amount)}</div>
+                          <StatusLabel status={b.booking_status} />
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                  <span className="text-sm font-semibold text-slate-900">Recent Posted Financial Transactions</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/receipts')}
+                    className="text-xs text-teal-700 hover:underline"
+                  >
+                    View ledger
+                  </button>
+                </div>
+                <div className="divide-y divide-slate-100 text-xs">
+                  {(data.recent_transactions || []).length === 0 ? (
+                    <div className="p-6 text-center text-slate-500">No posted financial transactions yet.</div>
+                  ) : (
+                    data.recent_transactions.map((t) => (
+                      <div key={t.transaction_id} className="px-4 py-2.5 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono-num font-semibold text-slate-900">
+                            {t.transaction_number} ({t.transaction_type})
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {t.party_id?.party_name || t.description || '-'} · {formatDate(t.transaction_date)}
+                          </div>
+                        </div>
+                        <div className="font-mono-num font-semibold text-slate-900">
+                          {formatINR(t.total_amount ?? t.amount)}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
             </div>
-            <div className="space-y-1 max-h-44 overflow-y-auto pr-1">
-              {serviceRevenue.map((s, idx) => (
-                <div key={s.name} className="flex items-center justify-between text-xs py-0.5 border-b border-slate-100 last:border-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2 h-2 rounded-sm shrink-0"
-                      style={{ backgroundColor: CHART_COLORS[idx % CHART_COLORS.length] }}
-                    />
-                    <span className="text-slate-700 truncate">{s.name}</span>
-                  </div>
-                  <span className="font-mono-num font-medium text-slate-900 shrink-0">{formatINRCompact(s.value)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-lg p-3.5">
-          <div className="mb-2">
-            <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Payment Collection & Payout Trends</h2>
-            <p className="text-[11px] text-slate-500">Customer receipts collected vs vendor payouts</p>
-          </div>
-          <div className="h-44">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={monthlySeries}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="month" tick={{ fontSize: 10, fill: '#64748b' }} />
-                <YAxis tickFormatter={(v) => formatINRCompact(v)} tick={{ fontSize: 10, fill: '#64748b' }} width={52} />
-                <Tooltip formatter={(val) => formatINR(val)} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Area type="monotone" dataKey="collections" name="Customer Receipts" stroke="#0d9488" fill="#ccfbf1" />
-                <Area type="monotone" dataKey="payouts" name="Vendor Payments" stroke="#2563eb" fill="#dbeafe" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      {/* Operational Widgets Row 1: Upcoming Travel & Overdue Invoices */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Upcoming Travel Departures</h2>
-            <button
-              type="button"
-              onClick={() => navigate('/bookings')}
-              className="text-xs font-medium text-teal-700 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
-            >
-              All Bookings <ArrowRight className="w-3 h-3" />
-            </button>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
-                <tr>
-                  <th className="px-3 py-1.5 whitespace-nowrap">Booking</th>
-                  <th className="px-3 py-1.5">Customer</th>
-                  <th className="px-3 py-1.5">Destination</th>
-                  <th className="px-3 py-1.5 whitespace-nowrap">Departure</th>
-                  <th className="px-3 py-1.5">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {upcomingTravel.map((b) => (
-                  <tr key={b.id} className="hover:bg-slate-50">
-                    <td className="px-3 py-1.5 font-mono-num font-medium text-slate-900 whitespace-nowrap">{b.bookingNumber}</td>
-                    <td className="px-3 py-1.5 text-slate-700 truncate max-w-[140px]">{b.customerName}</td>
-                    <td className="px-3 py-1.5 text-slate-600 truncate max-w-[130px]">{b.destination}</td>
-                    <td className="px-3 py-1.5 font-mono-num text-slate-700 whitespace-nowrap">{formatDate(b.travelStartDate)}</td>
-                    <td className="px-3 py-1.5 whitespace-nowrap"><StatusLabel status={b.status} /></td>
-                  </tr>
-                ))}
-                {upcomingTravel.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-3 py-4 text-center text-slate-500">No upcoming departures scheduled.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Overdue & Pending Customer Invoices</h2>
-            <button
-              type="button"
-              onClick={() => navigate('/receipts?new=1')}
-              className="text-xs font-medium text-teal-700 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
-            >
-              Record Receipt <ArrowRight className="w-3 h-3" />
-            </button>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
-                <tr>
-                  <th className="px-3 py-1.5 whitespace-nowrap">Invoice #</th>
-                  <th className="px-3 py-1.5">Customer</th>
-                  <th className="px-3 py-1.5 whitespace-nowrap">Due Date</th>
-                  <th className="px-3 py-1.5 text-right whitespace-nowrap">Balance</th>
-                  <th className="px-3 py-1.5">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {overdueInvoices.slice(0, 4).map((i) => (
-                  <tr key={i.id} className="hover:bg-slate-50">
-                    <td className="px-3 py-1.5 font-mono-num font-medium text-slate-900 whitespace-nowrap">{i.invoiceNumber}</td>
-                    <td className="px-3 py-1.5 text-slate-700 truncate max-w-[140px]">{i.customerName}</td>
-                    <td className="px-3 py-1.5 font-mono-num text-slate-600 whitespace-nowrap">{formatDate(i.dueDate)}</td>
-                    <td className="px-3 py-1.5 text-right font-mono-num font-semibold text-red-700 whitespace-nowrap">{formatINR(i.outstanding)}</td>
-                    <td className="px-3 py-1.5 whitespace-nowrap"><StatusLabel status={i.status} /></td>
-                  </tr>
-                ))}
-                {overdueInvoices.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-3 py-4 text-center text-slate-500">All invoices are settled.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      {/* Operational Widgets Row 2: Recent Bookings, Recent Invoices, Recent Payments & Pending Vendor Bills */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Recent Bookings</h2>
-            <button type="button" onClick={() => navigate('/bookings')} className="text-xs text-teal-700 hover:underline whitespace-nowrap">
-              View All
-            </button>
-          </div>
-          <div className="divide-y divide-slate-100">
-            {recentBookings.map((b) => (
-              <div key={b.id} className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
-                <div className="min-w-0">
-                  <div className="font-medium text-slate-900 truncate">{b.bookingNumber} · {b.destination}</div>
-                  <div className="text-[11px] text-slate-500 truncate">{b.customerName} · {b.category}</div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="font-mono-num font-semibold text-slate-900">{formatINRCompact(b.sellingPrice)}</div>
-                  <div className="text-[11px] text-slate-500">{b.status}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Recent Sales Invoices</h2>
-            <button type="button" onClick={() => navigate('/invoices')} className="text-xs text-teal-700 hover:underline whitespace-nowrap">
-              View All
-            </button>
-          </div>
-          <div className="divide-y divide-slate-100">
-            {recentInvoices.map((inv) => (
-              <div key={inv.id} className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
-                <div className="min-w-0">
-                  <div className="font-mono-num font-medium text-slate-900">{inv.invoiceNumber}</div>
-                  <div className="text-[11px] text-slate-500 truncate">{inv.customerName} · {formatDate(inv.invoiceDate)}</div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="font-mono-num font-semibold text-slate-900">{formatINR(inv.grandTotal)}</div>
-                  <StatusLabel status={inv.status} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">Recent Payments & Bills</h2>
-            <button type="button" onClick={() => navigate('/bills')} className="text-xs text-teal-700 hover:underline whitespace-nowrap">
-              Pay Bills
-            </button>
-          </div>
-          <div className="divide-y divide-slate-100">
-            {recentPayments.map((tx) => (
-              <div key={tx.id} className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
-                <div className="min-w-0">
-                  <div className="font-medium text-slate-900 truncate">{tx.number} · {tx.party}</div>
-                  <div className="text-[11px] text-slate-500">{tx.type} · {tx.mode} · {formatDate(tx.date)}</div>
-                </div>
-                <div className={`font-mono-num font-semibold shrink-0 ${tx.type === 'Receipt' ? 'text-emerald-700' : 'text-blue-700'}`}>
-                  {tx.type === 'Receipt' ? '+' : '-'}{formatINRCompact(tx.amount)}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+          </>
+        )
+      )}
     </div>
   );
 }

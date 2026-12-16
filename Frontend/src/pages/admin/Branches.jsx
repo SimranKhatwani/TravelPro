@@ -1,0 +1,326 @@
+import { useEffect, useState } from 'react';
+import { Plus, Pencil, AlertTriangle } from 'lucide-react';
+import { api } from '../../services/apiClient.js';
+import { useERP } from '../../context/ERPContext.jsx';
+import PageHeader from '../../components/ui/PageHeader.jsx';
+import DataTable from '../../components/ui/DataTable.jsx';
+import Modal from '../../components/ui/Modal.jsx';
+import StatusLabel from '../../components/ui/StatusLabel.jsx';
+import { ErrorState } from '../../components/ui/StateBanner.jsx';
+import { INDIAN_STATES } from '../../utils/formatters.js';
+
+const EMPTY_BRANCH = {
+  branch_code: '',
+  branch_name: '',
+  contact_person: '',
+  phone: '',
+  email: '',
+  address: '',
+  city: '',
+  state: 'Rajasthan',
+  status: 'active',
+};
+
+export default function Branches() {
+  const { hasPermission, refreshBootstrap, showToast, subscription } = useERP();
+  const canManage = hasPermission('administration.manage_branches');
+
+  const [branches, setBranches] = useState([]);
+  const [subInfo, setSubInfo] = useState(subscription || null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState(EMPTY_BRANCH);
+
+  const loadData = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [brRes, curSubRes] = await Promise.all([
+        api.get('/branches'),
+        api.get('/subscriptions/current').catch(() => ({ data: null })),
+      ]);
+      setBranches(Array.isArray(brRes?.data) ? brRes.data : []);
+      if (curSubRes?.data) setSubInfo(curSubRes.data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const branchLimit = subInfo?.plan_id?.branch_limit ?? subInfo?.usage?.branches_limit ?? null;
+  const activeCount = branches.filter((b) => b.status === 'active').length;
+  const quotaExceeded = branchLimit !== null && activeCount >= branchLimit;
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      if (form.branch_id) {
+        await api.put(`/branches/${form.branch_id}`, {
+          branch_name: form.branch_name,
+          contact_person: form.contact_person,
+          phone: form.phone,
+          email: form.email,
+          address: form.address,
+          city: form.city,
+          state: form.state,
+          status: form.status,
+        });
+        showToast('Branch updated');
+      } else {
+        await api.post('/branches', form);
+        showToast('Branch created');
+      }
+      setOpen(false);
+      await loadData();
+      await refreshBootstrap();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const columns = [
+    {
+      key: 'branch_code',
+      header: 'Code',
+      sortable: true,
+      render: (r) => <span className="font-mono-num font-semibold text-slate-900">{r.branch_code}</span>,
+    },
+    {
+      key: 'branch_name',
+      header: 'Branch Name',
+      sortable: true,
+      render: (r) => <span className="font-medium text-slate-900">{r.branch_name}</span>,
+    },
+    {
+      key: 'city',
+      header: 'Location',
+      render: (r) => [r.city, r.state].filter(Boolean).join(', ') || '-',
+    },
+    {
+      key: 'contact_person',
+      header: 'Contact Details',
+      render: (r) => (
+        <div className="text-xs">
+          <div>{r.contact_person || '-'}</div>
+          <div className="text-[11px] text-slate-500">{[r.phone, r.email].filter(Boolean).join(' · ')}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (r) => <StatusLabel status={r.status} />,
+    },
+    ...(canManage
+      ? [
+          {
+            key: 'actions',
+            header: 'Actions',
+            render: (r) => (
+              <button
+                type="button"
+                onClick={() => {
+                  setForm({ ...EMPTY_BRANCH, ...r });
+                  setOpen(true);
+                }}
+                className="p-1.5 rounded text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                title="Edit Branch"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+            ),
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Branch Management"
+        subtitle="Branches belong directly to your Tenant and enforce plan branch quotas"
+        actions={
+          canManage && (
+            <button
+              type="button"
+              disabled={quotaExceeded}
+              onClick={() => {
+                setForm(EMPTY_BRANCH);
+                setOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              title={quotaExceeded ? 'Subscription branch quota reached' : 'Create new branch'}
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Branch
+            </button>
+          )
+        }
+      />
+
+      {branchLimit !== null && (
+        <div
+          className={`rounded-lg border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2 ${
+            quotaExceeded
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-white border-slate-200 text-slate-700'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {quotaExceeded && <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />}
+            <span>
+              Plan: <strong>{subInfo?.plan_id?.plan_name || 'Active Subscription'}</strong> · Branch Usage:{' '}
+              <strong className="font-mono-num">
+                {activeCount} / {branchLimit}
+              </strong>{' '}
+              active branches
+            </span>
+          </div>
+          {quotaExceeded && (
+            <span className="font-medium text-amber-800">
+              Branch quota limit reached. Request a plan upgrade under Subscriptions to add more branches.
+            </span>
+          )}
+        </div>
+      )}
+
+      <ErrorState message={error} onRetry={loadData} />
+
+      <DataTable
+        data={branches}
+        columns={columns}
+        rowKey="branch_id"
+        loading={loading}
+        searchPlaceholder="Search branch code, name, city..."
+        searchKeys={['branch_code', 'branch_name', 'city', 'state', 'contact_person']}
+      />
+
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={form.branch_id ? `Edit Branch: ${form.branch_code}` : 'Create New Branch'}
+        size="md"
+      >
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Branch Code *</label>
+              <input
+                required
+                readOnly={Boolean(form.branch_id)}
+                value={form.branch_code}
+                onChange={(e) => setForm({ ...form, branch_code: e.target.value.toUpperCase() })}
+                placeholder="DEL01"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num uppercase read-only:bg-slate-100"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Branch Name *</label>
+              <input
+                required
+                value={form.branch_name}
+                onChange={(e) => setForm({ ...form, branch_name: e.target.value })}
+                placeholder="Delhi Connaught Place"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Contact Person</label>
+              <input
+                value={form.contact_person}
+                onChange={(e) => setForm({ ...form, contact_person: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Phone</label>
+              <input
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Email</label>
+              <input
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">State</label>
+              <select
+                value={form.state}
+                onChange={(e) => setForm({ ...form, state: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              >
+                {INDIAN_STATES.map((s) => (
+                  <option key={s.code} value={s.name}>
+                    {s.code} - {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">City</label>
+              <input
+                value={form.city}
+                onChange={(e) => setForm({ ...form, city: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            {form.branch_id && (
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Status</label>
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                >
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              </div>
+            )}
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-slate-700 mb-1">Address</label>
+              <input
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="px-3.5 py-2 text-xs border border-slate-300 rounded-md"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700 disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : form.branch_id ? 'Update Branch' : 'Create Branch'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

@@ -1,255 +1,310 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
-import {
-  Plus,
-  Eye,
-  Pencil,
-  FileCheck2,
-  Receipt,
-  ArrowDownLeft,
-  ArrowUpRight,
-  XCircle,
-  RotateCcw,
-  Trash2,
-} from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Plus, Eye, CreditCard, FileDown, Trash2, CheckCircle2 } from 'lucide-react';
+import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import DataTable from '../../components/ui/DataTable.jsx';
 import Modal from '../../components/ui/Modal.jsx';
-import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
-import {
-  BOOKING_STATUSES,
-  INDIAN_STATES,
-  PAYMENT_MODES,
-  SAC_CATALOG,
-  TRAVEL_CATEGORIES,
-  formatDate,
-  formatINR,
-  round2,
-  toISODate,
-} from '../../utils/formatters.js';
+import { ErrorState } from '../../components/ui/StateBanner.jsx';
+import { PAYMENT_MODES, TRAVEL_SERVICE_TYPES, formatDate, formatINR, toISODate } from '../../utils/formatters.js';
 
-function createEmptyBooking(state) {
-  return {
-    bookingDate: toISODate(),
-    customerId: state.customers[0]?.id || '',
-    branchId: state.activeBranchId === 'ALL' ? 'BR-JAI' : state.activeBranchId,
-    category: 'Holiday Package',
-    destination: '',
-    departureLocation: 'Jaipur',
-    travelStartDate: toISODate(new Date(Date.now() + 7 * 86400000)),
-    returnDate: toISODate(new Date(Date.now() + 12 * 86400000)),
-    adults: 2,
-    children: 0,
-    passengers: [{ name: '', age: 30, passportNo: '' }],
-    vendorId: state.vendors[0]?.id || '',
-    vendorRef: '',
-    status: 'Confirmed',
-    sellingPrice: 0,
-    vendorCost: 0,
-    serviceCharges: 0,
-    discount: 0,
-    gstRate: 5,
-    applyTcs: false,
-    tcsRate: 0,
-    services: [
-      { category: 'Holiday Package', description: 'Tour Package Service', sac: '998554', qty: 1, rate: 0, vendorCost: 0, gstRate: 5 },
-    ],
-    assignedTo: state.employeesAgents[2]?.id || '',
-    notes: '',
-  };
-}
+const DEMO_PAYMENT_METHODS = ['UPI', 'Credit Card', 'Debit Card', 'Net Banking', 'Cash', 'Bank Transfer'];
 
 export default function Bookings() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const {
-    state,
-    enriched,
-    saveCustomer,
-    saveBooking,
-    cancelBooking,
-    generateInvoiceFromBooking,
-    generateBillFromBooking,
-    recordCustomerReceipt,
-    recordVendorPayment,
-    saveRefund,
-    showToast,
-  } = useERP();
+  const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
 
-  const emptyManualCustomer = {
-    type: 'Individual',
-    name: '',
-    companyName: '',
-    mobile: '',
-    email: '',
-    address: '',
-    stateCode: state.company.stateCode || '08',
-    gstin: '',
-  };
+  const canCreate = hasPermission('travel_operations.create');
+  const canEdit = hasPermission('travel_operations.edit');
+  const canApprove = hasPermission('travel_operations.approve');
+  const canPay = hasPermission('financial_management.create');
+
+  const [rows, setRows] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [customers, setCustomers] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
+  const [employees, setEmployees] = useState([]);
 
   const [formOpen, setFormOpen] = useState(false);
-  const [form, setForm] = useState(() => createEmptyBooking(state));
-  const [customerMode, setCustomerMode] = useState('existing');
-  const [manualCustomer, setManualCustomer] = useState(emptyManualCustomer);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    party_id: '',
+    branch_id: '',
+    assigned_employee_id: '',
+    destination: '',
+    travel_start_date: '',
+    travel_end_date: '',
+    notes: '',
+    services: [{ service_type: 'Flight', description: '', supplier_party_id: '', quantity: 1, cost_price: 0, selling_price: 0, discount: 0, tax_rate: 5 }],
+    passengers: [{ passenger_name: '', passenger_type: 'adult', passport_number: '' }],
+  });
+
   const [viewBooking, setViewBooking] = useState(null);
-  const [cancelTarget, setCancelTarget] = useState(null);
-  const [receiptModal, setReceiptModal] = useState(null);
-  const [paymentModal, setPaymentModal] = useState(null);
-  const [refundModal, setRefundModal] = useState(null);
+  const [bookingPayments, setBookingPayments] = useState([]);
+  const [newPax, setNewPax] = useState({ passenger_name: '', passenger_type: 'adult', passport_number: '' });
+  const [newSvc, setNewSvc] = useState({ service_type: 'Hotel', description: '', quantity: 1, cost_price: 0, selling_price: 0, tax_rate: 12 });
+
+  // Demo payment workflow modal
+  const [demoPayBooking, setDemoPayBooking] = useState(null);
+  const [payForm, setPayForm] = useState({
+    amount: 0,
+    payment_method: 'UPI',
+    simulate_failure: false,
+    failure_reason: '',
+  });
+  const [processingPay, setProcessingPay] = useState(false);
+
+  const defaultBranchId =
+    activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
+
+  const loadData = async (targetPage = page) => {
+    setLoading(true);
+    setError('');
+    try {
+      const [bRes, pRes, eRes] = await Promise.all([
+        api.get('/bookings', scopeQuery({ page: targetPage, limit: 10 })),
+        api.get('/parties', { limit: 100 }).catch(() => ({ data: [] })),
+        api.get('/employees', { limit: 100 }).catch(() => ({ data: [] })),
+      ]);
+      setRows(Array.isArray(bRes?.data) ? bRes.data : []);
+      setPagination(bRes?.pagination || null);
+      const allParties = pRes?.data || [];
+      setCustomers(allParties.filter((p) => ['customer', 'corporate', 'agent'].includes(p.party_type)));
+      setSuppliers(allParties.filter((p) => ['vendor', 'supplier', 'agent'].includes(p.party_type)));
+      setEmployees(Array.isArray(eRes?.data) ? eRes.data : []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    if (searchParams.get('new') === '1') {
-      setForm(createEmptyBooking(state));
-      setCustomerMode('existing');
-      setManualCustomer(emptyManualCustomer);
-      setFormOpen(true);
+    loadData(1);
+    setPage(1);
+  }, [activeBranchId]);
+
+  const openCreateModal = () => {
+    setForm({
+      party_id: customers[0]?.party_id || '',
+      branch_id: defaultBranchId,
+      assigned_employee_id: employees[0]?.employee_id || '',
+      destination: '',
+      travel_start_date: toISODate(new Date(Date.now() + 7 * 86400000)),
+      travel_end_date: toISODate(new Date(Date.now() + 12 * 86400000)),
+      notes: '',
+      services: [{ service_type: 'Flight', description: '', supplier_party_id: '', quantity: 1, cost_price: 0, selling_price: 0, discount: 0, tax_rate: 5 }],
+      passengers: [{ passenger_name: '', passenger_type: 'adult', passport_number: '' }],
+    });
+    setFormOpen(true);
+  };
+
+  useEffect(() => {
+    if (searchParams.get('new') === '1' && canCreate) {
+      openCreateModal();
       setSearchParams({}, { replace: true });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
-  const recalcFromServices = (services, discount = form.discount, serviceCharges = form.serviceCharges) => {
-    const svcSelling = round2(services.reduce((s, item) => s + Number(item.qty || 1) * Number(item.rate || 0), 0));
-    const svcCost = round2(services.reduce((s, item) => s + Number(item.vendorCost || 0), 0));
-    return {
-      sellingPrice: round2(svcSelling + Number(serviceCharges || 0)),
-      vendorCost: svcCost,
-    };
+  const openDetails = async (bookingId) => {
+    try {
+      const [bRes, payRes] = await Promise.all([
+        api.get(`/bookings/${bookingId}`),
+        api.get(`/bookings/${bookingId}/payments`).catch(() => ({ data: { payments: [] } })),
+      ]);
+      setViewBooking(bRes.data);
+      setBookingPayments(payRes?.data?.payments || []);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   };
 
-  const updateServiceRow = (idx, patch) => {
-    const next = form.services.map((s, i) => (i === idx ? { ...s, ...patch } : s));
-    const totals = recalcFromServices(next);
-    setForm((prev) => ({ ...prev, services: next, ...totals }));
-  };
-
-  const handleCategoryChange = (cat) => {
-    const rule = state.gstConfig.categoryRates[cat];
-    const nextServices = form.services.map((s, idx) =>
-      idx === 0 ? { ...s, category: cat, sac: rule?.sac || s.sac, gstRate: rule?.gstRate ?? s.gstRate } : s
-    );
-    setForm((prev) => ({
-      ...prev,
-      category: cat,
-      gstRate: rule?.gstRate ?? prev.gstRate,
-      services: nextServices,
-    }));
-  };
-
-  const handleSubmit = (e) => {
+  const handleCreateBooking = async (e) => {
     e.preventDefault();
-    let targetCustomerId = form.customerId;
+    setSaving(true);
+    try {
+      await api.post('/bookings', {
+        party_id: form.party_id,
+        branch_id: form.branch_id || null,
+        assigned_employee_id: form.assigned_employee_id || null,
+        destination: form.destination,
+        travel_start_date: form.travel_start_date || null,
+        travel_end_date: form.travel_end_date || null,
+        notes: form.notes,
+        services: form.services.map((s) => ({
+          ...s,
+          supplier_party_id: s.supplier_party_id || null,
+          quantity: Number(s.quantity || 1),
+          cost_price: Number(s.cost_price || 0),
+          selling_price: Number(s.selling_price || 0),
+          discount: Number(s.discount || 0),
+          tax_rate: Number(s.tax_rate || 0),
+        })),
+        passengers: form.passengers.filter((p) => p.passenger_name?.trim()),
+      });
+      showToast('Travel booking confirmed');
+      setFormOpen(false);
+      await loadData(page);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
 
-    if (customerMode === 'manual') {
-      if (!manualCustomer.name.trim() || !manualCustomer.mobile.trim()) {
-        showToast('Customer Name and Mobile are required for manual customer entry.', 'error');
-        return;
+  const handleStatusChange = async (bookingId, status) => {
+    try {
+      await api.patch(`/bookings/${bookingId}/status`, { status });
+      showToast(`Booking status changed to ${status}`);
+      await loadData(page);
+      if (viewBooking?.booking_id === bookingId) await openDetails(bookingId);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleAddService = async (e) => {
+    e.preventDefault();
+    if (!viewBooking) return;
+    try {
+      await api.post(`/bookings/${viewBooking.booking_id}/services`, {
+        ...newSvc,
+        quantity: Number(newSvc.quantity || 1),
+        cost_price: Number(newSvc.cost_price || 0),
+        selling_price: Number(newSvc.selling_price || 0),
+        tax_rate: Number(newSvc.tax_rate || 0),
+      });
+      setNewSvc({ service_type: 'Hotel', description: '', quantity: 1, cost_price: 0, selling_price: 0, tax_rate: 12 });
+      await openDetails(viewBooking.booking_id);
+      await loadData(page);
+      showToast('Booking service added');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleAddPassenger = async (e) => {
+    e.preventDefault();
+    if (!viewBooking) return;
+    try {
+      await api.post(`/bookings/${viewBooking.booking_id}/passengers`, newPax);
+      setNewPax({ passenger_name: '', passenger_type: 'adult', passport_number: '' });
+      await openDetails(viewBooking.booking_id);
+      showToast('Passenger added');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleDeletePassenger = async (paxId) => {
+    if (!viewBooking) return;
+    try {
+      await api.delete(`/bookings/${viewBooking.booking_id}/passengers/${paxId}`);
+      await openDetails(viewBooking.booking_id);
+      showToast('Passenger removed');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleDemoPayment = async (e) => {
+    e.preventDefault();
+    if (!demoPayBooking) return;
+    setProcessingPay(true);
+    try {
+      const idempotencyKey = `web-${demoPayBooking.booking_id}-${Date.now()}`;
+      const initRes = await api.post('/payments/initiate', {
+        booking_id: demoPayBooking.booking_id,
+        amount: Number(payForm.amount),
+        payment_method: payForm.payment_method,
+        idempotency_key: idempotencyKey,
+      });
+      const paymentId = initRes.data.payment.payment_id;
+
+      const procRes = await api.post(`/payments/${paymentId}/process-demo`, {
+        simulate_failure: payForm.simulate_failure,
+        failure_reason: payForm.failure_reason || undefined,
+      });
+
+      const outcome = procRes.data;
+      if (outcome.payment?.status === 'SUCCESS') {
+        showToast(
+          `Demo payment succeeded (${outcome.payment.receipt_number}); invoice & balanced journal posted.`
+        );
+      } else {
+        showToast(
+          `Demo payment simulated failure: ${outcome.payment?.failure_reason || 'Declined'}`,
+          'error'
+        );
       }
-      const st = INDIAN_STATES.find((s) => s.code === manualCustomer.stateCode);
-      const createdCustomer = saveCustomer(
-        {
-          type: manualCustomer.type || 'Individual',
-          name: manualCustomer.name.trim(),
-          companyName: manualCustomer.companyName.trim(),
-          mobile: manualCustomer.mobile.trim(),
-          email: manualCustomer.email.trim(),
-          address: manualCustomer.address.trim(),
-          stateCode: manualCustomer.stateCode || '08',
-          state: st?.name || 'Rajasthan',
-          gstin: manualCustomer.gstin.trim().toUpperCase(),
-          pan: '',
-          creditLimit: 200000,
-          openingBalance: 0,
-          paymentTerms: 'Immediate',
-          status: 'Active',
-        },
-        { silent: true }
-      );
-      targetCustomerId = createdCustomer.id;
+      setDemoPayBooking(null);
+      await loadData(page);
+      if (viewBooking?.booking_id === demoPayBooking.booking_id) {
+        await openDetails(demoPayBooking.booking_id);
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setProcessingPay(false);
     }
-
-    if (!targetCustomerId || !form.destination.trim()) {
-      showToast('Customer and Destination are required.', 'error');
-      return;
-    }
-    saveBooking({
-      ...form,
-      customerId: targetCustomerId,
-      adults: Number(form.adults || 1),
-      children: Number(form.children || 0),
-      sellingPrice: Number(form.sellingPrice || 0),
-      vendorCost: Number(form.vendorCost || 0),
-      serviceCharges: Number(form.serviceCharges || 0),
-      discount: Number(form.discount || 0),
-      gstRate: Number(form.gstRate || 0),
-      tcsRate: form.applyTcs ? Number(form.tcsRate || 5) : 0,
-    });
-    setFormOpen(false);
   };
 
   const columns = [
     {
-      key: 'bookingNumber',
+      key: 'booking_number',
       header: 'Booking #',
       sortable: true,
+      render: (r) => <span className="font-mono-num font-semibold text-slate-900">{r.booking_number}</span>,
+    },
+    {
+      key: 'booking_date',
+      header: 'Booking / Travel',
       render: (r) => (
-        <div>
-          <div className="font-mono-num font-semibold text-slate-900">{r.bookingNumber}</div>
-          <div className="text-[11px] text-slate-500">{formatDate(r.bookingDate)}</div>
+        <div className="font-mono-num text-[11px]">
+          <div>{formatDate(r.booking_date)}</div>
+          <div className="text-slate-500">{r.destination || '-'}</div>
         </div>
       ),
     },
     {
-      key: 'customerName',
-      header: 'Customer & Route',
-      sortable: true,
-      render: (r) => (
-        <div>
-          <div className="font-medium text-slate-900">{r.customerName}</div>
-          <div className="text-[11px] text-slate-500">
-            {r.category} · {r.departureLocation} → {r.destination}
-          </div>
-        </div>
-      ),
+      key: 'customer',
+      header: 'Customer',
+      render: (r) => r.party_id?.party_name || '-',
     },
     {
-      key: 'travelStartDate',
-      header: 'Travel Dates',
-      sortable: true,
-      render: (r) => (
-        <div className="text-[11px] font-mono-num whitespace-nowrap">
-          <div>{formatDate(r.travelStartDate)}</div>
-          <div className="text-slate-500">to {formatDate(r.returnDate)}</div>
-        </div>
-      ),
-    },
-    {
-      key: 'sellingPrice',
-      header: 'Selling',
+      key: 'total_amount',
+      header: 'Total',
       align: 'right',
       sortable: true,
-      render: (r) => formatINR(r.sellingPrice - (r.discount || 0)),
+      render: (r) => <span className="font-semibold">{formatINR(r.total_amount)}</span>,
     },
     {
-      key: 'amountReceived',
-      header: 'Received',
+      key: 'amount_paid',
+      header: 'Paid',
       align: 'right',
-      render: (r) => <span className="text-emerald-700">{formatINR(r.amountReceived)}</span>,
+      render: (r) => <span className="text-emerald-700">{formatINR(r.amount_paid)}</span>,
     },
     {
-      key: 'expectedProfit',
-      header: 'Exp. Margin',
+      key: 'balance_amount',
+      header: 'Balance',
       align: 'right',
-      sortable: true,
       render: (r) => (
-        <span className={r.expectedProfit >= 0 ? 'font-semibold text-teal-700' : 'text-red-700'}>
-          {formatINR(r.expectedProfit)}
+        <span className={r.balance_amount > 0 ? 'font-semibold text-amber-700' : 'text-slate-500'}>
+          {formatINR(r.balance_amount)}
         </span>
       ),
     },
-    { key: 'status', header: 'Status', render: (r) => <StatusLabel status={r.status} /> },
+    {
+      key: 'booking_status',
+      header: 'Status',
+      render: (r) => <StatusLabel status={r.booking_status} />,
+    },
     {
       key: 'actions',
       header: 'Actions',
@@ -257,57 +312,28 @@ export default function Bookings() {
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => setViewBooking(r)}
-            className="p-1.5 rounded text-slate-500 hover:text-teal-700 hover:bg-slate-100"
-            title="View Booking Details"
+            onClick={() => openDetails(r.booking_id)}
+            className="p-1.5 rounded text-slate-600 hover:bg-slate-100"
+            title="View Booking, Services, Passengers & Payments"
           >
             <Eye className="w-3.5 h-3.5" />
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setForm({
-                ...createEmptyBooking(state),
-                ...r,
-                passengers: r.passengers?.length ? r.passengers : [{ name: '', age: 30, passportNo: '' }],
-                services: r.services?.length ? r.services : [{ category: r.category, description: r.destination, sac: '998554', qty: 1, rate: r.sellingPrice, vendorCost: r.vendorCost, gstRate: r.gstRate }],
-              });
-              setCustomerMode('existing');
-              setFormOpen(true);
-            }}
-            className="p-1.5 rounded text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-            title="Edit Booking"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
-          {!r.hasInvoice && r.status !== 'Cancelled' && (
+          {canPay && r.booking_status !== 'cancelled' && r.balance_amount > 0 && (
             <button
               type="button"
-              onClick={() => generateInvoiceFromBooking(r.id)}
-              className="p-1.5 rounded text-slate-500 hover:text-blue-700 hover:bg-slate-100"
-              title="Generate Sales Invoice"
+              onClick={() => {
+                setDemoPayBooking(r);
+                setPayForm({
+                  amount: r.balance_amount,
+                  payment_method: 'UPI',
+                  simulate_failure: false,
+                  failure_reason: '',
+                });
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium bg-teal-50 text-teal-700 border border-teal-200 rounded hover:bg-teal-100"
+              title="Collect Demo Payment"
             >
-              <FileCheck2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-          {!r.hasBill && r.status !== 'Cancelled' && (
-            <button
-              type="button"
-              onClick={() => generateBillFromBooking(r.id)}
-              className="p-1.5 rounded text-slate-500 hover:text-amber-700 hover:bg-slate-100"
-              title="Generate Purchase Bill"
-            >
-              <Receipt className="w-3.5 h-3.5" />
-            </button>
-          )}
-          {r.status !== 'Cancelled' && (
-            <button
-              type="button"
-              onClick={() => setCancelTarget(r)}
-              className="p-1.5 rounded text-slate-500 hover:text-red-600 hover:bg-slate-100"
-              title="Cancel Booking"
-            >
-              <XCircle className="w-3.5 h-3.5" />
+              <CreditCard className="w-3 h-3" /> Pay
             </button>
           )}
         </div>
@@ -315,776 +341,390 @@ export default function Bookings() {
     },
   ];
 
-  const liveBooking = viewBooking
-    ? enriched.bookings.find((b) => b.id === viewBooking.id) || viewBooking
-    : null;
-
   return (
     <div>
       <PageHeader
         title="Travel Bookings"
-        subtitle="Manage multi-service bookings, passengers, vendor costs, customer receipts, and profit margins"
+        subtitle="Manage bookings, confirmed services, passengers, documents, and Demo Mode payments"
         actions={
-          <button
-            type="button"
-            onClick={() => {
-              setForm(createEmptyBooking(state));
-              setCustomerMode('existing');
-              setManualCustomer(emptyManualCustomer);
-              setFormOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700"
-          >
-            <Plus className="w-3.5 h-3.5" /> New Booking
-          </button>
+          canCreate && (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700"
+            >
+              <Plus className="w-3.5 h-3.5" /> New Booking
+            </button>
+          )
         }
       />
+
+      <ErrorState message={error} onRetry={() => loadData(page)} />
 
       <DataTable
-        data={enriched.bookings}
+        data={rows}
         columns={columns}
-        searchPlaceholder="Search booking #, customer, destination..."
-        searchKeys={['bookingNumber', 'customerName', 'destination', 'category', 'vendorRef']}
-        filters={[
-          { key: 'category', label: 'Categories', options: TRAVEL_CATEGORIES },
-          { key: 'status', label: 'Statuses', options: BOOKING_STATUSES },
-        ]}
+        rowKey="booking_id"
+        loading={loading}
+        searchPlaceholder="Search booking #, destination..."
+        searchKeys={['booking_number', 'destination']}
+        serverPagination={
+          pagination
+            ? {
+                ...pagination,
+                onPageChange: (nextPage) => {
+                  setPage(nextPage);
+                  loadData(nextPage);
+                },
+              }
+            : null
+        }
       />
 
-      {/* Create / Edit Booking Modal */}
-      <Modal
-        open={formOpen}
-        onClose={() => setFormOpen(false)}
-        title={form.id ? `Edit Booking ${form.bookingNumber}` : 'Create Travel Booking'}
-        size="xl"
-        footer={
-          <>
-            <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 text-xs bg-white border border-slate-300 rounded-md">
-              Cancel
-            </button>
-            <button type="submit" form="booking-form" className="px-4 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700">
-              {form.id ? 'Update Booking' : 'Save Booking'}
-            </button>
-          </>
-        }
-      >
-        <form id="booking-form" onSubmit={handleSubmit} className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+      {/* Create Booking Modal */}
+      <Modal open={formOpen} onClose={() => setFormOpen(false)} title="Create Direct Booking" size="xl">
+        <form onSubmit={handleCreateBooking} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Booking Date</label>
-              <input type="date" value={form.bookingDate} onChange={(e) => setForm({ ...form, bookingDate: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
-            </div>
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-medium text-slate-700">Customer *</label>
-                {!form.id && (
-                  <div className="inline-flex rounded border border-slate-200 overflow-hidden text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => setCustomerMode('existing')}
-                      className={`px-2 py-0.5 font-medium transition-colors ${
-                        customerMode === 'existing'
-                          ? 'bg-teal-600 text-white'
-                          : 'bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      Select Existing
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCustomerMode('manual')}
-                      className={`px-2 py-0.5 font-medium transition-colors ${
-                        customerMode === 'manual'
-                          ? 'bg-teal-600 text-white'
-                          : 'bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      Manual Entry
-                    </button>
-                  </div>
-                )}
-              </div>
-              {customerMode === 'existing' ? (
-                <select required value={form.customerId} onChange={(e) => setForm({ ...form, customerId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
-                  {state.customers.filter((c) => c.status === 'Active' || c.id === form.customerId).map((c) => (
-                    <option key={c.id} value={c.id}>{c.companyName || c.name}</option>
-                  ))}
-                </select>
-              ) : (
-                <div className="px-3 py-2 text-xs bg-teal-50 border border-teal-200 text-teal-800 rounded-md">
-                  Entering new customer details below
-                </div>
-              )}
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Primary Category</label>
-              <select value={form.category} onChange={(e) => handleCategoryChange(e.target.value)} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
-                {TRAVEL_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
+              <label className="block font-medium text-slate-700 mb-1">Customer *</label>
+              <select
+                required
+                value={form.party_id}
+                onChange={(e) => setForm({ ...form, party_id: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              >
+                <option value="">Select Customer</option>
+                {customers.map((c) => <option key={c.party_id} value={c.party_id}>{c.party_name}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Departure Location</label>
-              <input value={form.departureLocation} onChange={(e) => setForm({ ...form, departureLocation: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Destination *</label>
-              <input required value={form.destination} onChange={(e) => setForm({ ...form, destination: e.target.value })} placeholder="e.g. Dubai, UAE" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Booking Status</label>
-              <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
-                {BOOKING_STATUSES.map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
+              <label className="block font-medium text-slate-700 mb-1">Branch</label>
+              <select
+                value={form.branch_id}
+                onChange={(e) => setForm({ ...form, branch_id: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              >
+                <option value="">Default Branch</option>
+                {branches.map((b) => <option key={b.branch_id} value={b.branch_id}>{b.branch_name}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Travel Start Date</label>
-              <input type="date" value={form.travelStartDate} onChange={(e) => setForm({ ...form, travelStartDate: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+              <label className="block font-medium text-slate-700 mb-1">Destination *</label>
+              <input
+                required
+                value={form.destination}
+                onChange={(e) => setForm({ ...form, destination: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Return Date</label>
-              <input type="date" value={form.returnDate} onChange={(e) => setForm({ ...form, returnDate: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Adults</label>
-                <input type="number" min="1" value={form.adults} onChange={(e) => setForm({ ...form, adults: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Children</label>
-                <input type="number" min="0" value={form.children} onChange={(e) => setForm({ ...form, children: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num" />
-              </div>
+              <label className="block font-medium text-slate-700 mb-1">Travel Start Date</label>
+              <input type="date" value={form.travel_start_date} onChange={(e) => setForm({ ...form, travel_start_date: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Primary Vendor</label>
-              <select value={form.vendorId} onChange={(e) => setForm({ ...form, vendorId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
-                {state.vendors.map((v) => (
-                  <option key={v.id} value={v.id}>{v.name} ({v.type})</option>
-                ))}
-              </select>
+              <label className="block font-medium text-slate-700 mb-1">Travel End Date</label>
+              <input type="date" value={form.travel_end_date} onChange={(e) => setForm({ ...form, travel_end_date: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Vendor PNR / Reference</label>
-              <input value={form.vendorRef} onChange={(e) => setForm({ ...form, vendorRef: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Branch</label>
-              <select value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
-                {state.branches.map((b) => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
+              <label className="block font-medium text-slate-700 mb-1">Assigned Staff</label>
+              <select value={form.assigned_employee_id} onChange={(e) => setForm({ ...form, assigned_employee_id: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
+                <option value="">Unassigned</option>
+                {employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.employee_name}</option>)}
               </select>
             </div>
           </div>
 
-          {customerMode === 'manual' && !form.id && (
-            <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-xs font-semibold text-slate-800">Manual Customer Details</h4>
-                <span className="text-[11px] text-slate-500">
-                  Saved automatically to Customer Master for GST invoicing & ledger tracking
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Customer Type</label>
-                  <select
-                    value={manualCustomer.type}
-                    onChange={(e) => setManualCustomer({ ...manualCustomer, type: e.target.value })}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md"
-                  >
-                    <option value="Individual">Individual</option>
-                    <option value="Business">Business</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Customer Name *</label>
-                  <input
-                    required
-                    placeholder="Full name"
-                    value={manualCustomer.name}
-                    onChange={(e) => setManualCustomer({ ...manualCustomer, name: e.target.value })}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md"
-                  />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Mobile *</label>
-                  <input
-                    required
-                    placeholder="10-digit mobile"
-                    value={manualCustomer.mobile}
-                    onChange={(e) => setManualCustomer({ ...manualCustomer, mobile: e.target.value })}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md font-mono-num"
-                  />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Email</label>
-                  <input
-                    type="email"
-                    placeholder="customer@email.com"
-                    value={manualCustomer.email}
-                    onChange={(e) => setManualCustomer({ ...manualCustomer, email: e.target.value })}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md"
-                  />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Company Name</label>
-                  <input
-                    placeholder="Optional for individual"
-                    value={manualCustomer.companyName}
-                    onChange={(e) => setManualCustomer({ ...manualCustomer, companyName: e.target.value })}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md"
-                  />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">State (Place of Supply)</label>
-                  <select
-                    value={manualCustomer.stateCode}
-                    onChange={(e) => setManualCustomer({ ...manualCustomer, stateCode: e.target.value })}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md"
-                  >
-                    {INDIAN_STATES.map((s) => (
-                      <option key={s.code} value={s.code}>{s.code} - {s.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">GSTIN (Optional)</label>
-                  <input
-                    placeholder="Unregistered if blank"
-                    value={manualCustomer.gstin}
-                    onChange={(e) => setManualCustomer({ ...manualCustomer, gstin: e.target.value.toUpperCase() })}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md font-mono-num"
-                  />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Address / City</label>
-                  <input
-                    placeholder="Billing address"
-                    value={manualCustomer.address}
-                    onChange={(e) => setManualCustomer({ ...manualCustomer, address: e.target.value })}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Multi-Service Line Items */}
-          <div className="border-t border-slate-200 pt-4">
-            <div className="flex items-center justify-between mb-2">
-              <h4 className="text-xs font-semibold text-slate-800">Travel Services in Booking</h4>
+          <div className="space-y-2">
+            <div className="flex justify-between">
+              <span className="font-semibold text-slate-800">Confirmed Services</span>
               <button
                 type="button"
                 onClick={() =>
-                  setForm((prev) => ({
-                    ...prev,
-                    services: [...prev.services, { category: prev.category, description: '', sac: '998554', qty: 1, rate: 0, vendorCost: 0, gstRate: 5 }],
+                  setForm((p) => ({
+                    ...p,
+                    services: [...p.services, { service_type: 'Hotel', description: '', supplier_party_id: '', quantity: 1, cost_price: 0, selling_price: 0, discount: 0, tax_rate: 12 }],
                   }))
                 }
-                className="text-xs font-medium text-teal-700 hover:underline inline-flex items-center gap-1"
+                className="text-teal-700 hover:underline font-medium"
               >
-                <Plus className="w-3.5 h-3.5" /> Add Service
+                + Add Service
               </button>
             </div>
-            <div className="space-y-2">
-              {form.services.map((svc, idx) => (
-                <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded border border-slate-200">
-                  <select
-                    value={svc.category}
-                    onChange={(e) => updateServiceRow(idx, { category: e.target.value })}
-                    className="col-span-12 sm:col-span-3 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded"
-                  >
-                    {TRAVEL_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            {form.services.map((svc, idx) => (
+              <div key={idx} className="grid grid-cols-12 gap-2 items-end bg-slate-50 p-2 rounded border border-slate-200">
+                <div className="col-span-2">
+                  <label className="text-[10px] text-slate-500">Type</label>
+                  <select value={svc.service_type} onChange={(e) => { const s = [...form.services]; s[idx].service_type = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white">
+                    {TRAVEL_SERVICE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
-                  <input
-                    placeholder="Service description"
-                    value={svc.description}
-                    onChange={(e) => updateServiceRow(idx, { description: e.target.value })}
-                    className="col-span-12 sm:col-span-3 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded"
-                  />
-                  <select
-                    value={svc.sac}
-                    onChange={(e) => updateServiceRow(idx, { sac: e.target.value })}
-                    className="col-span-4 sm:col-span-1 px-1.5 py-1.5 text-xs bg-white border border-slate-300 rounded font-mono-num"
-                  >
-                    {SAC_CATALOG.map((sc) => <option key={sc.code} value={sc.code}>{sc.code}</option>)}
+                </div>
+                <div className="col-span-3">
+                  <label className="text-[10px] text-slate-500">Description *</label>
+                  <input required value={svc.description} onChange={(e) => { const s = [...form.services]; s[idx].description = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white" />
+                </div>
+                <div className="col-span-2">
+                  <label className="text-[10px] text-slate-500">Supplier</label>
+                  <select value={svc.supplier_party_id} onChange={(e) => { const s = [...form.services]; s[idx].supplier_party_id = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white">
+                    <option value="">None</option>
+                    {suppliers.map((sp) => <option key={sp.party_id} value={sp.party_id}>{sp.party_name}</option>)}
                   </select>
-                  <input
-                    type="number"
-                    min="1"
-                    placeholder="Qty"
-                    value={svc.qty}
-                    onChange={(e) => updateServiceRow(idx, { qty: Number(e.target.value) })}
-                    className="col-span-3 sm:col-span-1 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded font-mono-num"
-                  />
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="Rate"
-                    value={svc.rate}
-                    onChange={(e) => updateServiceRow(idx, { rate: Number(e.target.value) })}
-                    className="col-span-5 sm:col-span-2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded font-mono-num"
-                  />
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="Vendor Cost"
-                    value={svc.vendorCost}
-                    onChange={(e) => updateServiceRow(idx, { vendorCost: Number(e.target.value) })}
-                    className="col-span-10 sm:col-span-1 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded font-mono-num"
-                  />
-                  {form.services.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = form.services.filter((_, i) => i !== idx);
-                        const totals = recalcFromServices(next);
-                        setForm((prev) => ({ ...prev, services: next, ...totals }));
-                      }}
-                      className="col-span-2 sm:col-span-1 p-1 text-red-600 hover:bg-red-50 rounded flex justify-center"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
                 </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Passengers */}
-          <div className="border-t border-slate-200 pt-4">
-            <div className="flex items-center justify-between mb-2">
-              <h4 className="text-xs font-semibold text-slate-800">Passenger Manifest</h4>
-              <button
-                type="button"
-                onClick={() => setForm((p) => ({ ...p, passengers: [...p.passengers, { name: '', age: 30, passportNo: '' }] }))}
-                className="text-xs font-medium text-teal-700 hover:underline inline-flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Passenger
-              </button>
-            </div>
-            <div className="space-y-2">
-              {form.passengers.map((pax, idx) => (
-                <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                  <input
-                    placeholder="Passenger full name"
-                    value={pax.name}
-                    onChange={(e) => {
-                      const next = form.passengers.map((p, i) => (i === idx ? { ...p, name: e.target.value } : p));
-                      setForm({ ...form, passengers: next });
-                    }}
-                    className="col-span-6 px-2.5 py-1.5 text-xs border border-slate-300 rounded"
-                  />
-                  <input
-                    type="number"
-                    placeholder="Age"
-                    value={pax.age}
-                    onChange={(e) => {
-                      const next = form.passengers.map((p, i) => (i === idx ? { ...p, age: e.target.value } : p));
-                      setForm({ ...form, passengers: next });
-                    }}
-                    className="col-span-2 px-2.5 py-1.5 text-xs border border-slate-300 rounded font-mono-num"
-                  />
-                  <input
-                    placeholder="Passport / ID No."
-                    value={pax.passportNo}
-                    onChange={(e) => {
-                      const next = form.passengers.map((p, i) => (i === idx ? { ...p, passportNo: e.target.value.toUpperCase() } : p));
-                      setForm({ ...form, passengers: next });
-                    }}
-                    className="col-span-3 px-2.5 py-1.5 text-xs border border-slate-300 rounded font-mono-num"
-                  />
-                  {form.passengers.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setForm({ ...form, passengers: form.passengers.filter((_, i) => i !== idx) })}
-                      className="col-span-1 p-1 text-red-600 hover:bg-red-50 rounded"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                <div className="col-span-1">
+                  <label className="text-[10px] text-slate-500">Qty</label>
+                  <input type="number" min={1} value={svc.quantity} onChange={(e) => { const s = [...form.services]; s[idx].quantity = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
                 </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Pricing & Taxes */}
-          <div className="border-t border-slate-200 pt-4 grid grid-cols-2 sm:grid-cols-6 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Selling Price</label>
-              <input type="number" min="0" value={form.sellingPrice} onChange={(e) => setForm({ ...form, sellingPrice: e.target.value })} className="w-full px-2.5 py-1.5 text-sm border border-slate-300 rounded-md font-mono-num" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Vendor Cost</label>
-              <input type="number" min="0" value={form.vendorCost} onChange={(e) => setForm({ ...form, vendorCost: e.target.value })} className="w-full px-2.5 py-1.5 text-sm border border-slate-300 rounded-md font-mono-num" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Service Fee</label>
-              <input type="number" min="0" value={form.serviceCharges} onChange={(e) => setForm({ ...form, serviceCharges: e.target.value })} className="w-full px-2.5 py-1.5 text-sm border border-slate-300 rounded-md font-mono-num" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Discount</label>
-              <input type="number" min="0" value={form.discount} onChange={(e) => setForm({ ...form, discount: e.target.value })} className="w-full px-2.5 py-1.5 text-sm border border-slate-300 rounded-md font-mono-num" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">GST Rate %</label>
-              <select value={form.gstRate} onChange={(e) => setForm({ ...form, gstRate: Number(e.target.value) })} className="w-full px-2.5 py-1.5 text-sm border border-slate-300 rounded-md font-mono-num">
-                {[0, 5, 12, 18].map((r) => <option key={r} value={r}>{r}%</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Exp. Margin</label>
-              <div className="px-2.5 py-1.5 text-sm bg-slate-100 border border-slate-200 rounded-md font-mono-num font-semibold text-teal-700">
-                {formatINR(Number(form.sellingPrice || 0) - Number(form.discount || 0) - Number(form.vendorCost || 0))}
+                <div className="col-span-1">
+                  <label className="text-[10px] text-slate-500">Cost</label>
+                  <input type="number" min={0} value={svc.cost_price} onChange={(e) => { const s = [...form.services]; s[idx].cost_price = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
+                </div>
+                <div className="col-span-2">
+                  <label className="text-[10px] text-slate-500">Selling *</label>
+                  <input type="number" required min={1} value={svc.selling_price} onChange={(e) => { const s = [...form.services]; s[idx].selling_price = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
+                </div>
+                <div className="col-span-1">
+                  <label className="text-[10px] text-slate-500">GST%</label>
+                  <input type="number" min={0} value={svc.tax_rate} onChange={(e) => { const s = [...form.services]; s[idx].tax_rate = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
+                </div>
               </div>
+            ))}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex justify-between">
+              <span className="font-semibold text-slate-800">Passengers</span>
+              <button type="button" onClick={() => setForm((p) => ({ ...p, passengers: [...p.passengers, { passenger_name: '', passenger_type: 'adult', passport_number: '' }] }))} className="text-teal-700 hover:underline font-medium">
+                + Add Passenger
+              </button>
             </div>
-            <div className="col-span-2 sm:col-span-6 flex items-center gap-4">
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
-                <input type="checkbox" checked={form.applyTcs} onChange={(e) => setForm({ ...form, applyTcs: e.target.checked, tcsRate: e.target.checked ? 5 : 0 })} />
-                Apply Outbound TCS (Sec 206C(1G) Illustrative)
-              </label>
-              {form.applyTcs && (
-                <select value={form.tcsRate} onChange={(e) => setForm({ ...form, tcsRate: Number(e.target.value) })} className="px-2.5 py-1 text-xs border border-slate-300 rounded">
-                  <option value={5}>5% (Up to ₹7L)</option>
-                  <option value={20}>20% (Above ₹7L)</option>
+            {form.passengers.map((p, idx) => (
+              <div key={idx} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input placeholder="Passenger Full Name" value={p.passenger_name} onChange={(e) => { const arr = [...form.passengers]; arr[idx].passenger_name = e.target.value; setForm({ ...form, passengers: arr }); }} className="px-2.5 py-1.5 border border-slate-300 rounded" />
+                <select value={p.passenger_type} onChange={(e) => { const arr = [...form.passengers]; arr[idx].passenger_type = e.target.value; setForm({ ...form, passengers: arr }); }} className="px-2.5 py-1.5 border border-slate-300 rounded">
+                  <option value="adult">Adult</option>
+                  <option value="child">Child</option>
+                  <option value="infant">Infant</option>
                 </select>
-              )}
-            </div>
+                <input placeholder="Passport Number (optional)" value={p.passport_number} onChange={(e) => { const arr = [...form.passengers]; arr[idx].passport_number = e.target.value.toUpperCase(); setForm({ ...form, passengers: arr }); }} className="px-2.5 py-1.5 border border-slate-300 rounded font-mono-num" />
+              </div>
+            ))}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 border border-slate-300 rounded-md">Cancel</button>
+            <button type="submit" disabled={saving} className="px-4 py-2 bg-teal-600 text-white font-medium rounded-md hover:bg-teal-700 disabled:opacity-60">
+              {saving ? 'Confirming...' : 'Confirm Booking'}
+            </button>
           </div>
         </form>
       </Modal>
 
-      {/* View Booking Details & Integrated Actions */}
+      {/* Booking Detail Modal */}
       <Modal
-        open={Boolean(liveBooking)}
+        open={Boolean(viewBooking)}
         onClose={() => setViewBooking(null)}
-        title={liveBooking ? `Booking ${liveBooking.bookingNumber} · ${liveBooking.destination}` : ''}
-        subtitle={liveBooking ? `${liveBooking.customerName} · ${liveBooking.category} · ${liveBooking.vendorName}` : ''}
+        title={`Booking ${viewBooking?.booking_number || ''}`}
+        subtitle={`${viewBooking?.party_id?.party_name || '-'} · ${viewBooking?.destination || ''}`}
         size="xl"
       >
-        {liveBooking && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded">
-                <div className="text-slate-500">Net Selling Price</div>
-                <div className="font-mono-num font-semibold text-slate-900 mt-1">{formatINR(liveBooking.sellingPrice - (liveBooking.discount || 0))}</div>
+        {viewBooking && (
+          <div className="space-y-5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded border border-slate-200">
+              <div className="flex items-center gap-3">
+                <StatusLabel status={viewBooking.booking_status} />
+                <span>Total: <strong className="font-mono-num">{formatINR(viewBooking.total_amount)}</strong></span>
+                <span className="text-emerald-700">Paid: <strong className="font-mono-num">{formatINR(viewBooking.amount_paid)}</strong></span>
+                <span className="text-amber-700">Balance: <strong className="font-mono-num">{formatINR(viewBooking.balance_amount)}</strong></span>
               </div>
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded">
-                <div className="text-slate-500">Amount Received</div>
-                <div className="font-mono-num font-semibold text-emerald-700 mt-1">{formatINR(liveBooking.amountReceived)}</div>
-              </div>
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded">
-                <div className="text-slate-500">Customer Balance</div>
-                <div className="font-mono-num font-semibold text-amber-700 mt-1">{formatINR(liveBooking.balanceAmount)}</div>
-              </div>
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded">
-                <div className="text-slate-500">Expected Gross Margin</div>
-                <div className="font-mono-num font-semibold text-teal-700 mt-1">{formatINR(liveBooking.expectedProfit)}</div>
-              </div>
+              {canApprove && viewBooking.booking_status !== 'cancelled' && (
+                <div className="flex gap-1.5">
+                  {viewBooking.booking_status !== 'completed' && (
+                    <button type="button" onClick={() => handleStatusChange(viewBooking.booking_id, 'completed')} className="px-2.5 py-1 bg-emerald-600 text-white rounded">
+                      Mark Completed
+                    </button>
+                  )}
+                  <button type="button" onClick={() => handleStatusChange(viewBooking.booking_id, 'cancelled')} className="px-2.5 py-1 bg-red-600 text-white rounded">
+                    Cancel Booking
+                  </button>
+                </div>
+              )}
             </div>
 
-            <div className="flex flex-wrap gap-2 py-2 border-y border-slate-200">
-              {!liveBooking.hasInvoice && liveBooking.status !== 'Cancelled' ? (
-                <button
-                  type="button"
-                  onClick={() => generateInvoiceFromBooking(liveBooking.id)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-teal-600 text-white rounded hover:bg-teal-700"
-                >
-                  <FileCheck2 className="w-3.5 h-3.5" /> Generate Sales Invoice
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => navigate('/invoices')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 text-slate-700 rounded hover:bg-slate-200"
-                >
-                  <FileCheck2 className="w-3.5 h-3.5" /> View Sales Invoice
-                </button>
+            {/* Services */}
+            <div>
+              <h4 className="font-semibold text-slate-800 mb-2">Booked Services ({viewBooking.services?.length || 0})</h4>
+              <div className="border border-slate-200 rounded divide-y divide-slate-100">
+                {(viewBooking.services || []).map((svc) => (
+                  <div key={svc.booking_service_id} className="p-2.5 flex items-center justify-between">
+                    <div>
+                      <span className="font-semibold">{svc.service_type}</span> — {svc.description}
+                      <div className="text-[11px] text-slate-500 font-mono-num">Qty {svc.quantity} · Selling {formatINR(svc.selling_price)} · Total {formatINR(svc.total_amount)}</div>
+                    </div>
+                    <StatusLabel status={svc.service_status} />
+                  </div>
+                ))}
+              </div>
+              {canEdit && viewBooking.booking_status !== 'cancelled' && (
+                <form onSubmit={handleAddService} className="mt-2 grid grid-cols-1 sm:grid-cols-6 gap-2">
+                  <select value={newSvc.service_type} onChange={(e) => setNewSvc({ ...newSvc, service_type: e.target.value })} className="px-2 py-1.5 border border-slate-300 rounded">
+                    {TRAVEL_SERVICE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                  <input required placeholder="Service description *" value={newSvc.description} onChange={(e) => setNewSvc({ ...newSvc, description: e.target.value })} className="sm:col-span-2 px-2 py-1.5 border border-slate-300 rounded" />
+                  <input type="number" required min={1} placeholder="Selling Price" value={newSvc.selling_price} onChange={(e) => setNewSvc({ ...newSvc, selling_price: e.target.value })} className="px-2 py-1.5 border border-slate-300 rounded font-mono-num" />
+                  <input type="number" min={0} placeholder="GST %" value={newSvc.tax_rate} onChange={(e) => setNewSvc({ ...newSvc, tax_rate: e.target.value })} className="px-2 py-1.5 border border-slate-300 rounded font-mono-num" />
+                  <button type="submit" className="px-3 py-1.5 bg-teal-600 text-white rounded font-medium">+ Add Service</button>
+                </form>
               )}
+            </div>
 
-              {!liveBooking.hasBill && liveBooking.status !== 'Cancelled' ? (
-                <button
-                  type="button"
-                  onClick={() => generateBillFromBooking(liveBooking.id)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-blue-600 text-white rounded hover:bg-blue-700"
-                >
-                  <Receipt className="w-3.5 h-3.5" /> Generate Purchase Bill
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => navigate('/bills')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 text-slate-700 rounded hover:bg-slate-200"
-                >
-                  <Receipt className="w-3.5 h-3.5" /> View Purchase Bill
-                </button>
+            {/* Passengers */}
+            <div>
+              <h4 className="font-semibold text-slate-800 mb-2">Passengers ({viewBooking.passengers?.length || 0})</h4>
+              <div className="border border-slate-200 rounded divide-y divide-slate-100">
+                {(viewBooking.passengers || []).map((p) => (
+                  <div key={p.passenger_id} className="p-2.5 flex items-center justify-between">
+                    <div>
+                      <span className="font-semibold">{p.passenger_name}</span>{' '}
+                      <span className="text-slate-500 capitalize">({p.passenger_type})</span>
+                      {p.passport_number && <span className="ml-2 font-mono-num text-slate-600">Passport: {p.passport_number}</span>}
+                    </div>
+                    {canEdit && (
+                      <button type="button" onClick={() => handleDeletePassenger(p.passenger_id)} className="p-1 text-red-600 hover:bg-red-50 rounded">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {canEdit && (
+                <form onSubmit={handleAddPassenger} className="mt-2 grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <input required placeholder="Passenger Name *" value={newPax.passenger_name} onChange={(e) => setNewPax({ ...newPax, passenger_name: e.target.value })} className="px-2 py-1.5 border border-slate-300 rounded" />
+                  <select value={newPax.passenger_type} onChange={(e) => setNewPax({ ...newPax, passenger_type: e.target.value })} className="px-2 py-1.5 border border-slate-300 rounded">
+                    <option value="adult">Adult</option>
+                    <option value="child">Child</option>
+                    <option value="infant">Infant</option>
+                  </select>
+                  <input placeholder="Passport Number" value={newPax.passport_number} onChange={(e) => setNewPax({ ...newPax, passport_number: e.target.value.toUpperCase() })} className="px-2 py-1.5 border border-slate-300 rounded font-mono-num" />
+                  <button type="submit" className="px-3 py-1.5 bg-slate-900 text-white rounded font-medium">+ Add Passenger</button>
+                </form>
               )}
+            </div>
 
-              {liveBooking.status !== 'Cancelled' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setReceiptModal({
-                        bookingId: liveBooking.id,
-                        customerId: liveBooking.customerId,
-                        invoiceId: enriched.invoices.find((i) => i.bookingId === liveBooking.id && i.status !== 'Cancelled')?.id || '',
-                        date: toISODate(),
-                        amount: liveBooking.balanceAmount || 0,
-                        paymentMode: 'Bank Transfer',
-                        accountId: '1002',
-                        referenceNumber: '',
-                        branchId: liveBooking.branchId,
-                        notes: `Receipt for ${liveBooking.bookingNumber}`,
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-emerald-600 text-white rounded hover:bg-emerald-700"
-                  >
-                    <ArrowDownLeft className="w-3.5 h-3.5" /> Record Customer Receipt
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPaymentModal({
-                        bookingId: liveBooking.id,
-                        vendorId: liveBooking.vendorId,
-                        billId: enriched.bills.find((b) => b.bookingId === liveBooking.id && b.status !== 'Cancelled')?.id || '',
-                        date: toISODate(),
-                        amount: liveBooking.vendorCost || 0,
-                        paymentMode: 'Bank Transfer',
-                        accountId: '1002',
-                        referenceNumber: '',
-                        branchId: liveBooking.branchId,
-                        notes: `Vendor payment for ${liveBooking.bookingNumber}`,
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50"
-                  >
-                    <ArrowUpRight className="w-3.5 h-3.5" /> Record Vendor Payment
-                  </button>
-                </>
-              )}
+            {/* Payments History & Receipt PDFs */}
+            <div>
+              <h4 className="font-semibold text-slate-800 mb-2">Demo Payment History ({bookingPayments.length})</h4>
+              <div className="border border-slate-200 rounded divide-y divide-slate-100">
+                {bookingPayments.length === 0 ? (
+                  <div className="p-4 text-center text-slate-500">No payments attempted on this booking yet.</div>
+                ) : (
+                  bookingPayments.map((pm) => (
+                    <div key={pm.payment_id} className="p-2.5 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono-num font-semibold">{pm.payment_reference}</span>
+                        {pm.receipt_number && <span className="ml-2 font-mono-num text-teal-700">({pm.receipt_number})</span>}
+                        <div className="text-[11px] text-slate-500">
+                          {pm.payment_method} · {formatDate(pm.paid_at || pm.createdAt)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-num font-semibold">{formatINR(pm.amount)}</span>
+                        <StatusLabel status={pm.status} />
+                        {['SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(pm.status) && (
+                          <button
+                            type="button"
+                            onClick={() => api.download(`/payments/${pm.payment_id}/receipt-pdf`, `${pm.receipt_number || pm.payment_reference}.pdf`)}
+                            className="p-1.5 text-teal-700 hover:bg-teal-50 rounded"
+                            title="Download Receipt PDF"
+                          >
+                            <FileDown className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
 
-              <button
-                type="button"
-                onClick={() =>
-                  setRefundModal({
-                    date: toISODate(),
-                    refundType: 'Customer Refund',
-                    refundScope: 'Partial Refund',
-                    partyId: liveBooking.customerId,
-                    partyName: liveBooking.customerName,
-                    bookingId: liveBooking.id,
-                    referenceDoc: liveBooking.bookingNumber,
-                    grossAmount: liveBooking.amountReceived || 0,
-                    cancellationCharges: 2500,
-                    paymentMode: 'Bank Transfer',
-                    accountId: '1002',
-                    status: 'Processed',
-                    branchId: liveBooking.branchId,
-                    notes: `Refund processed for ${liveBooking.bookingNumber}`,
-                  })
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-amber-300 text-amber-800 rounded hover:bg-amber-50"
+      {/* Demo Payment Simulation Modal */}
+      <Modal
+        open={Boolean(demoPayBooking)}
+        onClose={() => setDemoPayBooking(null)}
+        title={`Demo Mode Payment — ${demoPayBooking?.booking_number || ''}`}
+        subtitle="Simulated Demo Payment Flow (auto-generates single Sales Invoice, Receipt PDF & balanced Accounting Journals)"
+        size="md"
+      >
+        {demoPayBooking && (
+          <form onSubmit={handleDemoPayment} className="space-y-4 text-xs">
+            <div className="bg-amber-50 border border-amber-200 rounded p-3 text-amber-900">
+              <strong>Demo Payment Mode Active:</strong> No real gateway charges occur, and sensitive card/CVV/UPI PIN fields are strictly prohibited.
+            </div>
+            <div className="flex justify-between bg-slate-50 p-3 rounded border border-slate-200">
+              <span>Booking Outstanding Balance:</span>
+              <strong className="font-mono-num text-amber-700">{formatINR(demoPayBooking.balance_amount)}</strong>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Amount to Pay (Supports Partial Payment) *</label>
+              <input
+                type="number"
+                required
+                min={1}
+                max={demoPayBooking.balance_amount}
+                step="0.01"
+                value={payForm.amount}
+                onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Demo Payment Method *</label>
+              <select
+                value={payForm.payment_method}
+                onChange={(e) => setPayForm({ ...payForm, payment_method: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
               >
-                <RotateCcw className="w-3.5 h-3.5" /> Process Refund
+                {DEMO_PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </div>
+            <div className="pt-2 border-t border-slate-100">
+              <label className="inline-flex items-center gap-2 font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={payForm.simulate_failure}
+                  onChange={(e) => setPayForm({ ...payForm, simulate_failure: e.target.checked })}
+                />
+                Simulate Demo Gateway Failure (verifies FAILED status creates no accounting entries)
+              </label>
+            </div>
+            {payForm.simulate_failure && (
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Simulated Failure Reason</label>
+                <input
+                  value={payForm.failure_reason}
+                  onChange={(e) => setPayForm({ ...payForm, failure_reason: e.target.value })}
+                  placeholder="Simulated insufficient balance"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                />
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <button type="button" onClick={() => setDemoPayBooking(null)} className="px-3.5 py-2 border border-slate-300 rounded-md">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={processingPay}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white font-medium rounded-md hover:bg-teal-700 disabled:opacity-60"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {processingPay ? 'Processing...' : 'Initiate & Process Demo Payment'}
               </button>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div>
-                <h4 className="font-semibold text-slate-800 mb-2">Services & Cost Breakdown</h4>
-                <div className="border border-slate-200 rounded overflow-hidden">
-                  <table className="w-full text-left">
-                    <thead className="bg-slate-50 border-b border-slate-200">
-                      <tr>
-                        <th className="px-3 py-1.5">Description</th>
-                        <th className="px-3 py-1.5 text-right">Sell</th>
-                        <th className="px-3 py-1.5 text-right">Cost</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {(liveBooking.services || []).map((s, idx) => (
-                        <tr key={idx}>
-                          <td className="px-3 py-1.5">{s.description} (SAC {s.sac})</td>
-                          <td className="px-3 py-1.5 text-right font-mono-num">{formatINR(s.qty * s.rate)}</td>
-                          <td className="px-3 py-1.5 text-right font-mono-num">{formatINR(s.vendorCost)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-              <div>
-                <h4 className="font-semibold text-slate-800 mb-2">Travelers ({liveBooking.adults} Adults, {liveBooking.children} Children)</h4>
-                <div className="border border-slate-200 rounded p-3 space-y-1.5 bg-slate-50">
-                  {(liveBooking.passengers || []).length > 0 ? (
-                    liveBooking.passengers.map((p, idx) => (
-                      <div key={idx} className="flex justify-between">
-                        <span>{p.name || `Passenger ${idx + 1}`} (Age {p.age})</span>
-                        <span className="font-mono-num text-slate-500">{p.passportNo || 'Domestic ID'}</span>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-slate-500">No passenger manifest entries recorded.</p>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
+          </form>
         )}
       </Modal>
-
-      {/* Quick Receipt Modal */}
-      <Modal
-        open={Boolean(receiptModal)}
-        onClose={() => setReceiptModal(null)}
-        title="Record Customer Receipt"
-        size="sm"
-        footer={
-          <>
-            <button type="button" onClick={() => setReceiptModal(null)} className="px-3 py-1.5 text-xs border border-slate-300 rounded">Cancel</button>
-            <button
-              type="button"
-              onClick={() => {
-                const res = recordCustomerReceipt(receiptModal);
-                if (res) setReceiptModal(null);
-              }}
-              className="px-3.5 py-1.5 text-xs font-medium bg-emerald-600 text-white rounded"
-            >
-              Post Receipt
-            </button>
-          </>
-        }
-      >
-        {receiptModal && (
-          <div className="space-y-3 text-xs">
-            <div>
-              <label className="block font-medium mb-1">Amount (INR)</label>
-              <input type="number" value={receiptModal.amount} onChange={(e) => setReceiptModal({ ...receiptModal, amount: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded font-mono-num" />
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Payment Mode</label>
-              <select value={receiptModal.paymentMode} onChange={(e) => setReceiptModal({ ...receiptModal, paymentMode: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded">
-                {PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Deposit To Account</label>
-              <select value={receiptModal.accountId} onChange={(e) => setReceiptModal({ ...receiptModal, accountId: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded">
-                {state.bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Reference / UTR Number</label>
-              <input value={receiptModal.referenceNumber} onChange={(e) => setReceiptModal({ ...receiptModal, referenceNumber: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded font-mono-num" />
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* Quick Vendor Payment Modal */}
-      <Modal
-        open={Boolean(paymentModal)}
-        onClose={() => setPaymentModal(null)}
-        title="Record Vendor Payment"
-        size="sm"
-        footer={
-          <>
-            <button type="button" onClick={() => setPaymentModal(null)} className="px-3 py-1.5 text-xs border border-slate-300 rounded">Cancel</button>
-            <button
-              type="button"
-              onClick={() => {
-                const res = recordVendorPayment(paymentModal);
-                if (res) setPaymentModal(null);
-              }}
-              className="px-3.5 py-1.5 text-xs font-medium bg-teal-600 text-white rounded"
-            >
-              Post Payment
-            </button>
-          </>
-        }
-      >
-        {paymentModal && (
-          <div className="space-y-3 text-xs">
-            <div>
-              <label className="block font-medium mb-1">Amount (INR)</label>
-              <input type="number" value={paymentModal.amount} onChange={(e) => setPaymentModal({ ...paymentModal, amount: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded font-mono-num" />
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Payment Mode</label>
-              <select value={paymentModal.paymentMode} onChange={(e) => setPaymentModal({ ...paymentModal, paymentMode: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded">
-                {PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Paid From Account</label>
-              <select value={paymentModal.accountId} onChange={(e) => setPaymentModal({ ...paymentModal, accountId: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded">
-                {state.bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Reference / UTR</label>
-              <input value={paymentModal.referenceNumber} onChange={(e) => setPaymentModal({ ...paymentModal, referenceNumber: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded font-mono-num" />
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* Refund Modal */}
-      <Modal
-        open={Boolean(refundModal)}
-        onClose={() => setRefundModal(null)}
-        title="Process Booking Refund"
-        size="sm"
-        footer={
-          <>
-            <button type="button" onClick={() => setRefundModal(null)} className="px-3 py-1.5 text-xs border border-slate-300 rounded">Cancel</button>
-            <button
-              type="button"
-              onClick={() => {
-                saveRefund(refundModal);
-                setRefundModal(null);
-              }}
-              className="px-3.5 py-1.5 text-xs font-medium bg-amber-600 text-white rounded"
-            >
-              Confirm Refund
-            </button>
-          </>
-        }
-      >
-        {refundModal && (
-          <div className="space-y-3 text-xs">
-            <div>
-              <label className="block font-medium mb-1">Gross Amount (INR)</label>
-              <input type="number" value={refundModal.grossAmount} onChange={(e) => setRefundModal({ ...refundModal, grossAmount: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded font-mono-num" />
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Cancellation Charges (INR)</label>
-              <input type="number" value={refundModal.cancellationCharges} onChange={(e) => setRefundModal({ ...refundModal, cancellationCharges: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded font-mono-num" />
-            </div>
-            <div className="p-2.5 bg-slate-50 border border-slate-200 rounded flex justify-between font-semibold">
-              <span>Net Refund Payable:</span>
-              <span className="font-mono-num">{formatINR(Math.max(0, refundModal.grossAmount - refundModal.cancellationCharges))}</span>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      <ConfirmDialog
-        open={Boolean(cancelTarget)}
-        onClose={() => setCancelTarget(null)}
-        onConfirm={(reason) => cancelBooking(cancelTarget.id, reason)}
-        title="Cancel Travel Booking"
-        message={`Cancel booking ${cancelTarget?.bookingNumber} for ${cancelTarget?.customerName}?`}
-        confirmLabel="Cancel Booking"
-        requireReason
-        reasonLabel="Cancellation Reason"
-      />
     </div>
   );
 }

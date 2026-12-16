@@ -1,24 +1,39 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Compass, PanelLeftClose, X } from 'lucide-react';
+import { useERP } from '../../context/ERPContext.jsx';
 import { NAV_GROUPS } from './navigation.js';
 
 export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggleCollapse }) {
+  const { tenant, isPlatformAdmin, hasPermission } = useERP();
   const [openGroups, setOpenGroups] = useState({
     dashboard: true,
-    masters: true,
-    travel: true,
+    travel_operations: true,
+    booking_integrations: true,
     sales_purchases: true,
-    transactions: true,
-    accounting: false,
-    taxation: true,
+    financial_management: false,
+    accounting_taxation: false,
     reports: false,
-    admin: false,
+    administration: true,
   });
 
   const toggleGroup = (id) => {
     setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
   };
+
+  const visibleGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => {
+      if (isPlatformAdmin) {
+        return item.path === '/providers' || item.path === '/admin/subscriptions';
+      }
+      return hasPermission(item.permission);
+    }),
+  })).filter((g) => g.items.length > 0);
+
+  const subtitleLabel = isPlatformAdmin
+    ? 'Platform Super Admin'
+    : tenant?.tenant_name || 'Multi-Tenant Workspace';
 
   const navContent = (
     <div className="flex flex-col h-full bg-[#0B192C] text-slate-300 select-none">
@@ -33,7 +48,9 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
               <div className="text-sm font-semibold text-white tracking-tight truncate">
                 TravelPro
               </div>
-              <div className="text-[11px] text-slate-400 truncate">WanderNest Travels</div>
+              <div className="text-[11px] text-slate-400 truncate" title={subtitleLabel}>
+                {subtitleLabel}
+              </div>
             </div>
           )}
         </div>
@@ -59,7 +76,7 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
 
       {/* Navigation groups */}
       <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-2">
-        {NAV_GROUPS.map((group) => {
+        {visibleGroups.map((group) => {
           const isOpen = collapsed ? true : openGroups[group.id];
           return (
             <div key={group.id} className="space-y-0.5">
@@ -113,7 +130,6 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
 
   return (
     <>
-      {/* Desktop Sidebar */}
       <aside
         className={`hidden lg:block h-full shrink-0 border-r border-slate-800 transition-all duration-200 no-print ${
           collapsed ? 'w-16' : 'w-64'
@@ -122,11 +138,10 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
         {navContent}
       </aside>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex no-print">
+        <div className="lg:hidden fixed inset-0 z-50 flex no-print">
           <div className="fixed inset-0 bg-slate-900/60" onClick={onCloseMobile} />
-          <aside className="relative w-64 max-w-[80vw] h-full z-10">{navContent}</aside>
+          <aside className="relative w-64 max-w-[85vw] h-full z-10">{navContent}</aside>
         </div>
       )}
     </>
