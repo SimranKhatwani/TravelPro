@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { ERPProvider, useERP } from '../context/ERPContext.jsx';
 import AppLayout from '../components/layout/AppLayout.jsx';
+import LandingPage from '../pages/LandingPage.jsx';
 import Login from '../pages/auth/Login.jsx';
 import Dashboard from '../pages/Dashboard.jsx';
 
@@ -63,7 +64,8 @@ function TenantShell() {
   if (!isAuthenticated) {
     return (
       <Routes>
-        <Route path="/" element={<Login />} />
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/login" element={<Login />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     );

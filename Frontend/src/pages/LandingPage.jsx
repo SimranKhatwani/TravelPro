@@ -1,0 +1,386 @@
+import { Link } from 'react-router-dom';
+import {
+  ArrowRight,
+  BarChart3,
+  BookOpen,
+  Building2,
+  CheckCircle2,
+  Compass,
+  FileCheck2,
+  GitBranch,
+  KeyRound,
+  LayoutDashboard,
+  Plane,
+  PlugZap,
+  ShieldCheck,
+  Wallet,
+} from 'lucide-react';
+
+const KEY_FEATURES = [
+  {
+    icon: Plane,
+    title: 'End-to-End Travel Operations',
+    desc: 'Capture multi-service enquiries, create revised quotations, confirm bookings with supplier services & passengers, and store verified travel documents.',
+  },
+  {
+    icon: FileCheck2,
+    title: 'GST & TCS Ready Billing',
+    desc: 'Generate Sales Invoices, Purchase Bills, and Credit/Debit Adjustment Notes with automatic intra/inter-state CGST, SGST, IGST, and TCS/TDS calculations.',
+  },
+  {
+    icon: Wallet,
+    title: 'Unified Financial Management',
+    desc: 'Process demo booking payments with official PDF receipts, record customer receipts, settle vendor payables, track expenses, refunds, and commissions.',
+  },
+  {
+    icon: BookOpen,
+    title: 'Automated Double-Entry Ledger',
+    desc: 'Every issued bill, payment, and adjustment posts balanced journal entries to Chart of Accounts, Cash/Bank Books, Trial Balance, P&L, and Balance Sheet.',
+  },
+];
+
+const WORKSPACE_MODULES = [
+  { num: '01', name: 'Dashboard', icon: LayoutDashboard, summary: 'Real-time agency KPIs, receivables, payables, and branch summaries.' },
+  { num: '02', name: 'Travel Operations', icon: Plane, summary: 'Enquiries, quotations, confirmed bookings, passengers, and travel docs.' },
+  { num: '03', name: 'Sales & Purchases', icon: FileCheck2, summary: 'Sales invoices, purchase bills, PDF downloads, and adjustment notes.' },
+  { num: '04', name: 'Financial Management', icon: Wallet, summary: 'Receipts, demo payments, vendor payouts, expenses, refunds, and commissions.' },
+  { num: '05', name: 'Accounting & Taxation', icon: BookOpen, summary: 'Chart of Accounts, journals, ledgers, cash/bank books, and reconciliation.' },
+  { num: '06', name: 'Reports', icon: BarChart3, summary: 'P&L, Balance Sheet, Trial Balance, GST/TCS schedules in PDF, XLSX & CSV.' },
+  { num: '07', name: 'Booking Integrations', icon: PlugZap, summary: 'Provider catalog, encrypted credentials, availability search & booking sync.' },
+  { num: '08', name: 'Administration', icon: Building2, summary: 'Branches, users, RBAC roles, contacts, employees, subscriptions & audit logs.' },
+];
+
+export default function LandingPage() {
+  return (
+    <div className="min-h-screen bg-[#FAF8F5] text-slate-900 selection:bg-teal-200 selection:text-slate-900">
+      {/* Top Navbar */}
+      <header className="sticky top-0 z-40 bg-[#FAF8F5]/90 backdrop-blur-md border-b border-[#E7E2D8]">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 h-18 py-3 flex items-center justify-between gap-4">
+          <Link to="/" className="flex items-center gap-3 shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#0B192C] flex items-center justify-center text-teal-400 shadow-sm">
+              <Compass className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-base font-bold tracking-tight text-[#0B192C] leading-none">
+                TRAVELPRO
+              </div>
+              <div className="text-[10px] font-semibold tracking-widest text-slate-500 uppercase mt-1">
+                Travel Operations &amp; ERP Cloud
+              </div>
+            </div>
+          </Link>
+
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
+            <a href="#features" className="hover:text-[#0B192C] transition-colors">
+              Key Features
+            </a>
+            <a href="#preview" className="hover:text-[#0B192C] transition-colors">
+              Platform Preview
+            </a>
+            <a href="#multi-branch" className="hover:text-[#0B192C] transition-colors">
+              Multi-Branch
+            </a>
+            <a href="#security" className="hover:text-[#0B192C] transition-colors">
+              Security &amp; RBAC
+            </a>
+            <a href="#modules" className="hover:text-[#0B192C] transition-colors">
+              Modules
+            </a>
+          </nav>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <Link
+              to="/login"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold bg-[#0B192C] hover:bg-teal-700 text-white shadow-sm transition-all"
+            >
+              <span>Sign Up</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      {/* Hero Section */}
+      <section id="preview" className="relative overflow-hidden">
+        <div
+          className="pointer-events-none absolute -top-32 right-0 w-[520px] h-[520px] rounded-full bg-teal-500/10 blur-3xl"
+          aria-hidden="true"
+        />
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 pt-12 pb-16 lg:pt-16 lg:pb-24 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          {/* Hero Copy */}
+          <div className="lg:col-span-6 space-y-6">
+            <div className="inline-flex items-center px-3.5 py-1.5 rounded-full bg-white border border-[#E5DFD5] text-[11px] font-semibold tracking-widest uppercase text-slate-600 shadow-2xs">
+              One Platform · Multiple Branches · Unified Travel ERP
+            </div>
+
+            <h1
+              className="text-4xl sm:text-5xl xl:text-[54px] font-bold text-[#0B192C] tracking-tight leading-[1.08]"
+              style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+            >
+              Everything You Need to Manage, Operate &amp; Grow Your Travel Agency.
+            </h1>
+
+            <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl">
+              A unified multi-tenant travel agency ERP built to simplify operations. Manage enquiries, quotations, bookings, GST/TCS invoices, payments, double-entry accounting, and multiple branches in one workspace.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <Link
+                to="/login"
+                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-sm shadow-teal-600/20 transition-all"
+              >
+                <span>Go to Admin Login</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <a
+                href="#modules"
+                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full text-sm font-semibold bg-white hover:bg-slate-50 text-[#0B192C] border border-[#DFD9CE] transition-colors"
+              >
+                Explore 8 Modules
+              </a>
+            </div>
+          </div>
+
+          {/* Illustrative Workspace Preview Card */}
+          <div className="lg:col-span-6 relative">
+            <div className="bg-white/95 border border-[#E5DFD5] rounded-2xl shadow-xl p-4 sm:p-5">
+              {/* Window Top Bar */}
+              <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-slate-100">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-[#0B192C] flex items-center justify-center text-teal-400">
+                    <Compass className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">TravelPro Workspace</div>
+                    <div className="text-[11px] text-slate-400">Live Multi-Tenant ERP Console</div>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold tracking-wider uppercase bg-slate-100 text-slate-600">
+                  8 Integrated Modules
+                </span>
+              </div>
+
+              {/* Inner Preview Grid */}
+              <div className="grid grid-cols-12 gap-4">
+                <div className="col-span-4 hidden sm:flex flex-col gap-1.5 text-xs">
+                  <div className="px-3 py-2 rounded-lg bg-[#0B192C] text-white font-semibold">
+                    Dashboard
+                  </div>
+                  <div className="px-3 py-2 rounded-lg text-slate-600 bg-slate-50">
+                    Travel Operations
+                  </div>
+                  <div className="px-3 py-2 rounded-lg text-slate-600">
+                    Sales &amp; Purchases
+                  </div>
+                  <div className="px-3 py-2 rounded-lg text-slate-600">
+                    Financial Mgmt
+                  </div>
+                  <div className="px-3 py-2 rounded-lg text-slate-600">
+                    Accounting &amp; Tax
+                  </div>
+                </div>
+
+                <div className="col-span-12 sm:col-span-8 space-y-3">
+                  <div className="rounded-xl bg-gradient-to-br from-[#0B192C] via-[#102A43] to-[#0F766E] p-4 text-white relative overflow-hidden">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase tracking-widest text-teal-300">
+                          Agency Operations
+                        </div>
+                        <div
+                          className="text-lg font-semibold mt-1 leading-snug"
+                          style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+                        >
+                          Unified Bookings, Billing &amp; Ledgers
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-white/15 text-[10px] font-mono-num">
+                        FY 2026-27
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 mt-4 text-xs">
+                      <div className="rounded-lg bg-white/10 p-2.5 border border-white/10">
+                        <div className="text-[10px] text-slate-300">Workflow Sync</div>
+                        <div className="font-semibold text-white mt-0.5">Enquiry → Invoice</div>
+                      </div>
+                      <div className="rounded-lg bg-white/10 p-2.5 border border-white/10">
+                        <div className="text-[10px] text-slate-300">Ledger Engine</div>
+                        <div className="font-semibold text-white mt-0.5">Double-Entry Balanced</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="p-2.5 rounded-lg bg-[#FAF8F5] border border-[#EAE4DA]">
+                      <div className="text-[11px] font-semibold text-slate-800">Bookings</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">Services &amp; Docs</div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-[#FAF8F5] border border-[#EAE4DA]">
+                      <div className="text-[11px] font-semibold text-slate-800">GST / TCS</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">Auto Tax Split</div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-[#FAF8F5] border border-[#EAE4DA]">
+                      <div className="text-[11px] font-semibold text-slate-800">PDF / XLSX</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">Audit Exports</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="hidden sm:inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white border border-[#E5DFD5] shadow-md text-xs font-medium text-slate-700 absolute -bottom-4 right-5">
+              <ShieldCheck className="w-4 h-4 text-teal-600" />
+              Built for Multi-Branch Travel Teams
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Key Features */}
+      <section id="features" className="border-t border-[#E7E2D8] bg-white py-16">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-10">
+          <div className="max-w-2xl space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-widest text-teal-700">
+              Key Capabilities
+            </div>
+            <h2
+              className="text-3xl font-bold text-[#0B192C]"
+              style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+            >
+              Operational control paired with statutory accounting accuracy.
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {KEY_FEATURES.map((feat) => {
+              const Icon = feat.icon;
+              return (
+                <div
+                  key={feat.title}
+                  className="p-6 rounded-2xl bg-[#FAF8F5] border border-[#EAE4DA] space-y-3"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-[#0B192C] text-teal-400 flex items-center justify-center">
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-base font-bold text-[#0B192C]">{feat.title}</h3>
+                  <p className="text-sm text-slate-600 leading-relaxed">{feat.desc}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Multi-Branch & Security Split */}
+      <section id="multi-branch" className="border-t border-[#E7E2D8] py-16">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
+          <div className="p-8 rounded-2xl bg-white border border-[#E5DFD5] space-y-4">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-teal-700">
+              <GitBranch className="w-4 h-4" /> Multi-Tenant &amp; Multi-Branch SaaS
+            </div>
+            <h3
+              className="text-2xl font-bold text-[#0B192C]"
+              style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+            >
+              Tenant-owned branches with subscription quota governance.
+            </h3>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Every agency manages multiple branches under one tenant workspace, with branch-level filtering on enquiries, bookings, invoices, ledgers, and reports alongside active plan branch and user limits.
+            </p>
+            <ul className="space-y-2 pt-2 text-sm text-slate-700">
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
+                Branch-scoped staff access &amp; HQ consolidated visibility
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
+                Strict tenant data isolation enforced across all MongoDB queries
+              </li>
+            </ul>
+          </div>
+
+          <div id="security" className="p-8 rounded-2xl bg-[#0B192C] text-white space-y-4">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-teal-300">
+              <KeyRound className="w-4 h-4" /> Security &amp; Granular RBAC
+            </div>
+            <h3
+              className="text-2xl font-bold text-white"
+              style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+            >
+              Role-based permissions and immutable audit trails.
+            </h3>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Separate Role and Permission collections control access per module and action (`view`, `create`, `edit`, `approve`, `export`, `manage`). Posted journals remain immutable with balanced reversal workflows.
+            </p>
+            <ul className="space-y-2 pt-2 text-sm text-slate-200">
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
+                JWT Bearer authentication with instant token-version revocation
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
+                Encrypted integration credentials &amp; sanitized audit logs
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* 8 Modules Grid */}
+      <section id="modules" className="border-t border-[#E7E2D8] bg-white py-16">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-8">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-widest text-teal-700">
+                Finalized Architecture
+              </div>
+              <h2
+                className="text-3xl font-bold text-[#0B192C] mt-1"
+                style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+              >
+                Eight Integrated Business Modules
+              </h2>
+            </div>
+            <Link
+              to="/login"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold bg-[#0B192C] hover:bg-teal-700 text-white transition-colors"
+            >
+              <span>Sign Up / Admin Login</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {WORKSPACE_MODULES.map((m) => {
+              const Icon = m.icon;
+              return (
+                <div
+                  key={m.num}
+                  className="p-5 rounded-xl bg-[#FAF8F5] border border-[#EAE4DA] hover:border-teal-600/40 transition-colors space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono-num text-xs font-bold text-teal-700">{m.num}</span>
+                    <Icon className="w-4 h-4 text-[#0B192C]" />
+                  </div>
+                  <div className="text-sm font-bold text-[#0B192C]">{m.name}</div>
+                  <p className="text-xs text-slate-600 leading-relaxed">{m.summary}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="border-t border-[#E7E2D8] py-8">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
+          <span>TravelPro · Multi-Tenant Travel Operations &amp; Double-Entry Accounting ERP</span>
+          <Link to="/login" className="font-semibold text-[#0B192C] hover:text-teal-700">
+            Admin Login →
+          </Link>
+        </div>
+      </footer>
+    </div>
+  );
+}

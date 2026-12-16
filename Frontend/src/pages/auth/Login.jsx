@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   BookOpen,
   Building2,
@@ -129,6 +130,14 @@ export default function Login() {
       {/* Right Sign-In Form Panel */}
       <div className="lg:col-span-6 flex items-center justify-center p-6 sm:p-8 lg:p-10 bg-white overflow-y-auto">
         <div className="w-full max-w-md space-y-5">
+          <div>
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-teal-700 transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to TravelPro Overview
+            </Link>
+          </div>
           {/* Mobile Brand Header */}
           <div className="flex lg:hidden items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#0B192C] flex items-center justify-center text-teal-400">
