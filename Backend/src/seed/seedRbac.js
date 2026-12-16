@@ -1,15 +1,15 @@
 import 'dotenv/config';
 import { connectDatabase, disconnectDatabase } from '../config/database.js';
 import { DEFAULT_ROLE_NAMES } from '../constants/permissions.js';
-import { seedDefaultChartOfAccounts } from '../modules/accounts/account.service.js';
-import { seedDefaultProviders } from '../modules/bookingProviders/bookingProvider.service.js';
-import { Branch } from '../modules/branches/branch.model.js';
-import { seedDefaultRolesForTenant } from '../modules/permissions/permission.service.js';
-import { getOrCreateTenantSettings } from '../modules/settings/setting.service.js';
-import { Subscription } from '../modules/subscriptions/subscription.model.js';
-import { seedDefaultPlans } from '../modules/subscriptions/subscription.service.js';
-import { Tenant } from '../modules/tenants/tenant.model.js';
-import { User } from '../modules/users/user.model.js';
+import { seedDefaultChartOfAccounts } from '../services/account.service.js';
+import { seedDefaultProviders } from '../services/bookingProvider.service.js';
+import { Branch } from '../models/branch.model.js';
+import { seedDefaultRolesForTenant } from '../services/permission.service.js';
+import { getOrCreateTenantSettings } from '../services/setting.service.js';
+import { Subscription } from '../models/subscription.model.js';
+import { seedDefaultPlans } from '../services/subscription.service.js';
+import { Tenant } from '../models/tenant.model.js';
+import { User } from '../models/user.model.js';
 
 /**
  * Idempotently seed sample multi-tenant RBAC, plans, subscriptions, providers, and CoA data.

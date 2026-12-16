@@ -1,6 +1,6 @@
-import { Branch } from '../modules/branches/branch.model.js';
-import { getActiveSubscriptionForTenant } from '../modules/subscriptions/subscription.service.js';
-import { User } from '../modules/users/user.model.js';
+import { Branch } from '../models/branch.model.js';
+import { getActiveSubscriptionForTenant } from '../services/subscription.service.js';
+import { User } from '../models/user.model.js';
 import { AppError } from '../utils/AppError.js';
 
 /**

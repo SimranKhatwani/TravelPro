@@ -1,6 +1,6 @@
-import { Branch } from '../modules/branches/branch.model.js';
-import { Employee } from '../modules/employees/employee.model.js';
-import { Party } from '../modules/parties/party.model.js';
+import { Branch } from '../models/branch.model.js';
+import { Employee } from '../models/employee.model.js';
+import { Party } from '../models/party.model.js';
 import { AppError } from './AppError.js';
 import { isValidObjectId, sameObjectId, toObjectId } from './objectId.js';
 

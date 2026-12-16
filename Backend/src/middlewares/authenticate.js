@@ -1,9 +1,9 @@
 import jwt from 'jsonwebtoken';
-import { Branch } from '../modules/branches/branch.model.js';
-import { Permission } from '../modules/permissions/permission.model.js';
-import { Role } from '../modules/roles/role.model.js';
-import { Tenant } from '../modules/tenants/tenant.model.js';
-import { User } from '../modules/users/user.model.js';
+import { Branch } from '../models/branch.model.js';
+import { Permission } from '../models/permission.model.js';
+import { Role } from '../models/role.model.js';
+import { Tenant } from '../models/tenant.model.js';
+import { User } from '../models/user.model.js';
 import { AppError } from '../utils/AppError.js';
 import { isValidObjectId, sameObjectId } from '../utils/objectId.js';
 

@@ -1,0 +1,792 @@
+import { AppError } from '../utils/AppError.js';
+import { buildDateRangeFilter } from '../utils/financialYear.js';
+import { round2 } from '../utils/numbers.js';
+import { isValidObjectId, toObjectId } from '../utils/objectId.js';
+import { Account } from '../models/account.model.js';
+import { seedDefaultChartOfAccounts } from './account.service.js';
+import { AdjustmentNote } from '../models/adjustmentNote.model.js';
+import { Booking } from '../models/booking.model.js';
+import { BookingPassenger } from '../models/bookingPassenger.model.js';
+import { BookingService } from '../models/bookingService.model.js';
+import { Commission } from '../models/commission.model.js';
+import { Enquiry } from '../models/enquiry.model.js';
+import { FinancialTransaction } from '../models/financialTransaction.model.js';
+import { JournalLine } from '../models/journalLine.model.js';
+import { PurchaseBill } from '../models/purchaseBill.model.js';
+import { Quotation } from '../models/quotation.model.js';
+import { SalesInvoice } from '../models/salesInvoice.model.js';
+
+function buildScope(tenantId, branchScope, queryParams = {}, dateField = null) {
+  const match = { tenant_id: toObjectId(tenantId) };
+  if (branchScope) {
+    match.branch_id = toObjectId(branchScope);
+  } else if (queryParams.branch_id && isValidObjectId(queryParams.branch_id)) {
+    match.branch_id = toObjectId(queryParams.branch_id);
+  }
+  if (dateField) {
+    const range = buildDateRangeFilter(queryParams);
+    if (range) match[dateField] = range;
+  }
+  return match;
+}
+
+export function rowsToCsv(rows = []) {
+  if (!Array.isArray(rows) || rows.length === 0) return '';
+  const headers = Object.keys(rows[0]);
+  const escape = (val) => {
+    const str = val === null || val === undefined ? '' : String(val);
+    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+  const lines = [headers.join(',')];
+  for (const row of rows) {
+    lines.push(headers.map((h) => escape(row[h])).join(','));
+  }
+  return lines.join('\n');
+}
+
+// ---------- Travel Reports ----------
+export async function getEnquiryReport({ tenantId, branchScope, queryParams }) {
+  const match = buildScope(tenantId, branchScope, queryParams, 'enquiry_date');
+  const rows = await Enquiry.aggregate([
+    { $match: match },
+    { $lookup: { from: 'parties', localField: 'party_id', foreignField: '_id', as: 'party' } },
+    { $unwind: { path: '$party', preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        _id: 0,
+        enquiry_id: '$_id',
+        enquiry_number: 1,
+        enquiry_date: 1,
+        customer_name: '$party.party_name',
+        destination: 1,
+        enquiry_status: 1,
+        adult_count: 1,
+        child_count: 1,
+      },
+    },
+    { $sort: { enquiry_date: -1 } },
+  ]);
+  return { rows, total_count: rows.length };
+}
+
+export async function getQuotationReport({ tenantId, branchScope, queryParams }) {
+  const match = buildScope(tenantId, branchScope, queryParams, 'quotation_date');
+  const rows = await Quotation.aggregate([
+    { $match: match },
+    { $lookup: { from: 'parties', localField: 'party_id', foreignField: '_id', as: 'party' } },
+    { $unwind: { path: '$party', preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        _id: 0,
+        quotation_id: '$_id',
+        quotation_number: 1,
+        revision_number: 1,
+        quotation_date: 1,
+        customer_name: '$party.party_name',
+        quotation_status: 1,
+        subtotal: 1,
+        total_tax: 1,
+        total_amount: 1,
+      },
+    },
+    { $sort: { quotation_date: -1 } },
+  ]);
+  const totalValue = round2(rows.reduce((s, r) => s + Number(r.total_amount || 0), 0));
+  return { rows, total_count: rows.length, total_value: totalValue };
+}
+
+export async function getBookingReport({ tenantId, branchScope, queryParams }) {
+  const match = buildScope(tenantId, branchScope, queryParams, 'booking_date');
+  if (queryParams.booking_status) match.booking_status = queryParams.booking_status;
+  const rows = await Booking.aggregate([
+    { $match: match },
+    { $lookup: { from: 'parties', localField: 'party_id', foreignField: '_id', as: 'party' } },
+    { $unwind: { path: '$party', preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        _id: 0,
+        booking_id: '$_id',
+        booking_number: 1,
+        booking_date: 1,
+        customer_name: '$party.party_name',
+        destination: 1,
+        booking_status: 1,
+        total_amount: 1,
+        amount_paid: 1,
+        balance_amount: 1,
+      },
+    },
+    { $sort: { booking_date: -1 } },
+  ]);
+  return {
+    rows,
+    total_count: rows.length,
+    total_booking_value: round2(rows.reduce((s, r) => s + Number(r.total_amount || 0), 0)),
+  };
+}
+
+export async function getBookingStatusReport({ tenantId, branchScope, queryParams }) {
+  const match = buildScope(tenantId, branchScope, queryParams, 'booking_date');
+  const rows = await Booking.aggregate([
+    { $match: match },
+    {
+      $group: {
+        _id: '$booking_status',
+        count: { $sum: 1 },
+        total_amount: { $sum: '$total_amount' },
+        amount_paid: { $sum: '$amount_paid' },
+        balance_amount: { $sum: '$balance_amount' },
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        booking_status: '$_id',
+        count: 1,
+        total_amount: { $round: ['$total_amount', 2] },
+        amount_paid: { $round: ['$amount_paid', 2] },
+        balance_amount: { $round: ['$balance_amount', 2] },
+      },
+    },
+  ]);
+  return { rows };
+}
+
+export async function getServiceWiseBookingReport({ tenantId, branchScope, queryParams }) {
+  const bookingMatch = buildScope(tenantId, branchScope, queryParams, 'booking_date');
+  const rows = await BookingService.aggregate([
+    {
+      $lookup: {
+        from: 'bookings',
+        localField: 'booking_id',
+        foreignField: '_id',
+        as: 'booking',
+      },
+    },
+    { $unwind: '$booking' },
+    {
+      $match: {
+        'booking.tenant_id': bookingMatch.tenant_id,
+        ...(bookingMatch.branch_id ? { 'booking.branch_id': bookingMatch.branch_id } : {}),
+        ...(bookingMatch.booking_date ? { 'booking.booking_date': bookingMatch.booking_date } : {}),
+      },
+    },
+    {
+      $group: {
+        _id: '$service_type',
+        service_count: { $sum: 1 },
+        total_cost: { $sum: { $multiply: ['$cost_price', '$quantity'] } },
+        total_selling: { $sum: '$total_amount' },
+        total_tax: { $sum: '$tax_amount' },
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        service_type: '$_id',
+        service_count: 1,
+        total_cost: { $round: ['$total_cost', 2] },
+        total_selling: { $round: ['$total_selling', 2] },
+        total_tax: { $round: ['$total_tax', 2] },
+        estimated_margin: { $round: [{ $subtract: ['$total_selling', '$total_cost'] }, 2] },
+      },
+    },
+    { $sort: { total_selling: -1 } },
+  ]);
+  return { rows };
+}
+
+export async function getPassengerReport({ tenantId, branchScope, queryParams }) {
+  const bookingMatch = buildScope(tenantId, branchScope, queryParams, 'booking_date');
+  const rows = await BookingPassenger.aggregate([
+    {
+      $lookup: {
+        from: 'bookings',
+        localField: 'booking_id',
+        foreignField: '_id',
+        as: 'booking',
+      },
+    },
+    { $unwind: '$booking' },
+    {
+      $match: {
+        'booking.tenant_id': bookingMatch.tenant_id,
+        ...(bookingMatch.branch_id ? { 'booking.branch_id': bookingMatch.branch_id } : {}),
+        ...(bookingMatch.booking_date ? { 'booking.booking_date': bookingMatch.booking_date } : {}),
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        passenger_id: '$_id',
+        booking_number: '$booking.booking_number',
+        passenger_name: 1,
+        passenger_type: 1,
+        nationality: 1,
+        passport_number: 1,
+        passport_expiry: 1,
+      },
+    },
+  ]);
+  return { rows, total_count: rows.length };
+}
+
+export async function getTravelRevenueReport({ tenantId, branchScope, queryParams }) {
+  const match = buildScope(tenantId, branchScope, queryParams, 'booking_date');
+  match.booking_status = { $ne: 'cancelled' };
+  const rows = await Booking.aggregate([
+    { $match: match },
+    {
+      $group: {
+        _id: { $dateToString: { format: '%Y-%m', date: '$booking_date' } },
+        booking_count: { $sum: 1 },
+        gross_revenue: { $sum: '$total_amount' },
+        taxes: { $sum: '$taxes' },
+        collected: { $sum: '$amount_paid' },
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        month: '$_id',
+        booking_count: 1,
+        gross_revenue: { $round: ['$gross_revenue', 2] },
+        taxes: { $round: ['$taxes', 2] },
+        collected: { $round: ['$collected', 2] },
+      },
+    },
+    { $sort: { month: 1 } },
+  ]);
+  return { rows };
+}
+
+// ---------- Sales & Purchase Reports ----------
+export async function getSalesRegister({ tenantId, branchScope, queryParams }) {
+  const match = buildScope(tenantId, branchScope, queryParams, 'invoice_date');
+  if (queryParams.outstanding_only === 'true') {
+    match.outstanding_amount = { $gt: 0 };
+    match.invoice_status = { $nin: ['draft', 'cancelled'] };
+  }
+  const rows = await SalesInvoice.aggregate([
+    { $match: match },
+    { $lookup: { from: 'parties', localField: 'party_id', foreignField: '_id', as: 'party' } },
+    { $unwind: { path: '$party', preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        _id: 0,
+        invoice_id: '$_id',
+        invoice_number: 1,
+        invoice_date: 1,
+        due_date: 1,
+        customer_name: '$party.party_name',
+        taxable_amount: 1,
+        total_tax: 1,
+        tcs_amount: 1,
+        grand_total: 1,
+        amount_paid: 1,
+        credited_amount: 1,
+        outstanding_amount: 1,
+        invoice_status: 1,
+      },
+    },
+    { $sort: { invoice_date: -1 } },
+  ]);
+  return {
+    rows,
+    totals: {
+      grand_total: round2(rows.reduce((s, r) => s + r.grand_total, 0)),
+      outstanding_amount: round2(rows.reduce((s, r) => s + r.outstanding_amount, 0)),
+    },
+  };
+}
+
+export async function getPurchaseRegister({ tenantId, branchScope, queryParams }) {
+  const match = buildScope(tenantId, branchScope, queryParams, 'bill_date');
+  if (queryParams.outstanding_only === 'true') {
+    match.outstanding_amount = { $gt: 0 };
+    match.status = { $nin: ['draft', 'cancelled'] };
+  }
+  const rows = await PurchaseBill.aggregate([
+    { $match: match },
+    { $lookup: { from: 'parties', localField: 'party_id', foreignField: '_id', as: 'party' } },
+    { $unwind: { path: '$party', preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        _id: 0,
+        bill_id: '$_id',
+        bill_number: 1,
+        bill_date: 1,
+        due_date: 1,
+        vendor_name: '$party.party_name',
+        taxable_amount: 1,
+        total_tax: 1,
+        tds_amount: 1,
+        grand_total: 1,
+        net_payable_amount: 1,
+        paid_amount: 1,
+        debited_amount: 1,
+        outstanding_amount: 1,
+        status: 1,
+      },
+    },
+    { $sort: { bill_date: -1 } },
+  ]);
+  return {
+    rows,
+    totals: {
+      grand_total: round2(rows.reduce((s, r) => s + r.grand_total, 0)),
+      outstanding_amount: round2(rows.reduce((s, r) => s + r.outstanding_amount, 0)),
+    },
+  };
+}
+
+export async function getPartyWiseSummary({ tenantId, branchScope, queryParams, kind }) {
+  const Model = kind === 'customer' ? SalesInvoice : PurchaseBill;
+  const dateField = kind === 'customer' ? 'invoice_date' : 'bill_date';
+  const match = buildScope(tenantId, branchScope, queryParams, dateField);
+  if (kind === 'customer') match.invoice_status = { $ne: 'cancelled' };
+  else match.status = { $ne: 'cancelled' };
+
+  const rows = await Model.aggregate([
+    { $match: match },
+    {
+      $group: {
+        _id: '$party_id',
+        document_count: { $sum: 1 },
+        total_amount: { $sum: '$grand_total' },
+        outstanding_amount: { $sum: '$outstanding_amount' },
+      },
+    },
+    { $lookup: { from: 'parties', localField: '_id', foreignField: '_id', as: 'party' } },
+    { $unwind: { path: '$party', preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        _id: 0,
+        party_id: '$_id',
+        party_name: '$party.party_name',
+        document_count: 1,
+        total_amount: { $round: ['$total_amount', 2] },
+        outstanding_amount: { $round: ['$outstanding_amount', 2] },
+      },
+    },
+    { $sort: { total_amount: -1 } },
+  ]);
+  return { rows };
+}
+
+// ---------- Financial Reports ----------
+export async function getFinancialTransactionReport({ tenantId, branchScope, queryParams }) {
+  const match = buildScope(tenantId, branchScope, queryParams, 'transaction_date');
+  match.status = 'posted';
+  if (queryParams.transaction_type) match.transaction_type = queryParams.transaction_type;
+
+  const rows = await FinancialTransaction.aggregate([
+    { $match: match },
+    { $lookup: { from: 'parties', localField: 'party_id', foreignField: '_id', as: 'party' } },
+    { $unwind: { path: '$party', preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        _id: 0,
+        transaction_id: '$_id',
+        transaction_number: 1,
+        transaction_type: 1,
+        transaction_date: 1,
+        party_name: '$party.party_name',
+        payment_mode: 1,
+        amount: 1,
+        tax_amount: 1,
+        total_amount: 1,
+        allocated_amount: 1,
+        unallocated_amount: 1,
+      },
+    },
+    { $sort: { transaction_date: -1 } },
+  ]);
+  return {
+    rows,
+    total_amount: round2(rows.reduce((s, r) => s + r.total_amount, 0)),
+  };
+}
+
+export async function getCommissionReport({ tenantId, branchScope, queryParams }) {
+  const match = buildScope(tenantId, branchScope, queryParams, 'createdAt');
+  const rows = await Commission.aggregate([
+    { $match: match },
+    { $lookup: { from: 'bookings', localField: 'booking_id', foreignField: '_id', as: 'booking' } },
+    { $unwind: { path: '$booking', preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        _id: 0,
+        commission_id: '$_id',
+        commission_number: 1,
+        booking_number: '$booking.booking_number',
+        beneficiary_type: 1,
+        commission_basis: 1,
+        commission_amount: 1,
+        settled_amount: 1,
+        pending_amount: 1,
+        status: 1,
+      },
+    },
+    { $sort: { commission_number: -1 } },
+  ]);
+  return { rows };
+}
+
+// ---------- Accounting & Tax Reports (Reconciled from Posted Journals) ----------
+async function aggregatePostedAccountBalances(tenantId, branchScope, queryParams = {}) {
+  await seedDefaultChartOfAccounts(tenantId);
+  const tid = toObjectId(tenantId);
+  const branchId = branchScope
+    ? toObjectId(branchScope)
+    : queryParams.branch_id && isValidObjectId(queryParams.branch_id)
+      ? toObjectId(queryParams.branch_id)
+      : null;
+
+  const dateRange = buildDateRangeFilter(queryParams);
+  const entryMatch = {
+    'entry.tenant_id': tid,
+    'entry.status': 'posted',
+    ...(branchId ? { 'entry.branch_id': branchId } : {}),
+    ...(dateRange ? { 'entry.entry_date': dateRange } : {}),
+  };
+
+  const [accounts, movements] = await Promise.all([
+    Account.find({ tenant_id: tid, status: 'active' }).sort({ account_code: 1 }),
+    JournalLine.aggregate([
+      {
+        $lookup: {
+          from: 'journal_entries',
+          localField: 'journal_entry_id',
+          foreignField: '_id',
+          as: 'entry',
+        },
+      },
+      { $unwind: '$entry' },
+      { $match: entryMatch },
+      {
+        $group: {
+          _id: '$account_id',
+          period_debit: { $sum: '$debit_amount' },
+          period_credit: { $sum: '$credit_amount' },
+        },
+      },
+    ]),
+  ]);
+
+  const moveMap = new Map(movements.map((m) => [String(m._id), m]));
+
+  return accounts.map((acc) => {
+    const mv = moveMap.get(String(acc._id)) || { period_debit: 0, period_credit: 0 };
+    const opening = Number(acc.opening_balance || 0);
+    const openingDebit = acc.normal_balance === 'Debit' ? opening : 0;
+    const openingCredit = acc.normal_balance === 'Credit' ? opening : 0;
+
+    const totalDebit = round2(openingDebit + mv.period_debit);
+    const totalCredit = round2(openingCredit + mv.period_credit);
+    const net = round2(totalDebit - totalCredit);
+
+    return {
+      account_id: acc._id,
+      account_code: acc.account_code,
+      account_name: acc.account_name,
+      account_type: acc.account_type,
+      account_group: acc.account_group,
+      normal_balance: acc.normal_balance,
+      opening_balance: opening,
+      period_debit: round2(mv.period_debit),
+      period_credit: round2(mv.period_credit),
+      closing_debit: net > 0 ? net : 0,
+      closing_credit: net < 0 ? round2(Math.abs(net)) : 0,
+      net_balance: net,
+    };
+  });
+}
+
+export async function getTrialBalanceReport({ tenantId, branchScope, queryParams }) {
+  const rows = await aggregatePostedAccountBalances(tenantId, branchScope, queryParams);
+  const nonZero = rows.filter(
+    (r) => r.period_debit !== 0 || r.period_credit !== 0 || r.opening_balance !== 0
+  );
+  const totalPeriodDebit = round2(nonZero.reduce((s, r) => s + r.period_debit, 0));
+  const totalPeriodCredit = round2(nonZero.reduce((s, r) => s + r.period_credit, 0));
+  const totalClosingDebit = round2(nonZero.reduce((s, r) => s + r.closing_debit, 0));
+  const totalClosingCredit = round2(nonZero.reduce((s, r) => s + r.closing_credit, 0));
+
+  return {
+    rows: nonZero,
+    totals: {
+      period_debit: totalPeriodDebit,
+      period_credit: totalPeriodCredit,
+      closing_debit: totalClosingDebit,
+      closing_credit: totalClosingCredit,
+      is_balanced: Math.abs(totalPeriodDebit - totalPeriodCredit) <= 0.05,
+    },
+  };
+}
+
+export async function getProfitAndLossReport({ tenantId, branchScope, queryParams }) {
+  const rows = await aggregatePostedAccountBalances(tenantId, branchScope, queryParams);
+  const incomeAccounts = rows
+    .filter((r) => r.account_type === 'Income')
+    .map((r) => ({ ...r, amount: round2(r.period_credit - r.period_debit) }));
+  const expenseAccounts = rows
+    .filter((r) => r.account_type === 'Expense')
+    .map((r) => ({ ...r, amount: round2(r.period_debit - r.period_credit) }));
+
+  const totalIncome = round2(incomeAccounts.reduce((s, r) => s + r.amount, 0));
+  const totalExpenses = round2(expenseAccounts.reduce((s, r) => s + r.amount, 0));
+  const netProfit = round2(totalIncome - totalExpenses);
+
+  return {
+    income: incomeAccounts,
+    expenses: expenseAccounts,
+    total_income: totalIncome,
+    total_expenses: totalExpenses,
+    net_profit: netProfit,
+  };
+}
+
+export async function getBalanceSheetReport({ tenantId, branchScope, queryParams }) {
+  const rows = await aggregatePostedAccountBalances(tenantId, branchScope, queryParams);
+  const pnl = await getProfitAndLossReport({ tenantId, branchScope, queryParams });
+
+  const assets = rows
+    .filter((r) => r.account_type === 'Asset')
+    .map((r) => ({ ...r, balance: round2(r.closing_debit - r.closing_credit) }));
+  const liabilities = rows
+    .filter((r) => r.account_type === 'Liability')
+    .map((r) => ({ ...r, balance: round2(r.closing_credit - r.closing_debit) }));
+  const equity = rows
+    .filter((r) => r.account_type === 'Equity')
+    .map((r) => ({ ...r, balance: round2(r.closing_credit - r.closing_debit) }));
+
+  const totalAssets = round2(assets.reduce((s, a) => s + a.balance, 0));
+  const totalLiabilities = round2(liabilities.reduce((s, l) => s + l.balance, 0));
+  const totalEquity = round2(equity.reduce((s, e) => s + e.balance, 0) + pnl.net_profit);
+
+  return {
+    assets,
+    liabilities,
+    equity,
+    current_period_net_profit: pnl.net_profit,
+    total_assets: totalAssets,
+    total_liabilities: totalLiabilities,
+    total_equity_and_profit: totalEquity,
+    total_liabilities_and_equity: round2(totalLiabilities + totalEquity),
+    is_balanced: Math.abs(totalAssets - (totalLiabilities + totalEquity)) <= 0.05,
+  };
+}
+
+export async function getCashBankSummaryReport({ tenantId, branchScope, queryParams }) {
+  const rows = await aggregatePostedAccountBalances(tenantId, branchScope, queryParams);
+  const cashBankAccounts = rows.filter(
+    (r) =>
+      r.account_type === 'Asset' &&
+      ['Cash & Cash Equivalents', 'Bank Accounts'].includes(r.account_group)
+  );
+  return {
+    accounts: cashBankAccounts,
+    total_balance: round2(
+      cashBankAccounts.reduce((s, a) => s + (a.closing_debit - a.closing_credit), 0)
+    ),
+  };
+}
+
+export async function getCashFlowReport({ tenantId, branchScope, queryParams }) {
+  const tid = toObjectId(tenantId);
+  const match = buildScope(tenantId, branchScope, queryParams, 'transaction_date');
+  match.status = 'posted';
+
+  const summary = await FinancialTransaction.aggregate([
+    { $match: match },
+    { $group: { _id: '$transaction_type', total: { $sum: '$total_amount' } } },
+  ]);
+  const map = new Map(summary.map((s) => [s._id, round2(s.total)]));
+
+  const inflows = round2((map.get('receipt') || 0) + (map.get('advance_received') || 0));
+  const outflows = round2(
+    (map.get('payment') || 0) +
+      (map.get('advance_paid') || 0) +
+      (map.get('expense') || 0) +
+      (map.get('refund') || 0)
+  );
+  const cashBank = await getCashBankSummaryReport({ tenantId: tid, branchScope, queryParams });
+
+  return {
+    operating_inflows: inflows,
+    operating_outflows: outflows,
+    net_cash_flow: round2(inflows - outflows),
+    closing_cash_and_bank: cashBank.total_balance,
+  };
+}
+
+export async function getAccountLedgerReport({ tenantId, accountId, branchScope, queryParams }) {
+  if (!isValidObjectId(accountId)) {
+    throw new AppError('Invalid account_id', 400, 'INVALID_OBJECT_ID');
+  }
+  const account = await Account.findOne({
+    _id: toObjectId(accountId),
+    tenant_id: toObjectId(tenantId),
+  });
+  if (!account) throw new AppError('Account not found', 404, 'ACCOUNT_NOT_FOUND');
+
+  const dateRange = buildDateRangeFilter(queryParams);
+  const rows = await JournalLine.aggregate([
+    { $match: { account_id: account._id } },
+    {
+      $lookup: {
+        from: 'journal_entries',
+        localField: 'journal_entry_id',
+        foreignField: '_id',
+        as: 'entry',
+      },
+    },
+    { $unwind: '$entry' },
+    {
+      $match: {
+        'entry.tenant_id': toObjectId(tenantId),
+        'entry.status': 'posted',
+        ...(branchScope ? { 'entry.branch_id': toObjectId(branchScope) } : {}),
+        ...(dateRange ? { 'entry.entry_date': dateRange } : {}),
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        journal_line_id: '$_id',
+        entry_number: '$entry.entry_number',
+        entry_date: '$entry.entry_date',
+        voucher_type: '$entry.voucher_type',
+        narration: '$entry.narration',
+        description: 1,
+        debit_amount: 1,
+        credit_amount: 1,
+      },
+    },
+    { $sort: { entry_date: 1, journal_line_id: 1 } },
+  ]);
+
+  let running = Number(account.opening_balance || 0);
+  const ledgerRows = rows.map((r) => {
+    running =
+      account.normal_balance === 'Debit'
+        ? round2(running + r.debit_amount - r.credit_amount)
+        : round2(running + r.credit_amount - r.debit_amount);
+    return { ...r, running_balance: running };
+  });
+
+  return {
+    account: account.toJSON(),
+    opening_balance: account.opening_balance,
+    closing_balance: running,
+    entries: ledgerRows,
+  };
+}
+
+export async function getGstSummaryReport({ tenantId, branchScope, queryParams }) {
+  const invMatch = buildScope(tenantId, branchScope, queryParams, 'invoice_date');
+  invMatch.invoice_status = { $nin: ['draft', 'cancelled'] };
+
+  const billMatch = buildScope(tenantId, branchScope, queryParams, 'bill_date');
+  billMatch.status = { $nin: ['draft', 'cancelled'] };
+
+  const noteMatch = buildScope(tenantId, branchScope, queryParams, 'note_date');
+  noteMatch.status = 'posted';
+
+  const [outAgg, inAgg, cnAgg, dnAgg] = await Promise.all([
+    SalesInvoice.aggregate([
+      { $match: invMatch },
+      {
+        $group: {
+          _id: null,
+          taxable: { $sum: '$taxable_amount' },
+          cgst: { $sum: '$cgst_amount' },
+          sgst: { $sum: '$sgst_amount' },
+          igst: { $sum: '$igst_amount' },
+          total_gst: { $sum: '$total_tax' },
+        },
+      },
+    ]),
+    PurchaseBill.aggregate([
+      { $match: billMatch },
+      {
+        $group: {
+          _id: null,
+          taxable: { $sum: '$taxable_amount' },
+          cgst: { $sum: '$cgst_amount' },
+          sgst: { $sum: '$sgst_amount' },
+          igst: { $sum: '$igst_amount' },
+          total_gst: { $sum: '$total_tax' },
+        },
+      },
+    ]),
+    AdjustmentNote.aggregate([
+      { $match: { ...noteMatch, note_type: 'credit_note' } },
+      { $group: { _id: null, cgst: { $sum: '$cgst_amount' }, sgst: { $sum: '$sgst_amount' }, igst: { $sum: '$igst_amount' }, total: { $sum: '$tax_amount' } } },
+    ]),
+    AdjustmentNote.aggregate([
+      { $match: { ...noteMatch, note_type: 'debit_note' } },
+      { $group: { _id: null, cgst: { $sum: '$cgst_amount' }, sgst: { $sum: '$sgst_amount' }, igst: { $sum: '$igst_amount' }, total: { $sum: '$tax_amount' } } },
+    ]),
+  ]);
+
+  const out = outAgg[0] || { taxable: 0, cgst: 0, sgst: 0, igst: 0, total_gst: 0 };
+  const input = inAgg[0] || { taxable: 0, cgst: 0, sgst: 0, igst: 0, total_gst: 0 };
+  const cn = cnAgg[0] || { cgst: 0, sgst: 0, igst: 0, total: 0 };
+  const dn = dnAgg[0] || { cgst: 0, sgst: 0, igst: 0, total: 0 };
+
+  const netOutput = round2(out.total_gst - cn.total);
+  const netInputItc = round2(input.total_gst - dn.total);
+
+  return {
+    output_gst: {
+      taxable_value: round2(out.taxable),
+      cgst: round2(out.cgst - cn.cgst),
+      sgst: round2(out.sgst - cn.sgst),
+      igst: round2(out.igst - cn.igst),
+      total: netOutput,
+    },
+    input_itc: {
+      taxable_value: round2(input.taxable),
+      cgst: round2(input.cgst - dn.cgst),
+      sgst: round2(input.sgst - dn.sgst),
+      igst: round2(input.igst - dn.igst),
+      total: netInputItc,
+    },
+    net_gst_payable: round2(netOutput - netInputItc),
+  };
+}
+
+export async function getTcsTdsSummaryReport({ tenantId, branchScope, queryParams }) {
+  const invMatch = buildScope(tenantId, branchScope, queryParams, 'invoice_date');
+  invMatch.invoice_status = { $nin: ['draft', 'cancelled'] };
+  invMatch.tcs_amount = { $gt: 0 };
+
+  const billMatch = buildScope(tenantId, branchScope, queryParams, 'bill_date');
+  billMatch.status = { $nin: ['draft', 'cancelled'] };
+  billMatch.tds_amount = { $gt: 0 };
+
+  const [tcsRows, tdsRows] = await Promise.all([
+    SalesInvoice.find(invMatch)
+      .populate('party_id', 'party_name PAN')
+      .select('invoice_number invoice_date taxable_amount tcs_rate tcs_amount grand_total'),
+    PurchaseBill.find(billMatch)
+      .populate('party_id', 'party_name PAN')
+      .select('bill_number bill_date taxable_amount tds_rate tds_amount net_payable_amount'),
+  ]);
+
+  return {
+    tcs_collected: {
+      entries: tcsRows.map((r) => r.toJSON()),
+      total_tcs: round2(tcsRows.reduce((s, r) => s + r.tcs_amount, 0)),
+    },
+    tds_deducted: {
+      entries: tdsRows.map((r) => r.toJSON()),
+      total_tds: round2(tdsRows.reduce((s, r) => s + r.tds_amount, 0)),
+    },
+  };
+}

@@ -1,0 +1,84 @@
+import mongoose from 'mongoose';
+import { createEntitySchema } from '../utils/schemaHelper.js';
+
+const { Schema } = mongoose;
+
+const employeeSchema = createEntitySchema(
+  {
+    tenant_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Tenant',
+      required: [true, 'tenant_id is required'],
+      index: true,
+    },
+    branch_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Branch',
+      default: null,
+      index: true,
+    },
+    user_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    employee_code: {
+      type: String,
+      required: [true, 'employee_code is required'],
+      trim: true,
+      uppercase: true,
+      maxlength: 32,
+    },
+    employee_name: {
+      type: String,
+      required: [true, 'employee_name is required'],
+      trim: true,
+      maxlength: 120,
+    },
+    designation: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    department: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    phone: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    email: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: '',
+    },
+    joining_date: {
+      type: Date,
+      default: Date.now,
+    },
+    salary: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    commission_eligible: {
+      type: Boolean,
+      default: false,
+    },
+    employment_status: {
+      type: String,
+      enum: ['active', 'on_leave', 'resigned', 'terminated'],
+      default: 'active',
+    },
+  },
+  { pk: 'employee_id', collection: 'employees' }
+);
+
+employeeSchema.index({ tenant_id: 1, employee_code: 1 }, { unique: true });
+
+export const Employee =
+  mongoose.models.Employee || mongoose.model('Employee', employeeSchema);

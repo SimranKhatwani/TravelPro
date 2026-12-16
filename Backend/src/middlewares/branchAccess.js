@@ -1,5 +1,5 @@
 import { DEFAULT_ROLE_NAMES } from '../constants/permissions.js';
-import { Branch } from '../modules/branches/branch.model.js';
+import { Branch } from '../models/branch.model.js';
 import { AppError } from '../utils/AppError.js';
 import { isValidObjectId, sameObjectId } from '../utils/objectId.js';
 

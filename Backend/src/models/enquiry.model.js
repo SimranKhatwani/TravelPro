@@ -1,0 +1,89 @@
+import mongoose from 'mongoose';
+import { createEntitySchema } from '../utils/schemaHelper.js';
+
+const { Schema } = mongoose;
+
+const enquirySchema = createEntitySchema(
+  {
+    tenant_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Tenant',
+      required: true,
+      index: true,
+    },
+    branch_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Branch',
+      default: null,
+      index: true,
+    },
+    enquiry_number: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    party_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Party',
+      required: [true, 'Customer party_id is required'],
+    },
+    assigned_employee_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Employee',
+      default: null,
+    },
+    enquiry_date: {
+      type: Date,
+      default: Date.now,
+    },
+    travel_start_date: {
+      type: Date,
+      default: null,
+    },
+    travel_end_date: {
+      type: Date,
+      default: null,
+    },
+    destination: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    adult_count: {
+      type: Number,
+      default: 1,
+      min: 0,
+    },
+    child_count: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    infant_count: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    enquiry_status: {
+      type: String,
+      enum: ['new', 'in_progress', 'quoted', 'converted', 'lost', 'cancelled'],
+      default: 'new',
+    },
+    notes: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    created_by: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+  },
+  { pk: 'enquiry_id', collection: 'enquiries' }
+);
+
+enquirySchema.index({ tenant_id: 1, enquiry_number: 1 }, { unique: true });
+enquirySchema.index({ tenant_id: 1, branch_id: 1, enquiry_status: 1 });
+
+export const Enquiry = mongoose.models.Enquiry || mongoose.model('Enquiry', enquirySchema);

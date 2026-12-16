@@ -1,0 +1,71 @@
+import mongoose from 'mongoose';
+import { createEntitySchema } from '../utils/schemaHelper.js';
+
+const { Schema } = mongoose;
+
+const accountSchema = createEntitySchema(
+  {
+    tenant_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Tenant',
+      required: [true, 'tenant_id is required'],
+      index: true,
+    },
+    account_code: {
+      type: String,
+      required: [true, 'account_code is required'],
+      trim: true,
+      maxlength: 32,
+    },
+    account_name: {
+      type: String,
+      required: [true, 'account_name is required'],
+      trim: true,
+      maxlength: 150,
+    },
+    account_type: {
+      type: String,
+      required: [true, 'account_type is required'],
+      enum: ['Asset', 'Liability', 'Equity', 'Income', 'Expense'],
+    },
+    account_group: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    normal_balance: {
+      type: String,
+      enum: ['Debit', 'Credit'],
+      required: true,
+    },
+    parent_account_id: {
+      type: Schema.Types.ObjectId,
+      ref: 'Account',
+      default: null,
+    },
+    description: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    opening_balance: {
+      type: Number,
+      default: 0,
+    },
+    is_system_account: {
+      type: Boolean,
+      default: false,
+    },
+    status: {
+      type: String,
+      enum: ['active', 'inactive'],
+      default: 'active',
+    },
+  },
+  { pk: 'account_id', collection: 'accounts' }
+);
+
+accountSchema.index({ tenant_id: 1, account_code: 1 }, { unique: true });
+accountSchema.index({ tenant_id: 1, account_type: 1 });
+
+export const Account = mongoose.models.Account || mongoose.model('Account', accountSchema);
