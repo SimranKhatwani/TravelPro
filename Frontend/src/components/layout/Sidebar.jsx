@@ -5,7 +5,7 @@ import { useERP } from '../../context/ERPContext.jsx';
 import { NAV_GROUPS } from './navigation.js';
 
 export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggleCollapse }) {
-  const { tenant, isPlatformAdmin, hasPermission } = useERP();
+  const { tenant, hasPermission } = useERP();
   const [openGroups, setOpenGroups] = useState({
     dashboard: true,
     travel_operations: true,
@@ -23,17 +23,10 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
 
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => {
-      if (isPlatformAdmin) {
-        return item.path === '/providers' || item.path === '/admin/subscriptions';
-      }
-      return hasPermission(item.permission);
-    }),
+    items: group.items.filter((item) => hasPermission(item.permission)),
   })).filter((g) => g.items.length > 0);
 
-  const subtitleLabel = isPlatformAdmin
-    ? 'Platform Super Admin'
-    : tenant?.tenant_name || 'Multi-Tenant Workspace';
+  const subtitleLabel = tenant?.tenant_name || 'Multi-Tenant Workspace';
 
   const navContent = (
     <div className="flex flex-col h-full bg-[#0B192C] text-slate-300 select-none">

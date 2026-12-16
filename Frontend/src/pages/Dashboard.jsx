@@ -24,7 +24,7 @@ const COLORS = ['#0d9488', '#0284c7', '#2563eb', '#d97706', '#dc2626'];
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { activeBranchId, activeFinancialYear, scopeQuery, hasPermission, isPlatformAdmin } = useERP();
+  const { activeBranchId, activeFinancialYear, scopeQuery, hasPermission } = useERP();
 
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -33,10 +33,6 @@ export default function Dashboard() {
   const [data, setData] = useState(null);
 
   const loadDashboard = async () => {
-    if (isPlatformAdmin) {
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     setError('');
     try {
@@ -57,34 +53,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     loadDashboard();
-  }, [activeBranchId, activeFinancialYear, startDate, endDate, isPlatformAdmin]);
-
-  if (isPlatformAdmin) {
-    return (
-      <div className="bg-white border border-slate-200 rounded-lg p-6 text-sm text-slate-700 space-y-3">
-        <h2 className="text-base font-semibold text-slate-900">Platform Super Admin Workspace</h2>
-        <p className="text-xs text-slate-600">
-          Use the left navigation to manage global SaaS Plans, Tenant Subscriptions, and Booking Provider catalogs.
-        </p>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => navigate('/admin/subscriptions')}
-            className="px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md"
-          >
-            Subscriptions &amp; Plans
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/providers')}
-            className="px-3.5 py-2 text-xs font-medium border border-slate-300 rounded-md"
-          >
-            Booking Providers
-          </button>
-        </div>
-      </div>
-    );
-  }
+  }, [activeBranchId, activeFinancialYear, startDate, endDate]);
 
   const fin = data?.financials || {};
   const opsData = data

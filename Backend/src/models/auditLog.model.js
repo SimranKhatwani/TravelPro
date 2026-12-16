@@ -5,10 +5,29 @@ const { Schema } = mongoose;
 
 const auditLogSchema = createEntitySchema(
   {
+    scope: {
+      type: String,
+      enum: ['tenant', 'platform'],
+      default: 'tenant',
+      index: true,
+    },
+    actor_type: {
+      type: String,
+      enum: ['user', 'platform_super_admin'],
+      default: 'user',
+    },
+    actor_email: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     tenant_id: {
       type: Schema.Types.ObjectId,
       ref: 'Tenant',
-      required: [true, 'tenant_id is required'],
+      required: function requireTenantForTenantScope() {
+        return this.scope !== 'platform';
+      },
+      default: null,
       index: true,
     },
     branch_id: {

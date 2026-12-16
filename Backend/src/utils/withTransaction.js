@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 const STANDALONE_TX_ERRORS = [
   'Transaction numbers are only allowed on a replica set member or mongos',
   'Sessions are not supported',
+  'does not support retryable writes',
 ];
 
 function isTransactionUnsupportedError(err) {

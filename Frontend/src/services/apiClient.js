@@ -24,10 +24,19 @@ export class ApiError extends Error {
   }
 }
 
-let unauthorizedHandler = null;
-export function setUnauthorizedHandler(fn) {
-  unauthorizedHandler = fn;
+let tenantUnauthorizedHandler = null;
+let platformUnauthorizedHandler = null;
+
+export function setTenantUnauthorizedHandler(fn) {
+  tenantUnauthorizedHandler = fn;
 }
+
+export function setPlatformUnauthorizedHandler(fn) {
+  platformUnauthorizedHandler = fn;
+}
+
+// Backward-compatible alias for Tenant Portal
+export const setUnauthorizedHandler = setTenantUnauthorizedHandler;
 
 export function getStoredToken(platform = false) {
   try {
@@ -57,17 +66,21 @@ export function buildQueryString(params = {}) {
   return qs ? `?${qs}` : '';
 }
 
-function getActiveBearerToken(explicitToken, usePlatformToken) {
+function getStrictBearerToken(explicitToken, usePlatformToken) {
   if (explicitToken) return explicitToken;
-  if (usePlatformToken) {
-    return getStoredToken(true) || getStoredToken(false);
-  }
-  return getStoredToken(false) || getStoredToken(true);
+  return getStoredToken(Boolean(usePlatformToken));
+}
+
+function normalizePlatformPath(path) {
+  const clean = path.startsWith('/') ? path : `/${path}`;
+  if (clean === '/platform' || clean.startsWith('/platform/')) return clean;
+  return `/platform${clean}`;
 }
 
 async function request(method, path, { params, body, token, usePlatformToken = false, headers = {}, isMultipart = false } = {}) {
-  const url = `${API_V1_BASE}${path.startsWith('/') ? path : `/${path}`}${buildQueryString(params)}`;
-  const activeToken = getActiveBearerToken(token, usePlatformToken);
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const url = `${API_V1_BASE}${cleanPath}${buildQueryString(params)}`;
+  const activeToken = getStrictBearerToken(token, usePlatformToken);
 
   const reqHeaders = { ...headers };
   if (activeToken) {
@@ -102,8 +115,12 @@ async function request(method, path, { params, body, token, usePlatformToken = f
   }
 
   if (!res.ok) {
-    if (res.status === 401 && unauthorizedHandler && !path.includes('/auth/login') && !path.includes('/platform/auth/login')) {
-      unauthorizedHandler(payload?.message || 'Session expired. Please sign in again.');
+    if (res.status === 401) {
+      if (usePlatformToken && platformUnauthorizedHandler && !cleanPath.includes('/platform/auth/login')) {
+        platformUnauthorizedHandler(payload?.message || 'Super Admin session expired. Please sign in again.');
+      } else if (!usePlatformToken && tenantUnauthorizedHandler && !cleanPath.includes('/auth/login')) {
+        tenantUnauthorizedHandler(payload?.message || 'Session expired. Please sign in again.');
+      }
     }
     throw new ApiError(
       payload?.message || `Request failed (${res.status})`,
@@ -117,8 +134,9 @@ async function request(method, path, { params, body, token, usePlatformToken = f
 }
 
 async function fetchBinaryResponse(path, { params, usePlatformToken = false } = {}) {
-  const url = `${API_V1_BASE}${path.startsWith('/') ? path : `/${path}`}${buildQueryString(params)}`;
-  const token = getActiveBearerToken(null, usePlatformToken);
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const url = `${API_V1_BASE}${cleanPath}${buildQueryString(params)}`;
+  const token = getStrictBearerToken(null, usePlatformToken);
   const res = await fetch(url, {
     method: 'GET',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -126,8 +144,12 @@ async function fetchBinaryResponse(path, { params, usePlatformToken = false } = 
 
   if (!res.ok) {
     const errJson = await res.json().catch(() => null);
-    if (res.status === 401 && unauthorizedHandler) {
-      unauthorizedHandler(errJson?.message || 'Session expired.');
+    if (res.status === 401) {
+      if (usePlatformToken && platformUnauthorizedHandler) {
+        platformUnauthorizedHandler(errJson?.message || 'Super Admin session expired.');
+      } else if (!usePlatformToken && tenantUnauthorizedHandler) {
+        tenantUnauthorizedHandler(errJson?.message || 'Session expired.');
+      }
     }
     throw new ApiError(
       errJson?.message || `Download failed (${res.status})`,
@@ -143,15 +165,15 @@ async function fetchBinaryResponse(path, { params, usePlatformToken = false } = 
 }
 
 export const api = {
-  get: (path, params, opts = {}) => request('GET', path, { ...opts, params }),
-  post: (path, body, opts = {}) => request('POST', path, { ...opts, body }),
-  put: (path, body, opts = {}) => request('PUT', path, { ...opts, body }),
-  patch: (path, body, opts = {}) => request('PATCH', path, { ...opts, body }),
-  delete: (path, opts = {}) => request('DELETE', path, opts),
+  get: (path, params, opts = {}) => request('GET', path, { ...opts, params, usePlatformToken: false }),
+  post: (path, body, opts = {}) => request('POST', path, { ...opts, body, usePlatformToken: false }),
+  put: (path, body, opts = {}) => request('PUT', path, { ...opts, body, usePlatformToken: false }),
+  patch: (path, body, opts = {}) => request('PATCH', path, { ...opts, body, usePlatformToken: false }),
+  delete: (path, opts = {}) => request('DELETE', path, { ...opts, usePlatformToken: false }),
   upload: (path, formData, opts = {}) =>
-    request('POST', path, { ...opts, body: formData, isMultipart: true }),
+    request('POST', path, { ...opts, body: formData, isMultipart: true, usePlatformToken: false }),
   async download(path, fallbackFilename = 'download', params = {}) {
-    const { blob, filename } = await fetchBinaryResponse(path, { params });
+    const { blob, filename } = await fetchBinaryResponse(path, { params, usePlatformToken: false });
     const objectUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = objectUrl;
@@ -163,7 +185,20 @@ export const api = {
     return filename || fallbackFilename;
   },
   async openBlob(path, params = {}) {
-    const { blob } = await fetchBinaryResponse(path, { params });
+    const { blob } = await fetchBinaryResponse(path, { params, usePlatformToken: false });
     return URL.createObjectURL(blob);
   },
+};
+
+export const platformApi = {
+  get: (path, params, opts = {}) =>
+    request('GET', normalizePlatformPath(path), { ...opts, params, usePlatformToken: true }),
+  post: (path, body, opts = {}) =>
+    request('POST', normalizePlatformPath(path), { ...opts, body, usePlatformToken: true }),
+  put: (path, body, opts = {}) =>
+    request('PUT', normalizePlatformPath(path), { ...opts, body, usePlatformToken: true }),
+  patch: (path, body, opts = {}) =>
+    request('PATCH', normalizePlatformPath(path), { ...opts, body, usePlatformToken: true }),
+  delete: (path, opts = {}) =>
+    request('DELETE', normalizePlatformPath(path), { ...opts, usePlatformToken: true }),
 };

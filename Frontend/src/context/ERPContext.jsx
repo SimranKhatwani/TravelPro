@@ -3,7 +3,7 @@ import {
   api,
   getStoredToken,
   setStoredToken,
-  setUnauthorizedHandler,
+  setTenantUnauthorizedHandler,
 } from '../services/apiClient.js';
 import { generateId } from '../utils/formatters.js';
 
@@ -18,7 +18,6 @@ export function ERPProvider({ children }) {
   const [role, setRole] = useState(null);
   const [userBranch, setUserBranch] = useState(null);
   const [permissions, setPermissions] = useState([]);
-  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
 
   const [branches, setBranches] = useState([]);
   const [subscription, setSubscription] = useState(null);
@@ -42,13 +41,11 @@ export function ERPProvider({ children }) {
 
   const clearSessionState = useCallback(() => {
     setStoredToken('', false);
-    setStoredToken('', true);
     setUser(null);
     setTenant(null);
     setRole(null);
     setUserBranch(null);
     setPermissions([]);
-    setIsPlatformAdmin(false);
     setBranches([]);
     setSubscription(null);
     setSettings(null);
@@ -57,7 +54,6 @@ export function ERPProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    // Purge legacy prototype localStorage business state if present
     LEGACY_LOCALSTORAGE_KEYS.forEach((k) => {
       try {
         window.localStorage.removeItem(k);
@@ -66,7 +62,7 @@ export function ERPProvider({ children }) {
       }
     });
 
-    setUnauthorizedHandler((msg) => {
+    setTenantUnauthorizedHandler((msg) => {
       clearSessionState();
       if (msg) showToast(msg, 'error');
     });
@@ -76,14 +72,13 @@ export function ERPProvider({ children }) {
 
   const hasPermission = useCallback(
     (perm) => {
-      if (!perm || perm === 'authenticated') return Boolean(user || isPlatformAdmin);
-      if (isPlatformAdmin) return perm.startsWith('platform:') || perm === 'administration.manage';
+      if (!perm || perm === 'authenticated') return Boolean(user);
       if (Array.isArray(perm)) {
         return perm.some((p) => permissionSet.has(p));
       }
       return permissionSet.has(perm);
     },
-    [permissionSet, user, isPlatformAdmin]
+    [permissionSet, user]
   );
 
   const loadWorkspaceBootstrap = useCallback(async (meData) => {
@@ -117,7 +112,6 @@ export function ERPProvider({ children }) {
   }, []);
 
   const refreshBootstrap = useCallback(async () => {
-    if (isPlatformAdmin) return;
     if (!getStoredToken(false)) return;
     const meRes = await api.get('/auth/me');
     const me = meRes?.data;
@@ -129,13 +123,12 @@ export function ERPProvider({ children }) {
       setPermissions(me.permissions || []);
       await loadWorkspaceBootstrap(me);
     }
-  }, [isPlatformAdmin, loadWorkspaceBootstrap]);
+  }, [loadWorkspaceBootstrap]);
 
   useEffect(() => {
     let mounted = true;
     async function restoreSession() {
       const tenantToken = getStoredToken(false);
-      const platformToken = getStoredToken(true);
 
       try {
         if (tenantToken) {
@@ -147,13 +140,7 @@ export function ERPProvider({ children }) {
             setRole(me.role);
             setUserBranch(me.branch || null);
             setPermissions(me.permissions || []);
-            setIsPlatformAdmin(false);
             await loadWorkspaceBootstrap(me);
-          }
-        } else if (platformToken) {
-          if (mounted) {
-            setIsPlatformAdmin(true);
-            setUser({ full_name: 'Platform Super Admin', email: 'superadmin@travelpro.platform' });
           }
         }
       } catch {
@@ -172,9 +159,7 @@ export function ERPProvider({ children }) {
     async ({ tenant_code, email, password }) => {
       const res = await api.post('/auth/login', { tenant_code, email, password });
       const data = res?.data;
-      setStoredToken('', true);
       setStoredToken(data.token, false);
-      setIsPlatformAdmin(false);
       setUser(data.user);
       setTenant(data.tenant);
       setRole(data.role);
@@ -187,29 +172,9 @@ export function ERPProvider({ children }) {
     [loadWorkspaceBootstrap, showToast]
   );
 
-  const loginPlatformAdmin = useCallback(
-    async ({ email, password }) => {
-      const res = await api.post('/platform/auth/login', { email, password });
-      const data = res?.data;
-      setStoredToken('', false);
-      setStoredToken(data.token, true);
-      setIsPlatformAdmin(true);
-      setUser({
-        full_name: 'Platform Super Admin',
-        email: data.platform_admin?.email || email,
-      });
-      setRole({ role_name: 'PLATFORM_SUPER_ADMIN' });
-      setTenant(null);
-      setPermissions(['platform:manage']);
-      showToast('Signed in as Platform Super Admin');
-      return data;
-    },
-    [showToast]
-  );
-
   const logout = useCallback(async () => {
     try {
-      if (!isPlatformAdmin && getStoredToken(false)) {
+      if (getStoredToken(false)) {
         await api.post('/auth/logout', {});
       }
     } catch {
@@ -218,7 +183,7 @@ export function ERPProvider({ children }) {
       clearSessionState();
       showToast('Signed out cleanly', 'info');
     }
-  }, [isPlatformAdmin, clearSessionState, showToast]);
+  }, [clearSessionState, showToast]);
 
   const changePassword = useCallback(
     async ({ current_password, new_password }) => {
@@ -233,14 +198,14 @@ export function ERPProvider({ children }) {
   );
 
   const refreshNotifications = useCallback(async () => {
-    if (isPlatformAdmin || !getStoredToken(false)) return;
+    if (!getStoredToken(false)) return;
     try {
       const res = await api.get('/notifications', { limit: 20 });
       setNotifications(Array.isArray(res?.data) ? res.data : []);
     } catch {
       // Ignore transient poll errors
     }
-  }, [isPlatformAdmin]);
+  }, []);
 
   const markNotificationRead = useCallback(async (id) => {
     try {
@@ -278,8 +243,7 @@ export function ERPProvider({ children }) {
 
   const value = {
     authLoading,
-    isAuthenticated: Boolean(user || isPlatformAdmin),
-    isPlatformAdmin,
+    isAuthenticated: Boolean(user),
     user,
     tenant,
     role,
@@ -303,7 +267,6 @@ export function ERPProvider({ children }) {
     showToast,
     dismissToast,
     loginTenant,
-    loginPlatformAdmin,
     logout,
     changePassword,
     refreshBootstrap,

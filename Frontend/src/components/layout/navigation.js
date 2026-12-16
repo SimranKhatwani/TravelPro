@@ -73,7 +73,7 @@ export const NAV_GROUPS = [
         label: 'Booking Providers',
         path: '/providers',
         icon: Globe,
-        permission: ['booking_integrations.view', 'platform:manage'],
+        permission: 'booking_integrations.view',
       },
       {
         label: 'Provider Integrations',
@@ -144,7 +144,7 @@ export const NAV_GROUPS = [
         label: 'Subscriptions & Plans',
         path: '/admin/subscriptions',
         icon: CreditCard,
-        permission: ['administration.view', 'platform:manage'],
+        permission: 'administration.view',
       },
       {
         label: 'Customers',

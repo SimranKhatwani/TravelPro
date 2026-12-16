@@ -1,4 +1,4 @@
-import { toObjectId } from '../utils/objectId.js';
+import { isValidObjectId, toObjectId } from '../utils/objectId.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { AuditLog } from '../models/auditLog.model.js';
 
@@ -84,6 +84,93 @@ export async function listAuditLogs({ tenantId, branchScope, queryParams = {} })
   const [items, total] = await Promise.all([
     AuditLog.find(filter)
       .populate({ path: 'user_id', select: 'full_name email' })
+      .sort(sort)
+      .skip(skip)
+      .limit(limit),
+    AuditLog.countDocuments(filter),
+  ]);
+
+  return {
+    items: items.map((i) => i.toJSON()),
+    pagination: buildPaginationMeta(total, page, limit),
+  };
+}
+
+/**
+ * Record a platform-level Super Admin audit log entry (outside any single tenant).
+ */
+export async function recordPlatformAuditLog({
+  tenantId = null,
+  actorEmail = '',
+  module = 'platform',
+  action,
+  entityType = '',
+  entityId = '',
+  summary = '',
+  metadata = null,
+  ipAddress = '',
+}) {
+  if (!action) return null;
+
+  return AuditLog.create({
+    scope: 'platform',
+    actor_type: 'platform_super_admin',
+    actor_email: String(actorEmail || '').trim().toLowerCase(),
+    tenant_id: tenantId && isValidObjectId(tenantId) ? toObjectId(tenantId) : null,
+    branch_id: null,
+    user_id: null,
+    module,
+    action,
+    entity_type: entityType,
+    entity_id: entityId ? String(entityId) : '',
+    summary,
+    metadata: metadata ? sanitizeMetadata(metadata) : null,
+    ip_address: ipAddress,
+  });
+}
+
+/**
+ * List audit logs across the platform for Super Admin inspection.
+ * Supports scope, tenant_id, action, module, entity_type, actor_email, search, and date_from/date_to filters.
+ */
+export async function listPlatformAuditLogs({ queryParams = {} } = {}) {
+  const filter = {};
+  if (queryParams.scope && ['platform', 'tenant'].includes(String(queryParams.scope))) {
+    filter.scope = String(queryParams.scope);
+  }
+  if (queryParams.tenant_id && isValidObjectId(queryParams.tenant_id)) {
+    filter.tenant_id = toObjectId(queryParams.tenant_id);
+  }
+  if (queryParams.module) filter.module = String(queryParams.module).trim();
+  if (queryParams.action) filter.action = String(queryParams.action).trim();
+  if (queryParams.entity_type) filter.entity_type = String(queryParams.entity_type).trim();
+  if (queryParams.actor_email) {
+    filter.actor_email = new RegExp(String(queryParams.actor_email).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  }
+  if (queryParams.search) {
+    const safeRegex = new RegExp(String(queryParams.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    filter.$or = [
+      { action: safeRegex },
+      { summary: safeRegex },
+      { entity_type: safeRegex },
+      { actor_email: safeRegex },
+    ];
+  }
+  if (queryParams.date_from || queryParams.date_to) {
+    filter.createdAt = {};
+    if (queryParams.date_from) filter.createdAt.$gte = new Date(queryParams.date_from);
+    if (queryParams.date_to) {
+      const end = new Date(queryParams.date_to);
+      end.setUTCHours(23, 59, 59, 999);
+      filter.createdAt.$lte = end;
+    }
+  }
+
+  const { page, limit, skip, sort } = parsePagination(queryParams);
+  const [items, total] = await Promise.all([
+    AuditLog.find(filter)
+      .populate({ path: 'user_id', select: 'full_name email' })
+      .populate({ path: 'tenant_id', select: 'tenant_code tenant_name' })
       .sort(sort)
       .skip(skip)
       .limit(limit),

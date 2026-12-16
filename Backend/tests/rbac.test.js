@@ -407,3 +407,95 @@ test('D & P0. Quotas, legacy deprecation headers, and Platform Super Admin catal
   });
   assert.equal(noSubInteg.status, 403);
 });
+
+test('E. Platform Super Admin Portal (/sd) isolation & management APIs', async () => {
+  // 1. Unauthenticated access rejected with 401
+  const noAuthDash = await ctx.request('GET', '/api/v1/platform/dashboard');
+  assert.equal(noAuthDash.status, 401);
+
+  // 2. Tenant Admin JWT rejected with 403 PLATFORM_ADMIN_REQUIRED across /platform/*
+  const tenantHitDash = await ctx.request('GET', '/api/v1/platform/dashboard', { token: wanderAdmin.token });
+  assert.equal(tenantHitDash.status, 403);
+  assert.equal(tenantHitDash.json.code, 'PLATFORM_ADMIN_REQUIRED');
+
+  const tenantHitTenants = await ctx.request('GET', '/api/v1/platform/tenants', { token: wanderAdmin.token });
+  assert.equal(tenantHitTenants.status, 403);
+
+  const tenantHitAudit = await ctx.request('GET', '/api/v1/platform/audit-logs', { token: wanderAdmin.token });
+  assert.equal(tenantHitAudit.status, 403);
+
+  // 3. Platform Super Admin JWT rejected on tenant-only endpoints
+  const platformHitTenantDash = await ctx.request('GET', '/api/v1/dashboard', { token: platformToken });
+  assert.ok([401, 403].includes(platformHitTenantDash.status));
+
+  const platformHitTenantBookings = await ctx.request('GET', '/api/v1/bookings', { token: platformToken });
+  assert.ok([401, 403].includes(platformHitTenantBookings.status));
+
+  // 4. Platform Super Admin /auth/me & /dashboard
+  const meRes = await ctx.request('GET', '/api/v1/platform/auth/me', { token: platformToken });
+  assert.equal(meRes.status, 200);
+  assert.equal(meRes.json.data.role, 'PLATFORM_SUPER_ADMIN');
+
+  const dashRes = await ctx.request('GET', '/api/v1/platform/dashboard', { token: platformToken });
+  assert.equal(dashRes.status, 200);
+  assert.ok(dashRes.json.data.tenants.total >= 2);
+  assert.ok(dashRes.json.data.plans.total >= 1);
+
+  // 5. Onboard a new tenant via Super Admin portal & toggle status
+  const onboardRes = await ctx.request('POST', '/api/v1/platform/tenants', {
+    token: platformToken,
+    body: {
+      tenant_code: 'HORIZONSD',
+      tenant_name: 'Horizon Holidays Pvt Ltd',
+      owner_name: 'Meera Patel',
+      email: 'owner@horizonholidays.in',
+      phone: '+91-9811100001',
+      city: 'Ahmedabad',
+      state: 'Gujarat',
+      branch_code: 'AMD',
+      branch_name: 'Ahmedabad HQ',
+      admin_name: 'Meera Admin',
+      admin_email: 'admin@horizonholidays.in',
+      admin_password: 'Password@123',
+    },
+  });
+  assert.equal(onboardRes.status, 201, JSON.stringify(onboardRes.json));
+  assert.equal(onboardRes.json.data.tenant.tenant_code, 'HORIZONSD');
+  const horizonId = onboardRes.json.data.tenant.tenant_id;
+
+  const detailsRes = await ctx.request('GET', `/api/v1/platform/tenants/${horizonId}`, { token: platformToken });
+  assert.equal(detailsRes.status, 200);
+  assert.equal(detailsRes.json.data.branches.length, 1);
+
+  const suspendRes = await ctx.request('PATCH', `/api/v1/platform/tenants/${horizonId}/status`, {
+    token: platformToken,
+    body: { status: 'suspended' },
+  });
+  assert.equal(suspendRes.status, 200);
+  assert.equal(suspendRes.json.data.status, 'suspended');
+
+  // Re-activate
+  const activateRes = await ctx.request('PATCH', `/api/v1/platform/tenants/${horizonId}/status`, {
+    token: platformToken,
+    body: { status: 'active' },
+  });
+  assert.equal(activateRes.status, 200);
+  assert.equal(activateRes.json.data.status, 'active');
+
+  // 6. Plans, Subscriptions, Providers, Audit Logs
+  const plansList = await ctx.request('GET', '/api/v1/platform/plans', { token: platformToken });
+  assert.equal(plansList.status, 200);
+  assert.ok(plansList.json.data.length >= 1);
+
+  const subsList = await ctx.request('GET', '/api/v1/platform/subscriptions', { token: platformToken });
+  assert.equal(subsList.status, 200);
+  assert.ok(Array.isArray(subsList.json.data));
+
+  const provList = await ctx.request('GET', '/api/v1/platform/providers', { token: platformToken });
+  assert.equal(provList.status, 200);
+  assert.ok(provList.json.data.length >= 1);
+
+  const auditRes = await ctx.request('GET', '/api/v1/platform/audit-logs?scope=platform', { token: platformToken });
+  assert.equal(auditRes.status, 200);
+  assert.ok(auditRes.json.data.some((entry) => entry.action === 'onboard_tenant'));
+});

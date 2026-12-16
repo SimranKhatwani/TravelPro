@@ -1,0 +1,221 @@
+import { useState } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import {
+  Building2,
+  CheckCircle2,
+  CreditCard,
+  Globe,
+  History,
+  Layers,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  PanelLeftClose,
+  ShieldCheck,
+  X,
+  AlertCircle,
+  Info,
+} from 'lucide-react';
+import { useSuperAdmin } from '../context/SuperAdminContext.jsx';
+
+const SUPERADMIN_NAV = [
+  { label: 'Platform Overview', path: '/sd/dashboard', icon: LayoutDashboard },
+  { label: 'Tenants', path: '/sd/tenants', icon: Building2 },
+  { label: 'SaaS Plans', path: '/sd/plans', icon: Layers },
+  { label: 'Subscriptions', path: '/sd/subscriptions', icon: CreditCard },
+  { label: 'Booking Providers', path: '/sd/providers', icon: Globe },
+  { label: 'Platform Audit Logs', path: '/sd/audit-logs', icon: History },
+];
+
+export default function SuperAdminLayout({ children }) {
+  const navigate = useNavigate();
+  const { superAdmin, logout, toasts, dismissToast } = useSuperAdmin();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/sd', { replace: true });
+  };
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full bg-[#090F1E] text-slate-300 select-none border-r border-slate-800/80">
+      <div className="h-14 px-4 flex items-center justify-between border-b border-slate-800 shrink-0">
+        <div className="flex items-center gap-2.5 overflow-hidden">
+          <div className="w-8 h-8 rounded-md bg-indigo-600 flex items-center justify-center text-white shrink-0">
+            <ShieldCheck className="w-4 h-4" />
+          </div>
+          {!collapsed && (
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-white tracking-tight truncate">
+                TravelPro SD
+              </div>
+              <div className="text-[10px] font-medium uppercase tracking-wider text-indigo-300 truncate">
+                Platform Console
+              </div>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          className="hidden lg:inline-flex p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800"
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          <PanelLeftClose className={`w-4 h-4 transition-transform ${collapsed ? 'rotate-180' : ''}`} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMobileOpen(false)}
+          className="lg:hidden p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-2.5 py-4 space-y-1">
+        {!collapsed && (
+          <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            SaaS Control Plane
+          </div>
+        )}
+        {SUPERADMIN_NAV.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.path}
+              to={item.path}
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs font-medium transition-colors ${
+                  isActive
+                    ? 'bg-indigo-600/20 text-indigo-200 border border-indigo-500/30'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                }`
+              }
+              title={collapsed ? item.label : undefined}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              {!collapsed && <span className="truncate">{item.label}</span>}
+            </NavLink>
+          );
+        })}
+      </nav>
+
+      <div className="p-3 border-t border-slate-800 text-[11px] text-slate-400">
+        {!collapsed ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate">Portal Isolation Active</span>
+            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+          </div>
+        ) : (
+          <div className="flex justify-center">
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex bg-slate-100 text-slate-900">
+      <aside
+        className={`hidden lg:block shrink-0 transition-all duration-200 ${
+          collapsed ? 'w-[68px]' : 'w-60'
+        }`}
+      >
+        {sidebarContent}
+      </aside>
+
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="fixed inset-0 bg-slate-900/60" onClick={() => setMobileOpen(false)} />
+          <div className="relative w-64 max-w-[80vw] h-full z-10">{sidebarContent}</div>
+        </div>
+      )}
+
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <header className="h-14 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="lg:hidden p-2 rounded-md text-slate-600 hover:bg-slate-100"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200 rounded">
+                Platform Super Admin
+              </span>
+              <span className="hidden sm:inline text-xs text-slate-500">
+                Multi-Tenant SaaS Governance (`/sd`)
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="hidden sm:block text-right">
+              <div className="text-xs font-semibold text-slate-900 leading-tight">
+                {superAdmin?.email || 'superadmin@travelpro.platform'}
+              </div>
+              <div className="text-[10px] text-slate-500 leading-tight">
+                {superAdmin?.role || 'PLATFORM_SUPER_ADMIN'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-md transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Sign Out
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+          <div className="max-w-[1440px] mx-auto">{children}</div>
+        </main>
+      </div>
+
+      {/* Super Admin Toast Notifications */}
+      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+        {toasts.map((t) => {
+          const isErr = t.type === 'error';
+          const isInfo = t.type === 'info';
+          return (
+            <div
+              key={t.id}
+              className={`pointer-events-auto flex items-start gap-2.5 p-3 rounded-lg shadow-lg border text-xs bg-white ${
+                isErr
+                  ? 'border-red-200 text-red-900'
+                  : isInfo
+                  ? 'border-slate-200 text-slate-800'
+                  : 'border-indigo-200 text-indigo-950'
+              }`}
+            >
+              {isErr ? (
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              ) : isInfo ? (
+                <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+              )}
+              <span className="flex-1">{t.message}</span>
+              <button
+                type="button"
+                onClick={() => dismissToast(t.id)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

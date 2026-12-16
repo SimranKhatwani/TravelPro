@@ -239,6 +239,51 @@ export function buildOpenApiSpec() {
           },
         },
       }),
+      '/platform/auth/me': ep('get', 'Get authenticated Platform Super Admin profile', 'Platform Admin', 'platform_super_admin'),
+      '/platform/auth/logout': ep('post', 'Sign out Platform Super Admin session', 'Platform Admin', 'platform_super_admin'),
+      '/platform/dashboard': ep('get', 'Platform-wide KPIs, tenant growth, plan metrics, and recent activity', 'Platform Admin', 'platform_super_admin'),
+      '/platform/tenants': mergePath(
+        ep('get', 'List all tenants across platform with branch counts and active subscription', 'Platform Admin', 'platform_super_admin', {
+          parameters: [{ name: 'search', in: 'query', schema: { type: 'string' } }, { name: 'status', in: 'query', schema: { type: 'string' } }],
+        }),
+        ep('post', 'Onboard a new tenant organization with optional initial branch and admin user', 'Platform Admin', 'platform_super_admin', {
+          okCode: 201,
+          requestBody: { type: 'object', required: ['tenant_code', 'tenant_name', 'email'] },
+        })
+      ),
+      '/platform/tenants/{id}': ep('get', 'Get tenant details, branches, subscription history, and user count', 'Platform Admin', 'platform_super_admin', {
+        parameters: [idParam()],
+      }),
+      '/platform/tenants/{id}/status': ep('patch', 'Activate, deactivate, or suspend a tenant', 'Platform Admin', 'platform_super_admin', {
+        parameters: [idParam()],
+        requestBody: { type: 'object', required: ['status'], properties: { status: { type: 'string', enum: ['active', 'inactive', 'suspended'] } } },
+      }),
+      '/platform/plans': mergePath(
+        ep('get', 'List all SaaS plans for Platform Super Admin', 'Platform Admin', 'platform_super_admin'),
+        ep('post', 'Create SaaS subscription plan (Platform Super Admin)', 'Platform Admin', 'platform_super_admin', { okCode: 201 })
+      ),
+      '/platform/plans/{id}': ep('put', 'Update SaaS subscription plan (Platform Super Admin)', 'Platform Admin', 'platform_super_admin', { parameters: [idParam()] }),
+      '/platform/plans/{id}/status': ep('patch', 'Activate or deactivate SaaS plan', 'Platform Admin', 'platform_super_admin', { parameters: [idParam()] }),
+      '/platform/subscriptions': mergePath(
+        ep('get', 'List subscriptions across all tenants', 'Platform Admin', 'platform_super_admin'),
+        ep('post', 'Assign or provision a tenant subscription', 'Platform Admin', 'platform_super_admin', { okCode: 201 })
+      ),
+      '/platform/subscriptions/{id}/activate': ep('patch', 'Activate a pending subscription request', 'Platform Admin', 'platform_super_admin', { parameters: [idParam()] }),
+      '/platform/subscriptions/{id}/status': ep('patch', 'Update subscription status (active, suspended, cancelled, expired)', 'Platform Admin', 'platform_super_admin', { parameters: [idParam()] }),
+      '/platform/providers': mergePath(
+        ep('get', 'List global booking providers (Platform Super Admin)', 'Platform Admin', 'platform_super_admin'),
+        ep('post', 'Register global booking provider (Platform Super Admin)', 'Platform Admin', 'platform_super_admin', { okCode: 201 })
+      ),
+      '/platform/providers/{id}': ep('put', 'Update global booking provider (Platform Super Admin)', 'Platform Admin', 'platform_super_admin', { parameters: [idParam()] }),
+      '/platform/providers/{id}/status': ep('patch', 'Enable or disable global booking provider', 'Platform Admin', 'platform_super_admin', { parameters: [idParam()] }),
+      '/platform/audit-logs': ep('get', 'List platform and cross-tenant audit logs', 'Platform Admin', 'platform_super_admin', {
+        parameters: [
+          { name: 'scope', in: 'query', schema: { type: 'string', enum: ['platform', 'tenant'] } },
+          { name: 'tenant_id', in: 'query', schema: { type: 'string' } },
+          { name: 'action', in: 'query', schema: { type: 'string' } },
+          { name: 'entity_type', in: 'query', schema: { type: 'string' } },
+        ],
+      }),
 
       // ---------- Auth ----------
       '/auth/login': ep('post', 'Authenticate tenant user and issue JWT', 'Auth', 'public', {
