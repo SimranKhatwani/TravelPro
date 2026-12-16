@@ -805,21 +805,20 @@ export function buildOpenApiSpec() {
         })
       ),
       '/commissions/rules': mergePath(
-        ep('get', 'List commission rules (alias)', 'Financial Management', 'financial_management.view'),
-        ep('post', 'Create commission rule (alias)', 'Financial Management', 'financial_management.create', { okCode: 201, requestBody: { type: 'object' } })
-      ),
-      '/commissions/rules/{id}': ep('put', 'Update commission rule (alias)', 'Financial Management', 'financial_management.edit', {
-        parameters: [idParam()],
-        requestBody: { type: 'object' },
-      }),
-      '/commission-rules': mergePath(
         ep('get', 'List commission calculation rules', 'Financial Management', 'financial_management.view'),
-        ep('post', 'Create commission rule', 'Financial Management', 'financial_management.create', { okCode: 201, requestBody: { type: 'object' } })
+        ep('post', 'Create commission calculation rule', 'Financial Management', 'financial_management.create', { okCode: 201, requestBody: { type: 'object' } })
       ),
-      '/commission-rules/{id}': ep('put', 'Update commission calculation rule', 'Financial Management', 'financial_management.edit', {
+      '/commissions/rules/{id}': ep('put', 'Update commission calculation rule', 'Financial Management', 'financial_management.edit', {
         parameters: [idParam()],
         requestBody: { type: 'object' },
       }),
+      '/commissions/settlements': mergePath(
+        ep('get', 'List commission settlements', 'Financial Management', 'financial_management.view'),
+        ep('post', 'Settle commission partially or fully', 'Financial Management', 'financial_management.approve', {
+          okCode: 201,
+          requestBody: { type: 'object', required: ['commission_id', 'settled_amount'] },
+        })
+      ),
       '/commissions': mergePath(
         ep('get', 'List commissions', 'Financial Management', 'financial_management.view'),
         ep('post', 'Calculate and post commission for booking', 'Financial Management', 'financial_management.create', {
@@ -832,13 +831,6 @@ export function buildOpenApiSpec() {
         parameters: [idParam()],
         requestBody: { type: 'object', required: ['status'], properties: { status: { type: 'string', enum: ['approved', 'cancelled'] }, reason: { type: 'string' } } },
       }),
-      '/commission-settlements': mergePath(
-        ep('get', 'List commission settlements', 'Financial Management', 'financial_management.view'),
-        ep('post', 'Settle commission partially or fully', 'Financial Management', 'financial_management.approve', {
-          okCode: 201,
-          requestBody: { type: 'object', required: ['commission_id', 'amount'] },
-        })
-      ),
 
       // ---------- Accounting & Taxation ----------
       '/accounts': mergePath(

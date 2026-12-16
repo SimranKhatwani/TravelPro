@@ -23,8 +23,8 @@ const QUICK_CREATE_LINKS = [
   { label: 'New Travel Booking', path: '/bookings?new=1', permission: 'travel_operations.create' },
   { label: 'New Sales Invoice', path: '/invoices?new=1', permission: 'sales_purchases.create' },
   { label: 'New Purchase Bill', path: '/bills?new=1', permission: 'sales_purchases.create' },
-  { label: 'Record Receipt / Payment', path: '/receipts?new=1', permission: 'financial_management.create' },
-  { label: 'Record Expense', path: '/expenses?new=1', permission: 'financial_management.create' },
+  { label: 'Record Receipt / Payment', path: '/financial?tab=receipts&new=1', permission: 'financial_management.create' },
+  { label: 'Record Expense', path: '/financial?tab=expenses&new=1', permission: 'financial_management.create' },
   { label: 'Post Journal Entry', path: '/accounting/journal-entries?new=1', permission: 'accounting_taxation.create' },
 ];
 

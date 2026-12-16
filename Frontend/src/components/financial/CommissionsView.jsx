@@ -1,20 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Plus, CheckCircle2, XCircle } from 'lucide-react';
+import { CheckCircle2, Plus, XCircle } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
-import PageHeader from '../../components/ui/PageHeader.jsx';
-import DataTable from '../../components/ui/DataTable.jsx';
-import Modal from '../../components/ui/Modal.jsx';
-import StatusLabel from '../../components/ui/StatusLabel.jsx';
-import { ErrorState } from '../../components/ui/StateBanner.jsx';
+import DataTable from '../ui/DataTable.jsx';
+import Modal from '../ui/Modal.jsx';
+import StatusLabel from '../ui/StatusLabel.jsx';
+import { ErrorState } from '../ui/StateBanner.jsx';
 import { formatINR } from '../../utils/formatters.js';
 
-export default function Commissions() {
+export default function CommissionsView() {
   const { hasPermission, activeBranchId, scopeQuery, showToast } = useERP();
   const canCreate = hasPermission('financial_management.create');
   const canApprove = hasPermission('financial_management.approve');
 
-  const [tab, setTab] = useState('commissions'); // 'commissions' | 'rules'
+  const [tab, setTab] = useState('commissions');
   const [commissions, setCommissions] = useState([]);
   const [rules, setRules] = useState([]);
   const [bookings, setBookings] = useState([]);
@@ -38,7 +37,7 @@ export default function Commissions() {
     try {
       const [cRes, rRes, bRes, eRes, pRes] = await Promise.all([
         api.get('/commissions', scopeQuery()),
-        api.get('/commission-rules').catch(() => ({ data: [] })),
+        api.get('/commissions/rules').catch(() => ({ data: [] })),
         api.get('/bookings', { limit: 100 }).catch(() => ({ data: [] })),
         api.get('/employees', { limit: 100 }).catch(() => ({ data: [] })),
         api.get('/parties', { limit: 100 }).catch(() => ({ data: [] })),
@@ -82,7 +81,7 @@ export default function Commissions() {
     e.preventDefault();
     try {
       if (ruleForm.commission_rule_id) {
-        await api.put(`/commission-rules/${ruleForm.commission_rule_id}`, {
+        await api.put(`/commissions/rules/${ruleForm.commission_rule_id}`, {
           rule_name: ruleForm.rule_name,
           beneficiary_type: ruleForm.beneficiary_type,
           calculation_basis: ruleForm.calculation_basis,
@@ -90,7 +89,7 @@ export default function Commissions() {
         });
         showToast('Commission rule updated');
       } else {
-        await api.post('/commission-rules', {
+        await api.post('/commissions/rules', {
           rule_name: ruleForm.rule_name,
           beneficiary_type: ruleForm.beneficiary_type,
           calculation_basis: ruleForm.calculation_basis,
@@ -109,9 +108,9 @@ export default function Commissions() {
     e.preventDefault();
     if (!settleTarget) return;
     try {
-      await api.post('/commission-settlements', {
+      await api.post('/commissions/settlements', {
         commission_id: settleTarget.commission_id,
-        amount: Number(settleAmount),
+        settled_amount: Number(settleAmount),
       });
       showToast('Commission settlement posted');
       setSettleTarget(null);
@@ -206,51 +205,47 @@ export default function Commissions() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Commissions & Settlements"
-        subtitle="Manage commission rules, calculate booking commissions, settle payouts, and reverse unpaid commissions"
-        actions={
-          canCreate && (
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setRuleForm({ rule_name: '', beneficiary_type: 'employee', calculation_basis: 'percentage_of_selling', rate: 5 });
-                  setRuleModal(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs border border-slate-300 bg-white rounded-md hover:bg-slate-50"
-              >
-                <Plus className="w-3.5 h-3.5" /> New Rule
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setComForm({
-                    booking_id: bookings[0]?.booking_id || '',
-                    commission_rule_id: rules[0]?.commission_rule_id || '',
-                    beneficiaryMode: 'employee',
-                    employee_id: employees[0]?.employee_id || '',
-                    party_id: agents[0]?.party_id || '',
-                    rate: 5,
-                  });
-                  setComModal(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700"
-              >
-                <Plus className="w-3.5 h-3.5" /> Calculate Commission
-              </button>
-            </div>
-          )
-        }
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-2 text-xs font-medium">
+          <button type="button" onClick={() => setTab('commissions')} className={`px-3 py-1.5 rounded-md border ${tab === 'commissions' ? 'bg-teal-50 border-teal-200 text-teal-800' : 'bg-white border-slate-200 text-slate-600'}`}>
+            Commissions ({commissions.length})
+          </button>
+          <button type="button" onClick={() => setTab('rules')} className={`px-3 py-1.5 rounded-md border ${tab === 'rules' ? 'bg-teal-50 border-teal-200 text-teal-800' : 'bg-white border-slate-200 text-slate-600'}`}>
+            Commission Rules ({rules.length})
+          </button>
+        </div>
 
-      <div className="flex gap-2 border-b border-slate-200 text-xs font-medium">
-        <button type="button" onClick={() => setTab('commissions')} className={`px-3 py-2 border-b-2 ${tab === 'commissions' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>
-          Commissions ({commissions.length})
-        </button>
-        <button type="button" onClick={() => setTab('rules')} className={`px-3 py-2 border-b-2 ${tab === 'rules' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>
-          Commission Rules ({rules.length})
-        </button>
+        {canCreate && (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setRuleForm({ rule_name: '', beneficiary_type: 'employee', calculation_basis: 'percentage_of_selling', rate: 5 });
+                setRuleModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs border border-slate-300 bg-white rounded-md hover:bg-slate-50"
+            >
+              <Plus className="w-3.5 h-3.5" /> New Rule
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setComForm({
+                  booking_id: bookings[0]?.booking_id || '',
+                  commission_rule_id: rules[0]?.commission_rule_id || '',
+                  beneficiaryMode: 'employee',
+                  employee_id: employees[0]?.employee_id || '',
+                  party_id: agents[0]?.party_id || '',
+                  rate: 5,
+                });
+                setComModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700"
+            >
+              <Plus className="w-3.5 h-3.5" /> Calculate Commission
+            </button>
+          </div>
+        )}
       </div>
 
       <ErrorState message={error} onRetry={loadData} />
@@ -261,7 +256,6 @@ export default function Commissions() {
         <DataTable data={rules} columns={ruleCols} rowKey="commission_rule_id" loading={loading} searchPlaceholder="Search rule..." searchKeys={['rule_name']} />
       )}
 
-      {/* Create Commission */}
       <Modal open={comModal} onClose={() => setComModal(false)} title="Calculate Booking Commission" size="md">
         <form onSubmit={handleCreateCommission} className="space-y-3 text-xs">
           <div>
@@ -314,7 +308,6 @@ export default function Commissions() {
         </form>
       </Modal>
 
-      {/* Commission Rule Modal */}
       <Modal open={ruleModal} onClose={() => setRuleModal(false)} title={ruleForm.commission_rule_id ? 'Edit Commission Rule' : 'New Commission Rule'} size="sm">
         <form onSubmit={handleSaveRule} className="space-y-3 text-xs">
           <div>
@@ -348,7 +341,6 @@ export default function Commissions() {
         </form>
       </Modal>
 
-      {/* Settlement Modal */}
       <Modal open={Boolean(settleTarget)} onClose={() => setSettleTarget(null)} title={`Settle Commission ${settleTarget?.commission_number || ''}`} size="sm">
         <form onSubmit={handleSettle} className="space-y-3 text-xs">
           <div>Pending Amount: <strong className="font-mono-num">{formatINR(settleTarget?.pending_amount || 0)}</strong></div>

@@ -1,17 +1,14 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
-import PageHeader from '../../components/ui/PageHeader.jsx';
-import DataTable from '../../components/ui/DataTable.jsx';
-import Modal from '../../components/ui/Modal.jsx';
-import StatusLabel from '../../components/ui/StatusLabel.jsx';
-import { ErrorState } from '../../components/ui/StateBanner.jsx';
+import DataTable from '../ui/DataTable.jsx';
+import Modal from '../ui/Modal.jsx';
+import StatusLabel from '../ui/StatusLabel.jsx';
+import { ErrorState } from '../ui/StateBanner.jsx';
 import { PAYMENT_MODES, formatDate, formatINR } from '../../utils/formatters.js';
 
-export default function VendorPayments() {
-  const [searchParams, setSearchParams] = useSearchParams();
+export default function VendorPaymentsView() {
   const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
   const canCreate = hasPermission('financial_management.create');
 
@@ -70,13 +67,6 @@ export default function VendorPayments() {
     loadData();
   }, [activeBranchId]);
 
-  useEffect(() => {
-    if (searchParams.get('new') === '1' && canCreate) {
-      setOpen(true);
-      setSearchParams({}, { replace: true });
-    }
-  }, [searchParams]);
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -117,18 +107,17 @@ export default function VendorPayments() {
   ];
 
   return (
-    <div>
-      <PageHeader
-        title="Vendor & Supplier Payments"
-        subtitle="Settle purchase bills or pay supplier advances with automated Accounts Payable & Bank journal entries"
-        actions={
-          canCreate && (
-            <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700">
-              <Plus className="w-3.5 h-3.5" /> Record Vendor Payment
-            </button>
-          )
-        }
-      />
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs text-slate-600">
+          Settle purchase bills or record supplier advances with automated Accounts Payable &amp; Bank postings.
+        </div>
+        {canCreate && (
+          <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700">
+            <Plus className="w-3.5 h-3.5" /> Record Vendor Payment
+          </button>
+        )}
+      </div>
 
       <ErrorState message={error} onRetry={loadData} />
 

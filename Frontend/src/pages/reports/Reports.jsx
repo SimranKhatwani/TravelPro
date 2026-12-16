@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Download, FileSpreadsheet, FileText, RefreshCw } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
@@ -8,19 +9,34 @@ import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate, formatINR } from '../../utils/formatters.js';
 
 const REPORT_ENDPOINTS = {
-  'profit-loss': { title: 'Profit & Loss Statement', endpoint: '/reports/accounting/profit-loss' },
-  'balance-sheet': { title: 'Balance Sheet', endpoint: '/reports/accounting/balance-sheet' },
-  'trial-balance': { title: 'Trial Balance', endpoint: '/reports/accounting/trial-balance' },
-  'cash-flow': { title: 'Cash Flow Report', endpoint: '/reports/accounting/cash-flow' },
-  sales: { title: 'Sales Register', endpoint: '/reports/sales-register' },
-  purchases: { title: 'Purchase Register', endpoint: '/reports/purchase-register' },
-  bookings: { title: 'Booking Register', endpoint: '/reports/travel/bookings' },
-  outstanding: { title: 'Invoice & Bill Outstanding Report', endpoint: '/reports/invoice-outstanding' },
-  gst: { title: 'GST Summary Report', endpoint: '/reports/tax/gst-summary' },
-  tcs: { title: 'TCS & TDS Summary Report', endpoint: '/reports/tax/tcs-tds-summary' },
+  'profit-loss': { title: 'Profit & Loss Statement', category: 'Financial Statements', endpoint: '/reports/accounting/profit-loss' },
+  'balance-sheet': { title: 'Balance Sheet', category: 'Financial Statements', endpoint: '/reports/accounting/balance-sheet' },
+  'trial-balance': { title: 'Trial Balance', category: 'Financial Statements', endpoint: '/reports/accounting/trial-balance' },
+  'cash-flow': { title: 'Cash Flow Report', category: 'Financial Statements', endpoint: '/reports/accounting/cash-flow' },
+  sales: { title: 'Sales Register', category: 'Operational Registers', endpoint: '/reports/sales-register' },
+  purchases: { title: 'Purchase Register', category: 'Operational Registers', endpoint: '/reports/purchase-register' },
+  bookings: { title: 'Booking Register', category: 'Operational Registers', endpoint: '/reports/travel/bookings' },
+  outstanding: { title: 'Invoice & Bill Outstanding Report', category: 'Operational Registers', endpoint: '/reports/invoice-outstanding' },
+  gst: { title: 'GST Summary Report', category: 'Taxation Schedules', endpoint: '/reports/tax/gst-summary' },
+  tcs: { title: 'TCS & TDS Summary Report', category: 'Taxation Schedules', endpoint: '/reports/tax/tcs-tds-summary' },
 };
 
-export default function Reports({ reportType = 'profit-loss' }) {
+export default function Reports({ reportType: defaultReportType = 'profit-loss' }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const paramType = searchParams.get('type');
+  const resolvedInitial = REPORT_ENDPOINTS[paramType] ? paramType : defaultReportType;
+  const [reportType, setReportType] = useState(resolvedInitial);
+
+  useEffect(() => {
+    if (paramType && REPORT_ENDPOINTS[paramType]) {
+      setReportType(paramType);
+    }
+  }, [paramType]);
+
+  const handleSelectReport = (nextType) => {
+    setReportType(nextType);
+    setSearchParams({ type: nextType }, { replace: true });
+  };
   const { activeBranchId, activeFinancialYear, scopeQuery, hasPermission, showToast } = useERP();
   const canExport = hasPermission('reports.export');
 
@@ -94,6 +110,23 @@ export default function Reports({ reportType = 'profit-loss' }) {
       />
 
       <ErrorState message={error} onRetry={loadReport} />
+
+      <div className="flex flex-wrap gap-1.5 border-b border-slate-200 text-xs font-medium">
+        {Object.entries(REPORT_ENDPOINTS).map(([key, meta]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => handleSelectReport(key)}
+            className={`px-3 py-2 border-b-2 transition-colors ${
+              reportType === key
+                ? 'border-teal-600 text-teal-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            {meta.title.replace(' Statement', '').replace(' Report', '')}
+          </button>
+        ))}
+      </div>
 
       {loading ? (
         <LoadingState label={`Running ${cfg.title} aggregation...`} />

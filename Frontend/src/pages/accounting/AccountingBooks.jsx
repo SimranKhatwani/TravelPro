@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { RefreshCw, CheckCircle2, Plus } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
@@ -17,7 +18,31 @@ const MODE_LABELS = {
   'day-book': 'Day Book (Chronological Journal Register)',
 };
 
-export default function AccountingBooks({ mode = 'general-ledger' }) {
+const BOOK_TABS = [
+  { id: 'general-ledger', label: 'General Ledger' },
+  { id: 'customer-ledger', label: 'Customer Ledger' },
+  { id: 'vendor-ledger', label: 'Vendor Ledger' },
+  { id: 'cash-book', label: 'Cash Book' },
+  { id: 'bank-book', label: 'Bank Book & Recon' },
+  { id: 'day-book', label: 'Day Book' },
+];
+
+export default function AccountingBooks({ mode: initialMode = 'general-ledger' }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const paramBook = searchParams.get('book');
+  const resolvedInitial = BOOK_TABS.some((t) => t.id === paramBook) ? paramBook : initialMode;
+  const [mode, setMode] = useState(resolvedInitial);
+
+  useEffect(() => {
+    if (BOOK_TABS.some((t) => t.id === paramBook)) {
+      setMode(paramBook);
+    }
+  }, [paramBook]);
+
+  const handleSelectBook = (nextBook) => {
+    setMode(nextBook);
+    setSearchParams({ book: nextBook }, { replace: true });
+  };
   const { activeBranchId, activeFinancialYear, scopeQuery, hasPermission, showToast } = useERP();
   const canCreateRecon = hasPermission('accounting_taxation.create');
   const canApproveRecon = hasPermission('accounting_taxation.approve');
@@ -168,6 +193,23 @@ export default function AccountingBooks({ mode = 'general-ledger' }) {
           </div>
         }
       />
+
+      <div className="flex flex-wrap gap-1.5 border-b border-slate-200 text-xs font-medium">
+        {BOOK_TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => handleSelectBook(t.id)}
+            className={`px-3 py-2 border-b-2 transition-colors ${
+              mode === t.id
+                ? 'border-teal-600 text-teal-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
       <ErrorState message={error} onRetry={() => loadBookData()} />
 

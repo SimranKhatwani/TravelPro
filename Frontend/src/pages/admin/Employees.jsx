@@ -18,7 +18,7 @@ const EMPTY_EMP = {
   employment_status: 'active',
 };
 
-export default function EmployeesAgents() {
+export default function Employees() {
   const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
   const canManage = hasPermission('administration.manage');
 

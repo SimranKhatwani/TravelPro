@@ -1,17 +1,14 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
-import PageHeader from '../../components/ui/PageHeader.jsx';
-import DataTable from '../../components/ui/DataTable.jsx';
-import Modal from '../../components/ui/Modal.jsx';
-import StatusLabel from '../../components/ui/StatusLabel.jsx';
-import { ErrorState } from '../../components/ui/StateBanner.jsx';
+import DataTable from '../ui/DataTable.jsx';
+import Modal from '../ui/Modal.jsx';
+import StatusLabel from '../ui/StatusLabel.jsx';
+import { ErrorState } from '../ui/StateBanner.jsx';
 import { EXPENSE_CATEGORIES, PAYMENT_MODES, formatDate, formatINR, round2 } from '../../utils/formatters.js';
 
-export default function Expenses() {
-  const [searchParams, setSearchParams] = useSearchParams();
+export default function ExpensesView({ openNew = false, onConsumeNew }) {
   const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
   const canCreate = hasPermission('financial_management.create');
 
@@ -62,11 +59,11 @@ export default function Expenses() {
   }, [activeBranchId]);
 
   useEffect(() => {
-    if (searchParams.get('new') === '1' && canCreate) {
+    if (openNew && canCreate) {
       setOpen(true);
-      setSearchParams({}, { replace: true });
+      onConsumeNew?.();
     }
-  }, [searchParams]);
+  }, [openNew]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -107,18 +104,17 @@ export default function Expenses() {
   ];
 
   return (
-    <div>
-      <PageHeader
-        title="Operating Expenses"
-        subtitle="Record branch & administrative expenses with automated Input GST (ITC) and Cash/Bank postings"
-        actions={
-          canCreate && (
-            <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700">
-              <Plus className="w-3.5 h-3.5" /> Record Expense
-            </button>
-          )
-        }
-      />
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs text-slate-600">
+          Record branch &amp; administrative expenses with automated Input GST (ITC) and Cash/Bank postings.
+        </div>
+        {canCreate && (
+          <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700">
+            <Plus className="w-3.5 h-3.5" /> Record Expense
+          </button>
+        )}
+      </div>
 
       <ErrorState message={error} onRetry={loadData} />
 

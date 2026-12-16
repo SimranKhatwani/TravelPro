@@ -20,8 +20,6 @@ import bookingProviderRoutes from './routes/bookingProvider.routes.js';
 import bookingRoutes from './routes/booking.routes.js';
 import { createBranchRouter } from './routes/branch.routes.js';
 import commissionRoutes from './routes/commission.routes.js';
-import commissionRuleRoutes from './routes/commissionRule.routes.js';
-import commissionSettlementRoutes from './routes/commissionSettlement.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
 import employeeRoutes from './routes/employee.routes.js';
 import enquiryRoutes from './routes/enquiry.routes.js';
@@ -50,11 +48,36 @@ export function createApp() {
   const app = express();
 
   app.use(createSecurityHeaders());
-  const allowedOrigins = process.env.CORS_ORIGIN || process.env.CLIENT_URL;
+  const envOrigins = [
+    process.env.CORS_ORIGIN,
+    process.env.CLIENT_URL,
+    process.env.TENANT_PORTAL_URL,
+  ]
+    .filter(Boolean)
+    .flatMap((v) => String(v).split(','))
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (process.env.NODE_ENV !== 'production') {
+    envOrigins.push(
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+      'http://localhost:5173',
+      'http://127.0.0.1:5173'
+    );
+  }
+  const allowedOriginSet = new Set(envOrigins);
+
   app.use(
     cors({
-      origin: allowedOrigins ? allowedOrigins.split(',').map((s) => s.trim()) : '*',
+      origin(origin, callback) {
+        if (!origin || allowedOriginSet.size === 0 || allowedOriginSet.has(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error(`Origin ${origin} not allowed by CORS`));
+      },
       credentials: true,
+      exposedHeaders: ['Content-Disposition'],
     })
   );
   app.use(express.json({ limit: '2mb' }));
@@ -128,8 +151,6 @@ export function createApp() {
   app.use('/api/v1/allocations', transactionAllocationRoutes);
   app.use('/api/v1/payments', paymentRoutes);
   app.use('/api/v1/commissions', commissionRoutes);
-  app.use('/api/v1/commission-rules', commissionRuleRoutes);
-  app.use('/api/v1/commission-settlements', commissionSettlementRoutes);
   app.use('/api/v1/journal-entries', journalEntryRoutes);
   app.use('/api/v1/bank-reconciliations', bankReconciliationRoutes);
   app.use('/api/v1/reports', reportRoutes);

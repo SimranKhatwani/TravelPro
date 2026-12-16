@@ -362,14 +362,14 @@ test('Commissions & Integrations: rule edit, commission get/status/reversal, and
   assert.equal(bkgRes.status, 201);
   const bookingId = bkgRes.json.data.booking_id;
 
-  const ruleRes = await ctx.request('POST', '/api/v1/commission-rules', {
+  const ruleRes = await ctx.request('POST', '/api/v1/commissions/rules', {
     token: admin.token,
     body: { rule_name: 'Emp Margin 10%', beneficiary_type: 'employee', calculation_basis: 'percentage_of_margin', rate: 10 },
   });
   assert.equal(ruleRes.status, 201);
   const ruleId = ruleRes.json.data.commission_rule_id;
 
-  const updRule = await ctx.request('PUT', `/api/v1/commission-rules/${ruleId}`, {
+  const updRule = await ctx.request('PUT', `/api/v1/commissions/rules/${ruleId}`, {
     token: admin.token,
     body: { rate: 12 },
   });

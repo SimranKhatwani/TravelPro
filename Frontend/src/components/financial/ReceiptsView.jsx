@@ -1,21 +1,18 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Plus, FileDown } from 'lucide-react';
+import { FileDown, Plus } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
-import PageHeader from '../../components/ui/PageHeader.jsx';
-import DataTable from '../../components/ui/DataTable.jsx';
-import Modal from '../../components/ui/Modal.jsx';
-import StatusLabel from '../../components/ui/StatusLabel.jsx';
-import { ErrorState } from '../../components/ui/StateBanner.jsx';
+import DataTable from '../ui/DataTable.jsx';
+import Modal from '../ui/Modal.jsx';
+import StatusLabel from '../ui/StatusLabel.jsx';
+import { ErrorState } from '../ui/StateBanner.jsx';
 import { PAYMENT_MODES, formatDate, formatINR } from '../../utils/formatters.js';
 
-export default function CustomerReceipts() {
-  const [searchParams, setSearchParams] = useSearchParams();
+export default function ReceiptsView({ openNew = false, onConsumeNew }) {
   const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
   const canCreate = hasPermission('financial_management.create');
 
-  const [tab, setTab] = useState('demo_payments'); // 'demo_payments' | 'transactions'
+  const [tab, setTab] = useState('demo_payments');
   const [payments, setPayments] = useState([]);
   const [txRows, setTxRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -76,11 +73,11 @@ export default function CustomerReceipts() {
   }, [activeBranchId]);
 
   useEffect(() => {
-    if (searchParams.get('new') === '1' && canCreate) {
+    if (openNew && canCreate) {
       setOpen(true);
-      setSearchParams({}, { replace: true });
+      onConsumeNew?.();
     }
-  }, [searchParams]);
+  }, [openNew]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -149,33 +146,29 @@ export default function CustomerReceipts() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Customer Receipts & Demo Payments"
-        subtitle="Track Demo Mode booking payments with official PDF receipts and post direct financial receipts/advances"
-        actions={
-          canCreate && (
-            <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700">
-              <Plus className="w-3.5 h-3.5" /> Record Direct Receipt
-            </button>
-          )
-        }
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-2 text-xs font-medium">
+          <button
+            type="button"
+            onClick={() => setTab('demo_payments')}
+            className={`px-3 py-1.5 rounded-md border ${tab === 'demo_payments' ? 'bg-teal-50 border-teal-200 text-teal-800' : 'bg-white border-slate-200 text-slate-600'}`}
+          >
+            Demo Booking Payments ({payments.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('transactions')}
+            className={`px-3 py-1.5 rounded-md border ${tab === 'transactions' ? 'bg-teal-50 border-teal-200 text-teal-800' : 'bg-white border-slate-200 text-slate-600'}`}
+          >
+            Financial Receipt &amp; Advance Ledger ({txRows.length})
+          </button>
+        </div>
 
-      <div className="flex gap-2 border-b border-slate-200 text-xs font-medium">
-        <button
-          type="button"
-          onClick={() => setTab('demo_payments')}
-          className={`px-3 py-2 border-b-2 ${tab === 'demo_payments' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}
-        >
-          Demo Booking Payments ({payments.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('transactions')}
-          className={`px-3 py-2 border-b-2 ${tab === 'transactions' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}
-        >
-          Financial Receipt &amp; Advance Ledger ({txRows.length})
-        </button>
+        {canCreate && (
+          <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700">
+            <Plus className="w-3.5 h-3.5" /> Record Direct Receipt
+          </button>
+        )}
       </div>
 
       <ErrorState message={error} onRetry={loadData} />

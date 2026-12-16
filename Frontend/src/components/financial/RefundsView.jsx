@@ -2,14 +2,13 @@ import { useEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
-import PageHeader from '../../components/ui/PageHeader.jsx';
-import DataTable from '../../components/ui/DataTable.jsx';
-import Modal from '../../components/ui/Modal.jsx';
-import StatusLabel from '../../components/ui/StatusLabel.jsx';
-import { ErrorState } from '../../components/ui/StateBanner.jsx';
+import DataTable from '../ui/DataTable.jsx';
+import Modal from '../ui/Modal.jsx';
+import StatusLabel from '../ui/StatusLabel.jsx';
+import { ErrorState } from '../ui/StateBanner.jsx';
 import { formatDate, formatINR, round2 } from '../../utils/formatters.js';
 
-export default function Refunds() {
+export default function RefundsView() {
   const { hasPermission, activeBranchId, scopeQuery, showToast } = useERP();
   const canApprove = hasPermission('financial_management.approve');
 
@@ -86,23 +85,22 @@ export default function Refunds() {
   const maxRefundable = selectedPay ? round2(selectedPay.amount - (selectedPay.refunded_amount || 0)) : 0;
 
   return (
-    <div>
-      <PageHeader
-        title="Customer Refunds & Reversals"
-        subtitle="Process partial or full refunds against eligible payments with auditable accounting & allocation reversals"
-        actions={
-          canApprove && (
-            <button
-              type="button"
-              disabled={refundablePayments.length === 0}
-              onClick={() => setOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700 disabled:opacity-50"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Process Payment Refund
-            </button>
-          )
-        }
-      />
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs text-slate-600">
+          Process partial or full refunds against eligible demo payments with auditable journal &amp; allocation reversals.
+        </div>
+        {canApprove && (
+          <button
+            type="button"
+            disabled={refundablePayments.length === 0}
+            onClick={() => setOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700 disabled:opacity-50"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Process Payment Refund
+          </button>
+        )}
+      </div>
 
       <ErrorState message={error} onRetry={loadData} />
 

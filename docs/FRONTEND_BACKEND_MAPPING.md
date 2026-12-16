@@ -30,8 +30,8 @@ This document maps every finalized database entity and SaaS workflow in **Travel
 | **USER** | `User` (`user.model.js`) | `POST /api/v1/auth/*`, `GET/POST/PUT/PATCH/DELETE /api/v1/users*` | `pages/auth/Login.jsx`, `pages/admin/UsersRoles.jsx`, `components/layout/Topbar.jsx` | Complete |
 | **ROLE** | `Role` (`role.model.js`) | `GET/POST/PUT/PATCH/DELETE /api/v1/roles*` | `pages/admin/UsersRoles.jsx` | Complete |
 | **PERMISSION** | `Permission` (`permission.model.js`) | `GET /api/v1/roles/permissions/modules`, `GET/PUT /api/v1/roles/:id/permissions` | `pages/admin/UsersRoles.jsx` | Complete |
-| **PARTY** | `Party` (`party.model.js`) | `GET/POST/PUT /api/v1/parties*` | `pages/masters/Customers.jsx`, `pages/masters/Vendors.jsx` | Complete |
-| **EMPLOYEE** | `Employee` (`employee.model.js`) | `GET/POST/PUT /api/v1/employees*` | `pages/masters/EmployeesAgents.jsx` | Complete |
+| **PARTY** | `Party` (`party.model.js`) | `GET/POST/PUT /api/v1/parties*` | `pages/admin/ContactsDirectory.jsx` | Complete (Note: retained pending migration) |
+| **EMPLOYEE** | `Employee` (`employee.model.js`) | `GET/POST/PUT /api/v1/employees*` | `pages/admin/Employees.jsx` | Complete |
 | **ENQUIRY** | `Enquiry` (`enquiry.model.js`) | `GET/POST/PUT/DELETE /api/v1/enquiries*`, `PATCH /api/v1/enquiries/:id/status` | `pages/travel/Enquiries.jsx` | Complete |
 | **ENQUIRY_ITEM** | `EnquiryItem` (`enquiryItem.model.js`) | `POST/PUT/DELETE /api/v1/enquiries/:id/items*` | `pages/travel/Enquiries.jsx` | Complete |
 | **QUOTATION** | `Quotation` (`quotation.model.js`) | `GET/POST/DELETE /api/v1/quotations*`, `POST /:id/revise`, `PATCH /:id/status`, `POST /:id/convert-to-booking`, `GET /:id/pdf` | `pages/travel/Quotations.jsx` | Complete |
@@ -45,14 +45,14 @@ This document maps every finalized database entity and SaaS workflow in **Travel
 | **PROVIDER_BOOKING** | `ProviderBooking` (`providerBooking.model.js`) | `GET/POST /api/v1/provider-bookings`, `POST /:id/sync`, `POST /:id/cancel` | `pages/travel/Integrations.jsx` | Complete (Sandbox Adapter) |
 | **SALES_INVOICE / ITEMS** | `SalesInvoice`, `SalesInvoiceItem` | `GET/POST/PUT /api/v1/sales-invoices*`, `POST /:id/issue`, `PATCH /:id/cancel`, `GET /:id/pdf` | `pages/billing/SalesInvoices.jsx` | Complete |
 | **PURCHASE_BILL / ITEMS** | `PurchaseBill`, `PurchaseBillItem` | `GET/POST/PUT /api/v1/purchase-bills*`, `POST /:id/issue`, `GET /:id/pdf` | `pages/billing/PurchaseBills.jsx` | Complete |
-| **ADJUSTMENT_NOTE** | `AdjustmentNote` (`adjustmentNote.model.js`) | `GET/POST /api/v1/adjustment-notes` | `pages/billing/CreditNotes.jsx`, `pages/billing/DebitNotes.jsx`, `pages/billing/SalesInvoices.jsx` | Complete |
-| **DEMO_PAYMENT** | `Payment` (`payment.model.js`) | `GET /api/v1/payments`, `POST /initiate`, `POST /:id/process-demo`, `POST /:id/refund`, `GET /:id/receipt-pdf` | `pages/travel/Bookings.jsx`, `pages/transactions/CustomerReceipts.jsx`, `pages/transactions/Refunds.jsx` | Complete (Demo Mode) |
-| **FINANCIAL_TRANSACTION** | `FinancialTransaction` | `GET/POST /api/v1/transactions*`, `GET /summary` | `pages/transactions/CustomerReceipts.jsx`, `VendorPayments.jsx`, `Expenses.jsx`, `Refunds.jsx` | Complete |
-| **TRANSACTION_ALLOCATION** | `TransactionAllocation` | `GET/POST /api/v1/allocations`, auto-reversed on refunds | `pages/transactions/CustomerReceipts.jsx`, `VendorPayments.jsx`, `Refunds.jsx` | Complete |
-| **COMMISSION / RULE / SETTLEMENT** | `CommissionRule`, `Commission`, `CommissionSettlement` | `/api/v1/commission-rules*`, `/api/v1/commissions*`, `/api/v1/commission-settlements` | `pages/transactions/Commissions.jsx` | Complete |
-| **ACCOUNT** | `Account` (`account.model.js`) | `GET/POST/PUT /api/v1/accounts*` | `pages/masters/ChartOfAccounts.jsx`, `pages/accounting/AccountingBooks.jsx` | Complete |
+| **ADJUSTMENT_NOTE** | `AdjustmentNote` (`adjustmentNote.model.js`) | `GET/POST /api/v1/adjustment-notes` | `pages/billing/AdjustmentNotes.jsx`, `pages/billing/SalesInvoices.jsx` | Complete |
+| **DEMO_PAYMENT** | `Payment` (`payment.model.js`) | `GET /api/v1/payments`, `POST /initiate`, `POST /:id/process-demo`, `POST /:id/refund`, `GET /:id/receipt-pdf` | `pages/travel/Bookings.jsx`, `pages/financial/FinancialManagement.jsx` | Complete (Demo Mode) |
+| **FINANCIAL_TRANSACTION** | `FinancialTransaction` | `GET/POST /api/v1/transactions*`, `GET /summary` | `pages/financial/FinancialManagement.jsx` (`components/financial/*`) | Complete |
+| **TRANSACTION_ALLOCATION** | `TransactionAllocation` | `GET/POST /api/v1/allocations`, auto-reversed on refunds | `pages/financial/FinancialManagement.jsx` | Complete |
+| **COMMISSION / RULE / SETTLEMENT** | `CommissionRule`, `Commission`, `CommissionSettlement` | `/api/v1/commissions*` (`/rules`, `/settlements`) | `pages/financial/FinancialManagement.jsx` (`CommissionsView.jsx`) | Complete |
+| **ACCOUNT** | `Account` (`account.model.js`) | `GET/POST/PUT /api/v1/accounts*` | `pages/accounting/ChartOfAccounts.jsx`, `pages/accounting/AccountingBooks.jsx` | Complete |
 | **JOURNAL_ENTRY / LINE** | `JournalEntry`, `JournalLine` | `GET/POST/PUT /api/v1/journal-entries*`, `POST /:id/post`, `POST /:id/reverse` | `pages/accounting/JournalEntries.jsx`, `pages/accounting/AccountingBooks.jsx` | Complete |
-| **BANK_RECONCILIATION / ITEMS** | `BankReconciliation`, `ReconciliationItem` | `GET/POST /api/v1/bank-reconciliations*`, `PATCH /:id/items/:itemId/match`, `POST /:id/complete` | `pages/accounting/AccountingBooks.jsx` (`bank-book` mode) | Complete |
+| **BANK_RECONCILIATION / ITEMS** | `BankReconciliation`, `ReconciliationItem` | `GET/POST /api/v1/bank-reconciliations*`, `PATCH /:id/items/:itemId/match`, `POST /:id/complete` | `pages/accounting/AccountingBooks.jsx` (`?book=bank-book`) | Complete |
 | **SETTING** | `Setting` (`setting.model.js`) | `GET/PUT /api/v1/settings` | `pages/admin/SettingsPage.jsx` | Complete |
 | **NOTIFICATION** | `Notification` (`notification.model.js`) | `GET /api/v1/notifications`, `POST /dispatch`, `PATCH /:id/read`, `PATCH /read-all` | `pages/admin/NotificationsLogs.jsx`, `components/layout/Topbar.jsx` | Complete |
 | **AUDIT_LOG** | `AuditLog` (`auditLog.model.js`) | `GET /api/v1/audit-logs`, `GET /api/v1/platform/audit-logs` | `pages/admin/NotificationsLogs.jsx`, `pages/superadmin/AuditLogs.jsx` | Complete |

@@ -272,7 +272,7 @@ export default function Dashboard() {
                   <span className="text-sm font-semibold text-slate-900">Recent Posted Financial Transactions</span>
                   <button
                     type="button"
-                    onClick={() => navigate('/receipts')}
+                    onClick={() => navigate('/financial?tab=receipts')}
                     className="text-xs text-teal-700 hover:underline"
                   >
                     View ledger
