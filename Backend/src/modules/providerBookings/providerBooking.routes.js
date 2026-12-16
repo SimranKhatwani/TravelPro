@@ -7,6 +7,7 @@ import { enforceTenantAccess } from '../../middlewares/tenantAccess.js';
 import { validateObjectId } from '../../middlewares/validateObjectId.js';
 import { PLAN_FEATURES } from '../subscriptions/subscription.service.js';
 import {
+  cancelExternalProviderBooking,
   createExternalProviderBooking,
   listProviderBookings,
   syncProviderBooking,
@@ -63,6 +64,25 @@ router.post(
         tenantId: req.user.tenant_id,
         providerBookingId: req.params.id,
         actorUserId: req.user.user_id,
+      });
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/:id/cancel',
+  validateObjectId('id'),
+  authorizePermission(MODULES.BOOKING_INTEGRATIONS, ACTIONS.MANAGE),
+  async (req, res, next) => {
+    try {
+      const result = await cancelExternalProviderBooking({
+        tenantId: req.user.tenant_id,
+        providerBookingId: req.params.id,
+        actorUserId: req.user.user_id,
+        reason: req.body?.reason || '',
       });
       res.status(200).json({ success: true, data: result });
     } catch (err) {

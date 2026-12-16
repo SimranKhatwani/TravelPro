@@ -13,6 +13,8 @@ import {
 import { withTransaction } from '../../utils/withTransaction.js';
 import { recordAuditLog } from '../auditLogs/auditLog.service.js';
 import { createNotification } from '../notifications/notification.service.js';
+import { dispatchChannelNotifications } from '../notifications/notificationDelivery.service.js';
+import { Party } from '../parties/party.model.js';
 import { getOrCreateTenantSettings } from '../settings/setting.service.js';
 import { TravelDocument } from '../travelDocuments/travelDocument.model.js';
 import { Booking } from './booking.model.js';
@@ -197,11 +199,37 @@ export async function createBooking({ tenantId, branchScope, actorUserId, payloa
       session,
     });
 
-    return {
+    const createdPayload = {
       ...booking.toJSON(),
       services: createdServices.map((s) => s.toJSON()),
       passengers: createdPassengers.map((p) => p.toJSON()),
+      _partyEmail: party.email,
+      _partyPhone: party.phone,
+      _partyName: party.party_name,
     };
+    return createdPayload;
+  }).then(async (res) => {
+    const { _partyEmail, _partyPhone, _partyName, ...cleanBooking } = res;
+    if (cleanBooking.booking_status === 'confirmed') {
+      await dispatchChannelNotifications({
+        tenantId,
+        branchId: cleanBooking.branch_id,
+        module: 'travel_operations',
+        templateKey: 'booking_confirmed',
+        eventKey: `booking_confirmed:${cleanBooking.booking_id}`,
+        recipientEmail: _partyEmail || '',
+        recipientPhone: _partyPhone || '',
+        entityType: 'Booking',
+        entityId: cleanBooking.booking_id,
+        data: {
+          booking_number: cleanBooking.booking_number,
+          customer_name: _partyName,
+          destination: cleanBooking.destination,
+          total_amount: cleanBooking.total_amount,
+        },
+      }).catch(() => null);
+    }
+    return cleanBooking;
   });
 }
 
@@ -306,6 +334,32 @@ export async function updateBookingStatus({
     entityId: booking._id,
     summary: `Booking ${booking.booking_number} status updated to ${status}`,
   });
+
+  const party = await Party.findOne({ _id: booking.party_id, tenant_id: toObjectId(tenantId) });
+  const tplKey =
+    status === 'cancelled'
+      ? 'booking_cancelled'
+      : status === 'confirmed'
+        ? 'booking_confirmed'
+        : 'booking_status_updated';
+  await dispatchChannelNotifications({
+    tenantId,
+    branchId: booking.branch_id,
+    module: 'travel_operations',
+    templateKey: tplKey,
+    eventKey: `booking_status:${booking._id}:${status}`,
+    recipientEmail: party?.email || '',
+    recipientPhone: party?.phone || '',
+    entityType: 'Booking',
+    entityId: booking._id,
+    data: {
+      booking_number: booking.booking_number,
+      customer_name: party?.party_name || '',
+      destination: booking.destination,
+      total_amount: booking.total_amount,
+      status,
+    },
+  }).catch(() => null);
 
   return booking.toJSON();
 }

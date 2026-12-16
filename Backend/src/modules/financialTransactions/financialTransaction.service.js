@@ -41,7 +41,7 @@ function resolvePrefixKey(type) {
   }
 }
 
-async function postTransactionJournal(tx, actorUserId, session) {
+async function postTransactionJournal(tx, actorUserId, { refundAgainstAr = false } = {}, session = null) {
   const bankAccId = tx.account_id;
   const total = tx.total_amount;
   const partyId = tx.party_id;
@@ -90,8 +90,9 @@ async function postTransactionJournal(tx, actorUserId, session) {
     }
   } else if (tx.transaction_type === 'refund') {
     voucherType = 'Refund';
+    const debitAccountCode = refundAgainstAr ? '1101' : '5007';
     lines = [
-      { account_code: '5007', debit_amount: total, credit_amount: 0, description: `Refund ${tx.transaction_number}`, party_id: partyId },
+      { account_code: debitAccountCode, debit_amount: total, credit_amount: 0, description: `Refund ${tx.transaction_number}`, party_id: partyId },
       { account_id: bankAccId, debit_amount: 0, credit_amount: total, description: tx.description || tx.transaction_number },
     ];
   }
@@ -110,11 +111,16 @@ async function postTransactionJournal(tx, actorUserId, session) {
   });
 }
 
-export async function createFinancialTransaction({
+/**
+ * Create a FinancialTransaction, optionally apply allocations, and post its balanced journal
+ * inside an existing Mongoose session.
+ */
+export async function createFinancialTransactionInSession({
   tenantId,
-  branchScope,
+  branchScope = null,
   actorUserId,
   payload = {},
+  session = null,
 }) {
   const {
     transaction_type,
@@ -126,6 +132,7 @@ export async function createFinancialTransaction({
     amount,
     tax_amount = 0,
     allocations = [],
+    refund_against_ar = false,
   } = payload;
 
   const validTypes = ['receipt', 'payment', 'expense', 'refund', 'advance_received', 'advance_paid'];
@@ -141,121 +148,140 @@ export async function createFinancialTransaction({
     throw new AppError(`party_id is required for ${transaction_type}`, 400, 'VALIDATION_ERROR');
   }
 
-  return withTransaction(async (session) => {
-    let party = null;
-    if (party_id) {
-      party = await validatePartyRef(tenantId, party_id, null, session);
+  let party = null;
+  if (party_id) {
+    party = await validatePartyRef(tenantId, party_id, null, session);
+  }
+
+  const branch = await validateBranchRef(tenantId, branch_id, branchScope, session);
+
+  let booking = null;
+  if (booking_id) {
+    if (!isValidObjectId(booking_id)) {
+      throw new AppError('Invalid booking_id format', 400, 'INVALID_OBJECT_ID');
     }
+    const bq = Booking.findOne({ _id: toObjectId(booking_id), tenant_id: toObjectId(tenantId) });
+    if (session) bq.session(session);
+    booking = await bq;
+    if (!booking) throw new AppError('Booking not found in this tenant', 404, 'BOOKING_NOT_FOUND');
+  }
 
-    const branch = await validateBranchRef(tenantId, branch_id, branchScope, session);
-
-    let booking = null;
-    if (booking_id) {
-      if (!isValidObjectId(booking_id)) {
-        throw new AppError('Invalid booking_id format', 400, 'INVALID_OBJECT_ID');
-      }
-      const bq = Booking.findOne({ _id: toObjectId(booking_id), tenant_id: toObjectId(tenantId) });
-      if (session) bq.session(session);
-      booking = await bq;
-      if (!booking) throw new AppError('Booking not found in this tenant', 404, 'BOOKING_NOT_FOUND');
+  let cashBankAccount = null;
+  if (account_id) {
+    if (!isValidObjectId(account_id)) {
+      throw new AppError('Invalid account_id format', 400, 'INVALID_OBJECT_ID');
     }
-
-    let cashBankAccount = null;
-    if (account_id) {
-      if (!isValidObjectId(account_id)) {
-        throw new AppError('Invalid account_id format', 400, 'INVALID_OBJECT_ID');
-      }
-      const aq = Account.findOne({
-        _id: toObjectId(account_id),
-        tenant_id: toObjectId(tenantId),
-        status: 'active',
-      });
-      if (session) aq.session(session);
-      cashBankAccount = await aq;
-      if (!cashBankAccount) {
-        throw new AppError('Cash/Bank account not found in this tenant', 400, 'INVALID_ACCOUNT_REFERENCE');
-      }
-    } else {
-      const defaultCode = payment_mode === 'Cash' ? '1001' : '1002';
-      cashBankAccount = await resolveSystemAccount(tenantId, defaultCode, session);
-    }
-
-    const settings = await getOrCreateTenantSettings(tenantId);
-    const { key, fallback } = resolvePrefixKey(transaction_type);
-    const prefix = settings.number_prefixes?.[key] || fallback;
-    const txNumber = await generateDocumentNumber(tenantId, key, prefix, session);
-
-    const isAllocatable = ['receipt', 'payment', 'advance_received', 'advance_paid'].includes(
-      transaction_type
-    );
-    const createOpts = session ? { session } : undefined;
-
-    const [tx] = await FinancialTransaction.create(
-      [
-        {
-          tenant_id: toObjectId(tenantId),
-          branch_id: branch ? branch._id : booking?.branch_id || null,
-          transaction_number: txNumber,
-          transaction_type,
-          party_id: party ? party._id : null,
-          booking_id: booking ? booking._id : null,
-          transaction_date: payload.transaction_date || new Date(),
-          payment_mode,
-          account_id: cashBankAccount._id,
-          expense_category: payload.expense_category || '',
-          amount: baseAmt,
-          tax_amount: taxAmt,
-          total_amount: totalAmt,
-          allocated_amount: 0,
-          unallocated_amount: isAllocatable ? totalAmt : 0,
-          reference_number: payload.reference_number || '',
-          description: payload.description || '',
-          status: 'posted',
-          created_by: toObjectId(actorUserId),
-          approved_by: toObjectId(actorUserId),
-        },
-      ],
-      createOpts
-    );
-
-    const createdAllocations = [];
-    if (Array.isArray(allocations) && allocations.length > 0) {
-      for (const alloc of allocations) {
-        const targetType =
-          alloc.target_type || (alloc.target_invoice_id ? 'SalesInvoice' : 'PurchaseBill');
-        const targetId = alloc.target_invoice_id || alloc.target_bill_id;
-        const createdAlloc = await applyAllocationInSession({
-          tenantId,
-          transaction: tx,
-          targetType,
-          targetId,
-          allocatedAmount: alloc.allocated_amount,
-          actorUserId,
-          session,
-        });
-        createdAllocations.push(createdAlloc.toJSON());
-      }
-    }
-
-    const journal = await postTransactionJournal(tx, actorUserId, session);
-
-    await recordAuditLog({
-      tenantId,
-      branchId: tx.branch_id,
-      userId: actorUserId,
-      module: 'financial_management',
-      action: `create_${transaction_type}`,
-      entityType: 'FinancialTransaction',
-      entityId: tx._id,
-      summary: `Posted ${transaction_type} ${tx.transaction_number} for ${tx.total_amount}`,
-      session,
+    const aq = Account.findOne({
+      _id: toObjectId(account_id),
+      tenant_id: toObjectId(tenantId),
+      status: 'active',
     });
+    if (session) aq.session(session);
+    cashBankAccount = await aq;
+    if (!cashBankAccount) {
+      throw new AppError('Cash/Bank account not found in this tenant', 400, 'INVALID_ACCOUNT_REFERENCE');
+    }
+  } else {
+    const defaultCode = payment_mode === 'Cash' ? '1001' : '1002';
+    cashBankAccount = await resolveSystemAccount(tenantId, defaultCode, session);
+  }
 
-    return {
+  const settings = await getOrCreateTenantSettings(tenantId);
+  const { key, fallback } = resolvePrefixKey(transaction_type);
+  const prefix = settings.number_prefixes?.[key] || fallback;
+  const txNumber = await generateDocumentNumber(tenantId, key, prefix, session);
+
+  const isAllocatable = ['receipt', 'payment', 'advance_received', 'advance_paid'].includes(
+    transaction_type
+  );
+  const createOpts = session ? { session } : undefined;
+
+  const [tx] = await FinancialTransaction.create(
+    [
+      {
+        tenant_id: toObjectId(tenantId),
+        branch_id: branch ? branch._id : booking?.branch_id || null,
+        transaction_number: txNumber,
+        transaction_type,
+        party_id: party ? party._id : null,
+        booking_id: booking ? booking._id : null,
+        transaction_date: payload.transaction_date || new Date(),
+        payment_mode,
+        account_id: cashBankAccount._id,
+        expense_category: payload.expense_category || '',
+        amount: baseAmt,
+        tax_amount: taxAmt,
+        total_amount: totalAmt,
+        allocated_amount: 0,
+        unallocated_amount: isAllocatable ? totalAmt : 0,
+        reference_number: payload.reference_number || '',
+        description: payload.description || '',
+        status: 'posted',
+        created_by: toObjectId(actorUserId),
+        approved_by: toObjectId(actorUserId),
+      },
+    ],
+    createOpts
+  );
+
+  const createdAllocations = [];
+  if (Array.isArray(allocations) && allocations.length > 0) {
+    for (const alloc of allocations) {
+      const targetType =
+        alloc.target_type || (alloc.target_invoice_id ? 'SalesInvoice' : 'PurchaseBill');
+      const targetId = alloc.target_invoice_id || alloc.target_bill_id;
+      const createdAlloc = await applyAllocationInSession({
+        tenantId,
+        transaction: tx,
+        targetType,
+        targetId,
+        allocatedAmount: alloc.allocated_amount,
+        actorUserId,
+        session,
+      });
+      createdAllocations.push(createdAlloc.toJSON());
+    }
+  }
+
+  const journal = await postTransactionJournal(tx, actorUserId, { refundAgainstAr: refund_against_ar }, session);
+
+  await recordAuditLog({
+    tenantId,
+    branchId: tx.branch_id,
+    userId: actorUserId,
+    module: 'financial_management',
+    action: `create_${transaction_type}`,
+    entityType: 'FinancialTransaction',
+    entityId: tx._id,
+    summary: `Posted ${transaction_type} ${tx.transaction_number} for ${tx.total_amount}`,
+    session,
+  });
+
+  return {
+    transactionDoc: tx,
+    transaction: {
       ...tx.toJSON(),
       allocations: createdAllocations,
       journal: journal.entry,
-    };
+    },
+  };
+}
+
+export async function createFinancialTransaction({
+  tenantId,
+  branchScope,
+  actorUserId,
+  payload = {},
+}) {
+  return withTransaction(async (session) => {
+    const result = await createFinancialTransactionInSession({
+      tenantId,
+      branchScope,
+      actorUserId,
+      payload,
+      session,
+    });
+    return result.transaction;
   });
 }
 

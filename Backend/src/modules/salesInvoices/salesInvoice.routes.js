@@ -6,6 +6,7 @@ import { enforceBranchAccess } from '../../middlewares/branchAccess.js';
 import { enforceTenantAccess } from '../../middlewares/tenantAccess.js';
 import { validateObjectId } from '../../middlewares/validateObjectId.js';
 import {
+  buildSalesInvoicePdf,
   createSalesInvoice,
   getSalesInvoiceById,
   issueDraftSalesInvoice,
@@ -45,6 +46,26 @@ router.get(
         queryParams: req.query,
       });
       res.status(200).json({ success: true, data: result.items, pagination: result.pagination });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get(
+  '/:id/pdf',
+  validateObjectId('id'),
+  authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.VIEW),
+  async (req, res, next) => {
+    try {
+      const { buffer, filename } = await buildSalesInvoicePdf({
+        tenantId: req.user.tenant_id,
+        invoiceId: req.params.id,
+        branchScope: req.branchScope || null,
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.status(200).send(buffer);
     } catch (err) {
       next(err);
     }

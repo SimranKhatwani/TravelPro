@@ -121,3 +121,29 @@ export async function searchProviderAvailability({ tenantId, integrationId, crit
     throw err;
   }
 }
+
+export async function testTenantIntegration({ tenantId, integrationId }) {
+  const integration = await CompanyIntegration.findOne({
+    _id: toObjectId(integrationId),
+    tenant_id: toObjectId(tenantId),
+  })
+    .select('+credentials_encrypted')
+    .populate('provider_id');
+
+  if (!integration) throw new AppError('Integration not found', 404, 'INTEGRATION_NOT_FOUND');
+
+  const credentials = decryptCredentials(integration.credentials_encrypted);
+  const adapter = resolveProviderAdapter(integration.provider_id, integration.configuration);
+
+  try {
+    const result = await adapter.testConnection(credentials);
+    integration.last_error = '';
+    await integration.save();
+    return result;
+  } catch (err) {
+    integration.last_error = err.message;
+    integration.status = 'error';
+    await integration.save();
+    throw err;
+  }
+}

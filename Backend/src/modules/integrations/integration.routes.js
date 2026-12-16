@@ -10,6 +10,7 @@ import {
   configureIntegration,
   listIntegrations,
   searchProviderAvailability,
+  testTenantIntegration,
   toggleIntegrationStatus,
 } from './integration.service.js';
 
@@ -64,6 +65,23 @@ router.patch(
         status: req.body?.status,
       });
       res.status(200).json({ success: true, data: integration });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/:id/test',
+  validateObjectId('id'),
+  authorizePermission(MODULES.BOOKING_INTEGRATIONS, ACTIONS.MANAGE),
+  async (req, res, next) => {
+    try {
+      const result = await testTenantIntegration({
+        tenantId: req.user.tenant_id,
+        integrationId: req.params.id,
+      });
+      res.status(200).json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

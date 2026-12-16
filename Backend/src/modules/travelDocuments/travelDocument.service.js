@@ -1,19 +1,14 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { AppError } from '../../utils/AppError.js';
 import { isValidObjectId, sameObjectId, toObjectId } from '../../utils/objectId.js';
+import {
+  ALLOWED_DOCUMENT_MIME_TYPES,
+  buildTenantStorageKey,
+  getStorageProvider,
+} from '../../utils/storageProvider.js';
 import { recordAuditLog } from '../auditLogs/auditLog.service.js';
 import { Booking } from '../bookings/booking.model.js';
 import { BookingPassenger } from '../bookings/bookingPassenger.model.js';
 import { TravelDocument } from './travelDocument.model.js';
-
-export const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads', 'documents');
-
-export function ensureTenantUploadDir(tenantId) {
-  const dir = path.join(UPLOADS_ROOT, String(tenantId));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
 
 export async function createTravelDocument({
   tenantId,
@@ -56,10 +51,34 @@ export async function createTravelDocument({
     passengerIdObj = pax._id;
   }
 
-  const fileUrl = file
-    ? `/uploads/documents/${String(tenantId)}/${file.filename}`
-    : payload.file_url;
-  const fileName = file ? file.originalname : payload.file_name;
+  let storageProviderName = 'external';
+  let storageKey = '';
+  let fileUrl = payload.file_url || '';
+  let fileName = payload.file_name || '';
+  let mimeType = payload.mime_type || 'application/octet-stream';
+  let fileSize = Number(payload.file_size || 0);
+
+  if (file) {
+    if (!ALLOWED_DOCUMENT_MIME_TYPES.has(file.mimetype)) {
+      throw new AppError(
+        `Unsupported document MIME type: ${file.mimetype}`,
+        400,
+        'UNSUPPORTED_FILE_TYPE'
+      );
+    }
+    const provider = getStorageProvider();
+    storageKey = buildTenantStorageKey(tenantId, file.originalname);
+    await provider.putObject({
+      storageKey,
+      buffer: file.buffer,
+      mimeType: file.mimetype,
+    });
+    storageProviderName = provider.name;
+    fileName = file.originalname;
+    mimeType = file.mimetype;
+    fileSize = file.size;
+    fileUrl = `/api/v1/travel-documents/stored/${storageKey}`;
+  }
 
   if (!fileUrl || !fileName) {
     throw new AppError(
@@ -76,14 +95,21 @@ export async function createTravelDocument({
     passenger_id: passengerIdObj,
     document_type,
     file_name: fileName,
-    mime_type: file ? file.mimetype : payload.mime_type || 'application/octet-stream',
-    file_size: file ? file.size : Number(payload.file_size || 0),
+    mime_type: mimeType,
+    file_size: fileSize,
     file_url: fileUrl,
+    storage_provider: storageProviderName,
+    storage_key: storageKey,
     issue_date: issue_date || null,
     expiry_date: expiry_date || null,
     uploaded_by: toObjectId(actorUserId),
     status: payload.status || 'pending',
   });
+
+  if (file) {
+    doc.file_url = `/api/v1/travel-documents/${doc._id}/download`;
+    await doc.save();
+  }
 
   await recordAuditLog({
     tenantId,
@@ -93,7 +119,7 @@ export async function createTravelDocument({
     action: 'upload_travel_document',
     entityType: 'TravelDocument',
     entityId: doc._id,
-    summary: `Uploaded ${doc.document_type} document for booking ${booking.booking_number}`,
+    summary: `Uploaded ${doc.document_type} document (${storageProviderName}) for booking ${booking.booking_number}`,
   });
 
   return doc.toJSON();
@@ -127,6 +153,21 @@ export async function getTravelDocumentById({ tenantId, documentId, branchScope 
   return doc;
 }
 
+export async function downloadTravelDocumentBuffer({ tenantId, documentId, branchScope }) {
+  const doc = await getTravelDocumentById({ tenantId, documentId, branchScope });
+  if (!doc.storage_key || doc.storage_provider === 'external') {
+    throw new AppError('Document is stored externally or missing storage key', 404, 'FILE_NOT_FOUND');
+  }
+
+  const provider = getStorageProvider(doc.storage_provider);
+  const buffer = await provider.getObjectBuffer(doc.storage_key);
+  return {
+    buffer,
+    fileName: doc.file_name,
+    mimeType: doc.mime_type || 'application/octet-stream',
+  };
+}
+
 export async function updateTravelDocumentStatus({
   tenantId,
   documentId,
@@ -158,11 +199,9 @@ export async function updateTravelDocumentStatus({
 export async function deleteTravelDocument({ tenantId, documentId, branchScope, actorUserId }) {
   const doc = await getTravelDocumentById({ tenantId, documentId, branchScope });
 
-  if (doc.file_url && doc.file_url.startsWith('/uploads/documents/')) {
-    const absPath = path.resolve(process.cwd(), doc.file_url.replace(/^\//, ''));
-    if (absPath.startsWith(UPLOADS_ROOT) && fs.existsSync(absPath)) {
-      fs.unlinkSync(absPath);
-    }
+  if (doc.storage_key && doc.storage_provider !== 'external') {
+    const provider = getStorageProvider(doc.storage_provider);
+    await provider.deleteObject(doc.storage_key);
   }
 
   await TravelDocument.deleteOne({ _id: doc._id, tenant_id: toObjectId(tenantId) });

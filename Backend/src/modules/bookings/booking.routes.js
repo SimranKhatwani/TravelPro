@@ -5,6 +5,7 @@ import { authorizePermission } from '../../middlewares/authorizePermission.js';
 import { enforceBranchAccess } from '../../middlewares/branchAccess.js';
 import { enforceTenantAccess } from '../../middlewares/tenantAccess.js';
 import { validateObjectId } from '../../middlewares/validateObjectId.js';
+import { listBookingPayments } from '../payments/payment.service.js';
 import {
   addBookingPassenger,
   addBookingService,
@@ -68,6 +69,24 @@ router.get(
         branchScope: req.branchScope || null,
       });
       res.status(200).json({ success: true, data: booking });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get(
+  '/:id/payments',
+  validateObjectId('id'),
+  authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.VIEW),
+  async (req, res, next) => {
+    try {
+      const result = await listBookingPayments({
+        tenantId: req.user.tenant_id,
+        bookingId: req.params.id,
+        branchScope: req.branchScope || null,
+      });
+      res.status(200).json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

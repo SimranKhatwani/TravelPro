@@ -1,5 +1,7 @@
 import { Router } from 'express';
+import { ACTIONS, MODULES } from '../../constants/permissions.js';
 import { authenticate } from '../../middlewares/authenticate.js';
+import { authorizePermission } from '../../middlewares/authorizePermission.js';
 import { enforceBranchAccess } from '../../middlewares/branchAccess.js';
 import { enforceTenantAccess } from '../../middlewares/tenantAccess.js';
 import { validateObjectId } from '../../middlewares/validateObjectId.js';
@@ -8,6 +10,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from './notification.service.js';
+import { dispatchChannelNotifications } from './notificationDelivery.service.js';
 
 const router = Router();
 
@@ -26,6 +29,31 @@ router.get('/', async (req, res, next) => {
     next(err);
   }
 });
+
+router.post(
+  '/dispatch',
+  authorizePermission(MODULES.ADMINISTRATION, ACTIONS.MANAGE),
+  async (req, res, next) => {
+    try {
+      const results = await dispatchChannelNotifications({
+        tenantId: req.user.tenant_id,
+        branchId: req.branchScope || req.body?.branch_id || null,
+        module: req.body?.module || 'administration',
+        templateKey: req.body?.template_key || 'custom',
+        eventKey: req.body?.event_key || null,
+        recipientEmail: req.body?.recipient_email || '',
+        recipientPhone: req.body?.recipient_phone || '',
+        entityType: req.body?.entity_type || 'Notification',
+        entityId: req.body?.entity_id || '',
+        data: req.body?.data || { title: req.body?.title, message: req.body?.message },
+        channels: req.body?.channels || ['email', 'sms'],
+      });
+      res.status(201).json({ success: true, data: results });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 router.patch('/read-all', async (req, res, next) => {
   try {

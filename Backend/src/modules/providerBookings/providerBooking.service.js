@@ -32,6 +32,20 @@ export async function createExternalProviderBooking({ tenantId, actorUserId, pay
     throw new AppError('Booking not found in this tenant', 404, 'BOOKING_NOT_FOUND');
   }
 
+  const existingSynced = await ProviderBooking.findOne({
+    tenant_id: toObjectId(tenantId),
+    booking_id: booking._id,
+    provider_id: integration.provider_id._id,
+    sync_status: 'synced',
+  });
+  if (existingSynced) {
+    throw new AppError(
+      `Booking ${booking.booking_number} already has an active external booking (${existingSynced.external_reference}) with ${integration.provider_id.provider_name}`,
+      409,
+      'DUPLICATE_PROVIDER_BOOKING'
+    );
+  }
+
   const credentials = decryptCredentials(integration.credentials_encrypted);
   const adapter = resolveProviderAdapter(integration.provider_id, integration.configuration);
 
@@ -169,4 +183,58 @@ export async function listProviderBookings({ tenantId, queryParams = {} }) {
     .populate('booking_id', 'booking_number booking_status')
     .sort({ createdAt: -1 });
   return items.map((i) => i.toJSON());
+}
+
+export async function cancelExternalProviderBooking({
+  tenantId,
+  providerBookingId,
+  actorUserId,
+  reason = '',
+}) {
+  const record = await ProviderBooking.findOne({
+    _id: toObjectId(providerBookingId),
+    tenant_id: toObjectId(tenantId),
+  });
+  if (!record) {
+    throw new AppError('Provider booking not found', 404, 'PROVIDER_BOOKING_NOT_FOUND');
+  }
+  if (record.sync_status === 'cancelled') {
+    throw new AppError('Provider booking is already cancelled', 400, 'ALREADY_CANCELLED');
+  }
+
+  const integration = await CompanyIntegration.findOne({
+    _id: record.integration_id,
+    tenant_id: toObjectId(tenantId),
+  })
+    .select('+credentials_encrypted')
+    .populate('provider_id');
+
+  if (!integration || integration.status !== 'active') {
+    throw new AppError('Active integration not found for cancellation', 404, 'INTEGRATION_NOT_FOUND');
+  }
+
+  const credentials = decryptCredentials(integration.credentials_encrypted);
+  const adapter = resolveProviderAdapter(integration.provider_id, integration.configuration);
+  const cancelRes = await adapter.cancelExternalBooking({
+    providerBooking: record,
+    credentials,
+    reason,
+  });
+
+  record.sync_status = 'cancelled';
+  record.response_metadata = cancelRes;
+  record.last_sync_at = new Date();
+  await record.save();
+
+  await recordAuditLog({
+    tenantId,
+    userId: actorUserId,
+    module: 'booking_integrations',
+    action: 'cancel_provider_booking',
+    entityType: 'ProviderBooking',
+    entityId: record._id,
+    summary: `Cancelled external booking ${record.external_reference}`,
+  });
+
+  return record.toJSON();
 }

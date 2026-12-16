@@ -1,0 +1,598 @@
+import crypto from 'node:crypto';
+import { AppError } from '../../utils/AppError.js';
+import { assertPositiveAmount, round2 } from '../../utils/numbers.js';
+import { isValidObjectId, sameObjectId, toObjectId } from '../../utils/objectId.js';
+import { generatePaymentReceiptPdf } from '../../utils/pdfGenerator.js';
+import { generateDocumentNumber } from '../../utils/sequence.js';
+import { withTransaction } from '../../utils/withTransaction.js';
+import { recordAuditLog } from '../auditLogs/auditLog.service.js';
+import { Booking } from '../bookings/booking.model.js';
+import { Branch } from '../branches/branch.model.js';
+import { createFinancialTransactionInSession } from '../financialTransactions/financialTransaction.service.js';
+import { dispatchChannelNotifications } from '../notifications/notificationDelivery.service.js';
+import { Party } from '../parties/party.model.js';
+import { SalesInvoice } from '../salesInvoices/salesInvoice.model.js';
+import { ensureBookingSalesInvoiceInSession } from '../salesInvoices/salesInvoice.service.js';
+import { Tenant } from '../tenants/tenant.model.js';
+import { DEMO_PAYMENT_METHODS, Payment } from './payment.model.js';
+
+const FORBIDDEN_PAYMENT_SECRET_KEYS = [
+  'card_number',
+  'cardnumber',
+  'cvv',
+  'cvc',
+  'upi_pin',
+  'upipin',
+  'bank_password',
+  'pin',
+];
+
+function assertDemoModeEnabled() {
+  if (String(process.env.PAYMENT_MODE || '').toLowerCase() !== 'demo') {
+    throw new AppError(
+      'Demo payment endpoints are disabled when PAYMENT_MODE is not set to "demo"',
+      403,
+      'DEMO_PAYMENT_MODE_DISABLED'
+    );
+  }
+}
+
+function rejectSensitivePaymentData(payload = {}) {
+  for (const key of Object.keys(payload || {})) {
+    if (FORBIDDEN_PAYMENT_SECRET_KEYS.includes(String(key).toLowerCase())) {
+      throw new AppError(
+        `Sensitive payment field "${key}" is forbidden in demo mode`,
+        400,
+        'SENSITIVE_PAYMENT_DATA_FORBIDDEN'
+      );
+    }
+  }
+}
+
+export async function initiateDemoPayment({
+  tenantId,
+  branchScope = null,
+  actorUserId,
+  idempotencyKey = null,
+  payload = {},
+}) {
+  assertDemoModeEnabled();
+  rejectSensitivePaymentData(payload);
+
+  const { booking_id, amount, currency = 'INR', payment_method, payment_method_hint = '' } = payload;
+
+  if (!isValidObjectId(booking_id)) {
+    throw new AppError('Valid booking_id is required', 400, 'VALIDATION_ERROR');
+  }
+  if (!DEMO_PAYMENT_METHODS.includes(payment_method)) {
+    throw new AppError(
+      `payment_method must be one of: ${DEMO_PAYMENT_METHODS.join(', ')}`,
+      400,
+      'INVALID_PAYMENT_METHOD'
+    );
+  }
+
+  const payAmount = assertPositiveAmount(amount, 'amount');
+  const normCurrency = String(currency || 'INR').trim().toUpperCase();
+  if (!['INR', 'USD', 'EUR', 'GBP', 'AED'].includes(normCurrency)) {
+    throw new AppError('Unsupported currency', 400, 'INVALID_CURRENCY');
+  }
+
+  const effectiveIdemKey = idempotencyKey ? String(idempotencyKey).trim() : null;
+  if (effectiveIdemKey) {
+    const existing = await Payment.findOne({
+      tenant_id: toObjectId(tenantId),
+      idempotency_key: effectiveIdemKey,
+    });
+    if (existing) {
+      return { payment: existing.toJSON(), idempotent_replay: true };
+    }
+  }
+
+  const booking = await Booking.findOne({
+    _id: toObjectId(booking_id),
+    tenant_id: toObjectId(tenantId),
+  });
+  if (!booking) {
+    throw new AppError('Booking not found in this tenant', 404, 'BOOKING_NOT_FOUND');
+  }
+  if (branchScope && !sameObjectId(booking.branch_id, branchScope)) {
+    throw new AppError('Forbidden: booking belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+  if (booking.booking_status === 'cancelled') {
+    throw new AppError('Cannot initiate payment for a cancelled booking', 400, 'BOOKING_CANCELLED');
+  }
+  if (booking.balance_amount <= 0) {
+    throw new AppError('Booking is already fully paid', 400, 'BOOKING_ALREADY_PAID');
+  }
+  if (payAmount > round2(booking.balance_amount + 0.01)) {
+    throw new AppError(
+      `Payment amount (${payAmount}) exceeds booking outstanding balance (${booking.balance_amount})`,
+      400,
+      'PAYMENT_EXCEEDS_OUTSTANDING'
+    );
+  }
+
+  const seqRef = await generateDocumentNumber(tenantId, 'demo_payment', 'DEMO-PAY-');
+  const paymentReference = `${seqRef}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+
+  const payment = await Payment.create({
+    tenant_id: toObjectId(tenantId),
+    branch_id: booking.branch_id,
+    booking_id: booking._id,
+    party_id: booking.party_id,
+    payment_reference: paymentReference,
+    idempotency_key: effectiveIdemKey,
+    payment_mode_env: 'demo',
+    is_demo: true,
+    payment_method,
+    payment_method_hint: String(payment_method_hint || `${payment_method} (Demo)`).slice(0, 60),
+    currency: normCurrency,
+    amount: payAmount,
+    refunded_amount: 0,
+    status: 'PENDING', // Never trust frontend status on initiation
+    created_by: toObjectId(actorUserId),
+  });
+
+  await recordAuditLog({
+    tenantId,
+    branchId: booking.branch_id,
+    userId: actorUserId,
+    module: 'financial_management',
+    action: 'initiate_demo_payment',
+    entityType: 'Payment',
+    entityId: payment._id,
+    summary: `Initiated demo payment ${payment.payment_reference} for booking ${booking.booking_number} (${payAmount} ${normCurrency})`,
+  });
+
+  return { payment: payment.toJSON(), idempotent_replay: false };
+}
+
+export async function processDemoPayment({
+  tenantId,
+  paymentId,
+  branchScope = null,
+  actorUserId,
+  payload = {},
+}) {
+  assertDemoModeEnabled();
+  rejectSensitivePaymentData(payload);
+
+  const outcome = await withTransaction(async (session) => {
+    const pq = Payment.findOne({ _id: toObjectId(paymentId), tenant_id: toObjectId(tenantId) });
+    if (session) pq.session(session);
+    const payment = await pq;
+
+    if (!payment) {
+      throw new AppError('Payment record not found in this tenant', 404, 'PAYMENT_NOT_FOUND');
+    }
+    if (branchScope && !sameObjectId(payment.branch_id, branchScope)) {
+      throw new AppError('Forbidden: payment belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+    }
+
+    // Idempotent replay protection for already finalized payments
+    if (payment.status !== 'PENDING') {
+      const existingInv = payment.invoice_id
+        ? await SalesInvoice.findOne({ _id: payment.invoice_id, tenant_id: toObjectId(tenantId) })
+        : null;
+      const existingBooking = await Booking.findOne({
+        _id: payment.booking_id,
+        tenant_id: toObjectId(tenantId),
+      });
+      return {
+        paymentDoc: payment,
+        invoiceDoc: existingInv,
+        bookingDoc: existingBooking,
+        invoiceCreated: false,
+        idempotentReplay: true,
+      };
+    }
+
+    const bq = Booking.findOne({ _id: payment.booking_id, tenant_id: toObjectId(tenantId) });
+    if (session) bq.session(session);
+    const booking = await bq;
+
+    if (!booking || booking.booking_status === 'cancelled') {
+      throw new AppError('Booking is missing or cancelled', 400, 'BOOKING_INELIGIBLE');
+    }
+
+    const simulateFailure =
+      payload?.simulate_failure === true ||
+      String(payload?.simulate_outcome || '').toUpperCase() === 'FAILED';
+
+    const opts = session ? { session } : undefined;
+
+    if (simulateFailure) {
+      payment.status = 'FAILED';
+      payment.failure_reason = String(
+        payload?.failure_reason || 'Simulated demo payment gateway decline'
+      ).trim();
+      payment.processed_by = toObjectId(actorUserId);
+      payment.gateway_simulation = {
+        outcome: 'FAILED',
+        simulated_at: new Date().toISOString(),
+        demo_mode: true,
+      };
+      await payment.save(opts);
+
+      await recordAuditLog({
+        tenantId,
+        branchId: booking.branch_id,
+        userId: actorUserId,
+        module: 'financial_management',
+        action: 'demo_payment_failed',
+        entityType: 'Payment',
+        entityId: payment._id,
+        summary: `Demo payment ${payment.payment_reference} failed (${payment.failure_reason})`,
+        session,
+      });
+
+      return {
+        paymentDoc: payment,
+        invoiceDoc: null,
+        bookingDoc: booking,
+        invoiceCreated: false,
+        idempotentReplay: false,
+      };
+    }
+
+    if (payment.amount > round2(booking.balance_amount + 0.01)) {
+      throw new AppError(
+        `Payment amount (${payment.amount}) exceeds current booking outstanding (${booking.balance_amount})`,
+        400,
+        'PAYMENT_EXCEEDS_OUTSTANDING'
+      );
+    }
+
+    // 1. Ensure single active SalesInvoice for booking (reuses existing on partial payments)
+    const { invoiceDoc, created: invoiceCreated } = await ensureBookingSalesInvoiceInSession({
+      tenantId,
+      booking,
+      actorUserId,
+      session,
+    });
+
+    if (payment.amount > round2(invoiceDoc.outstanding_amount + 0.01)) {
+      throw new AppError(
+        `Payment amount (${payment.amount}) exceeds invoice outstanding (${invoiceDoc.outstanding_amount})`,
+        400,
+        'PAYMENT_EXCEEDS_INVOICE_OUTSTANDING'
+      );
+    }
+
+    // 2. Create Receipt FinancialTransaction, allocate to invoice (updates invoice & booking balances), and post Receipt Journal
+    const { transactionDoc } = await createFinancialTransactionInSession({
+      tenantId,
+      branchScope,
+      actorUserId,
+      payload: {
+        transaction_type: 'receipt',
+        party_id: booking.party_id,
+        booking_id: booking._id,
+        branch_id: booking.branch_id,
+        payment_mode: payment.payment_method,
+        amount: payment.amount,
+        reference_number: payment.payment_reference,
+        description: `Demo payment ${payment.payment_reference} for ${booking.booking_number}`,
+        allocations: [
+          {
+            target_type: 'SalesInvoice',
+            target_invoice_id: invoiceDoc._id,
+            allocated_amount: payment.amount,
+          },
+        ],
+      },
+      session,
+    });
+
+    const receiptNumber = await generateDocumentNumber(tenantId, 'payment_receipt', 'RCPT-', session);
+
+    payment.status = 'SUCCESS';
+    payment.invoice_id = invoiceDoc._id;
+    payment.financial_transaction_id = transactionDoc._id;
+    payment.receipt_number = receiptNumber;
+    payment.paid_at = new Date();
+    payment.processed_by = toObjectId(actorUserId);
+    payment.gateway_simulation = {
+      outcome: 'SUCCESS',
+      simulated_at: new Date().toISOString(),
+      demo_mode: true,
+    };
+    await payment.save(opts);
+
+    // Reload refreshed invoice & booking after allocation
+    const refreshedInv = await (session
+      ? SalesInvoice.findOne({ _id: invoiceDoc._id }).session(session)
+      : SalesInvoice.findOne({ _id: invoiceDoc._id }));
+    const refreshedBooking = await (session
+      ? Booking.findOne({ _id: booking._id }).session(session)
+      : Booking.findOne({ _id: booking._id }));
+
+    await recordAuditLog({
+      tenantId,
+      branchId: booking.branch_id,
+      userId: actorUserId,
+      module: 'financial_management',
+      action: 'demo_payment_success',
+      entityType: 'Payment',
+      entityId: payment._id,
+      summary: `Demo payment ${payment.payment_reference} succeeded (${payment.amount} ${payment.currency}), Receipt ${receiptNumber}`,
+      session,
+    });
+
+    return {
+      paymentDoc: payment,
+      invoiceDoc: refreshedInv,
+      bookingDoc: refreshedBooking,
+      invoiceCreated,
+      idempotentReplay: false,
+    };
+  });
+
+  // Dispatch Email & SMS notifications outside transaction on newly processed events
+  if (!outcome.idempotentReplay) {
+    const party = await Party.findOne({
+      _id: outcome.paymentDoc.party_id,
+      tenant_id: toObjectId(tenantId),
+    });
+
+    if (outcome.paymentDoc.status === 'SUCCESS') {
+      if (outcome.invoiceCreated && outcome.invoiceDoc) {
+        await dispatchChannelNotifications({
+          tenantId,
+          branchId: outcome.paymentDoc.branch_id,
+          module: 'sales_purchases',
+          templateKey: 'invoice_generated',
+          eventKey: `invoice:${outcome.invoiceDoc._id}`,
+          recipientEmail: party?.email || '',
+          recipientPhone: party?.phone || '',
+          entityType: 'SalesInvoice',
+          entityId: outcome.invoiceDoc._id,
+          data: {
+            invoice_number: outcome.invoiceDoc.invoice_number,
+            grand_total: outcome.invoiceDoc.grand_total,
+            booking_number: outcome.bookingDoc?.booking_number || '-',
+          },
+        }).catch(() => null);
+      }
+
+      await dispatchChannelNotifications({
+        tenantId,
+        branchId: outcome.paymentDoc.branch_id,
+        module: 'financial_management',
+        templateKey: 'payment_success',
+        eventKey: `payment_success:${outcome.paymentDoc._id}`,
+        recipientEmail: party?.email || '',
+        recipientPhone: party?.phone || '',
+        entityType: 'Payment',
+        entityId: outcome.paymentDoc._id,
+        data: {
+          receipt_number: outcome.paymentDoc.receipt_number,
+          payment_reference: outcome.paymentDoc.payment_reference,
+          amount: outcome.paymentDoc.amount,
+          payment_method: outcome.paymentDoc.payment_method,
+        },
+      }).catch(() => null);
+    } else if (outcome.paymentDoc.status === 'FAILED') {
+      await dispatchChannelNotifications({
+        tenantId,
+        branchId: outcome.paymentDoc.branch_id,
+        module: 'financial_management',
+        templateKey: 'payment_failed',
+        eventKey: `payment_failed:${outcome.paymentDoc._id}`,
+        recipientEmail: party?.email || '',
+        recipientPhone: party?.phone || '',
+        entityType: 'Payment',
+        entityId: outcome.paymentDoc._id,
+        data: {
+          payment_reference: outcome.paymentDoc.payment_reference,
+          amount: outcome.paymentDoc.amount,
+          failure_reason: outcome.paymentDoc.failure_reason,
+        },
+      }).catch(() => null);
+    }
+  }
+
+  return {
+    payment: outcome.paymentDoc.toJSON(),
+    invoice: outcome.invoiceDoc ? outcome.invoiceDoc.toJSON() : null,
+    booking: outcome.bookingDoc ? outcome.bookingDoc.toJSON() : null,
+    idempotent_replay: outcome.idempotentReplay,
+  };
+}
+
+export async function refundDemoPayment({
+  tenantId,
+  paymentId,
+  branchScope = null,
+  actorUserId,
+  payload = {},
+}) {
+  const refundAmt = assertPositiveAmount(payload.amount, 'amount');
+  const reason = String(payload.reason || 'Demo payment refund').trim();
+
+  return withTransaction(async (session) => {
+    const pq = Payment.findOne({ _id: toObjectId(paymentId), tenant_id: toObjectId(tenantId) });
+    if (session) pq.session(session);
+    const payment = await pq;
+
+    if (!payment) throw new AppError('Payment not found', 404, 'PAYMENT_NOT_FOUND');
+    if (branchScope && !sameObjectId(payment.branch_id, branchScope)) {
+      throw new AppError('Forbidden: payment belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+    }
+    if (!['SUCCESS', 'PARTIALLY_REFUNDED'].includes(payment.status)) {
+      throw new AppError(
+        'Only SUCCESS or PARTIALLY_REFUNDED payments can be refunded',
+        400,
+        'INVALID_PAYMENT_STATUS'
+      );
+    }
+
+    const refundableRemaining = round2(payment.amount - payment.refunded_amount);
+    if (refundAmt > round2(refundableRemaining + 0.01)) {
+      throw new AppError(
+        `Refund amount (${refundAmt}) exceeds remaining refundable amount (${refundableRemaining})`,
+        400,
+        'REFUND_EXCEEDS_PAYMENT'
+      );
+    }
+
+    const opts = session ? { session } : undefined;
+    const { transactionDoc } = await createFinancialTransactionInSession({
+      tenantId,
+      branchScope,
+      actorUserId,
+      payload: {
+        transaction_type: 'refund',
+        party_id: payment.party_id,
+        booking_id: payment.booking_id,
+        branch_id: payment.branch_id,
+        payment_mode: payment.payment_method,
+        amount: refundAmt,
+        reference_number: `REF-${payment.payment_reference}`,
+        description: `Refund for ${payment.payment_reference}: ${reason}`,
+        refund_against_ar: true,
+      },
+      session,
+    });
+
+    payment.refunded_amount = round2(payment.refunded_amount + refundAmt);
+    payment.status =
+      payment.refunded_amount >= round2(payment.amount - 0.01)
+        ? 'REFUNDED'
+        : 'PARTIALLY_REFUNDED';
+    await payment.save(opts);
+
+    if (payment.invoice_id) {
+      const iq = SalesInvoice.findOne({ _id: payment.invoice_id, tenant_id: toObjectId(tenantId) });
+      if (session) iq.session(session);
+      const invoice = await iq;
+      if (invoice) {
+        invoice.amount_paid = round2(Math.max(0, invoice.amount_paid - refundAmt));
+        invoice.outstanding_amount = round2(
+          Math.max(0, invoice.grand_total - invoice.amount_paid - invoice.credited_amount)
+        );
+        invoice.invoice_status =
+          invoice.outstanding_amount <= 0.01
+            ? 'paid'
+            : invoice.amount_paid > 0
+              ? 'partially_paid'
+              : 'issued';
+        await invoice.save(opts);
+      }
+    }
+
+    const bq = Booking.findOne({ _id: payment.booking_id, tenant_id: toObjectId(tenantId) });
+    if (session) bq.session(session);
+    const booking = await bq;
+    if (booking) {
+      booking.amount_paid = round2(Math.max(0, booking.amount_paid - refundAmt));
+      booking.balance_amount = round2(Math.max(0, booking.total_amount - booking.amount_paid));
+      await booking.save(opts);
+    }
+
+    await recordAuditLog({
+      tenantId,
+      branchId: payment.branch_id,
+      userId: actorUserId,
+      module: 'financial_management',
+      action: 'refund_payment',
+      entityType: 'Payment',
+      entityId: payment._id,
+      summary: `Refunded ${refundAmt} for payment ${payment.payment_reference} (${payment.status})`,
+      session,
+    });
+
+    return {
+      payment: payment.toJSON(),
+      refund_transaction: transactionDoc.toJSON(),
+    };
+  });
+}
+
+export async function getPaymentById({ tenantId, paymentId, branchScope = null }) {
+  const payment = await Payment.findOne({
+    _id: toObjectId(paymentId),
+    tenant_id: toObjectId(tenantId),
+  })
+    .populate('booking_id', 'booking_number total_amount amount_paid balance_amount booking_status')
+    .populate('invoice_id', 'invoice_number grand_total amount_paid outstanding_amount invoice_status')
+    .populate('party_id', 'party_name email phone');
+
+  if (!payment) throw new AppError('Payment not found', 404, 'PAYMENT_NOT_FOUND');
+  if (branchScope && !sameObjectId(payment.branch_id, branchScope)) {
+    throw new AppError('Forbidden: payment belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+  return payment.toJSON();
+}
+
+export async function listBookingPayments({ tenantId, bookingId, branchScope = null }) {
+  const booking = await Booking.findOne({
+    _id: toObjectId(bookingId),
+    tenant_id: toObjectId(tenantId),
+  });
+  if (!booking) throw new AppError('Booking not found', 404, 'BOOKING_NOT_FOUND');
+  if (branchScope && !sameObjectId(booking.branch_id, branchScope)) {
+    throw new AppError('Forbidden: booking belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+
+  const payments = await Payment.find({
+    tenant_id: toObjectId(tenantId),
+    booking_id: booking._id,
+  })
+    .populate('invoice_id', 'invoice_number grand_total outstanding_amount')
+    .sort({ createdAt: -1 });
+
+  return {
+    booking: {
+      booking_id: booking._id,
+      booking_number: booking.booking_number,
+      total_amount: booking.total_amount,
+      amount_paid: booking.amount_paid,
+      balance_amount: booking.balance_amount,
+    },
+    payments: payments.map((p) => p.toJSON()),
+  };
+}
+
+export async function buildPaymentReceiptPdf({ tenantId, paymentId, branchScope = null }) {
+  const payment = await Payment.findOne({
+    _id: toObjectId(paymentId),
+    tenant_id: toObjectId(tenantId),
+  });
+  if (!payment) throw new AppError('Payment not found', 404, 'PAYMENT_NOT_FOUND');
+  if (branchScope && !sameObjectId(payment.branch_id, branchScope)) {
+    throw new AppError('Forbidden: payment belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+  if (!['SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(payment.status)) {
+    throw new AppError(
+      'Receipt PDF is only available for successful payments',
+      400,
+      'RECEIPT_UNAVAILABLE'
+    );
+  }
+
+  const [tenant, branch, booking, invoice, party] = await Promise.all([
+    Tenant.findOne({ _id: toObjectId(tenantId) }),
+    payment.branch_id ? Branch.findOne({ _id: payment.branch_id, tenant_id: toObjectId(tenantId) }) : null,
+    Booking.findOne({ _id: payment.booking_id, tenant_id: toObjectId(tenantId) }),
+    payment.invoice_id
+      ? SalesInvoice.findOne({ _id: payment.invoice_id, tenant_id: toObjectId(tenantId) })
+      : null,
+    Party.findOne({ _id: payment.party_id, tenant_id: toObjectId(tenantId) }),
+  ]);
+
+  const buffer = await generatePaymentReceiptPdf({
+    tenant: tenant?.toJSON(),
+    branch: branch?.toJSON() || null,
+    payment: payment.toJSON(),
+    booking: booking?.toJSON() || null,
+    invoice: invoice?.toJSON() || null,
+    party: party?.toJSON() || null,
+  });
+
+  return {
+    buffer,
+    filename: `${payment.receipt_number || payment.payment_reference}.pdf`,
+  };
+}

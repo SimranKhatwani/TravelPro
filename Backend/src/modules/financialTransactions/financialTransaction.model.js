@@ -18,7 +18,16 @@ const financialTransactionSchema = createEntitySchema(
     transaction_date: { type: Date, default: Date.now },
     payment_mode: {
       type: String,
-      enum: ['Cash', 'Bank Transfer', 'UPI', 'Cheque', 'Card'],
+      enum: [
+        'Cash',
+        'Bank Transfer',
+        'UPI',
+        'Cheque',
+        'Card',
+        'Credit Card',
+        'Debit Card',
+        'Net Banking',
+      ],
       default: 'Bank Transfer',
     },
     account_id: { type: Schema.Types.ObjectId, ref: 'Account', required: true },

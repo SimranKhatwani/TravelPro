@@ -52,6 +52,16 @@ const travelDocumentSchema = createEntitySchema(
       required: true,
       trim: true,
     },
+    storage_provider: {
+      type: String,
+      enum: ['local', 's3', 'external'],
+      default: 'local',
+    },
+    storage_key: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     issue_date: {
       type: Date,
       default: null,

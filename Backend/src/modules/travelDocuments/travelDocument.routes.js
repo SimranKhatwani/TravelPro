@@ -1,6 +1,3 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import { ACTIONS, MODULES } from '../../constants/permissions.js';
@@ -11,34 +8,27 @@ import { enforceTenantAccess } from '../../middlewares/tenantAccess.js';
 import { validateObjectId } from '../../middlewares/validateObjectId.js';
 import { AppError } from '../../utils/AppError.js';
 import {
-  UPLOADS_ROOT,
+  ALLOWED_DOCUMENT_MIME_TYPES,
+  MAX_DOCUMENT_SIZE_BYTES,
+} from '../../utils/storageProvider.js';
+import {
   createTravelDocument,
   deleteTravelDocument,
-  ensureTenantUploadDir,
+  downloadTravelDocumentBuffer,
   getTravelDocumentById,
   listTravelDocuments,
   updateTravelDocumentStatus,
 } from './travelDocument.service.js';
 
-const storage = multer.diskStorage({
-  destination(req, file, cb) {
-    try {
-      const dir = ensureTenantUploadDir(req.user.tenant_id);
-      cb(null, dir);
-    } catch (err) {
-      cb(err);
-    }
-  },
-  filename(req, file, cb) {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    const safeName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
-    cb(null, safeName);
-  },
-});
-
 const upload = multer({
-  storage,
-  limits: { fileSize: 10 * 1024 * 1024 },
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_DOCUMENT_SIZE_BYTES },
+  fileFilter(req, file, cb) {
+    if (!ALLOWED_DOCUMENT_MIME_TYPES.has(file.mimetype)) {
+      return cb(new AppError(`Unsupported file type: ${file.mimetype}`, 400, 'UNSUPPORTED_FILE_TYPE'));
+    }
+    return cb(null, true);
+  },
 });
 
 const router = Router();
@@ -106,21 +96,16 @@ router.get(
   authorizePermission(MODULES.TRAVEL_OPERATIONS, ACTIONS.VIEW),
   async (req, res, next) => {
     try {
-      const doc = await getTravelDocumentById({
+      const { buffer, fileName, mimeType } = await downloadTravelDocumentBuffer({
         tenantId: req.user.tenant_id,
         documentId: req.params.id,
         branchScope: req.branchScope || null,
       });
-
-      if (doc.file_url && doc.file_url.startsWith('/uploads/documents/')) {
-        const absPath = path.resolve(process.cwd(), doc.file_url.replace(/^\//, ''));
-        if (absPath.startsWith(UPLOADS_ROOT) && fs.existsSync(absPath)) {
-          return res.download(absPath, doc.file_name);
-        }
-      }
-      return next(new AppError('Stored document file not found on disk', 404, 'FILE_NOT_FOUND'));
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      res.status(200).send(buffer);
     } catch (err) {
-      return next(err);
+      next(err);
     }
   }
 );

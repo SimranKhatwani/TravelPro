@@ -31,6 +31,27 @@ const notificationSchema = createEntitySchema(
       enum: ['info', 'success', 'warning', 'alert'],
       default: 'info',
     },
+    channel: {
+      type: String,
+      enum: ['in_app', 'email', 'sms'],
+      default: 'in_app',
+    },
+    event_key: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    recipient_email: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: '',
+    },
+    recipient_phone: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     title: {
       type: String,
       required: true,
@@ -51,6 +72,24 @@ const notificationSchema = createEntitySchema(
       trim: true,
       default: '',
     },
+    delivery_status: {
+      type: String,
+      enum: ['pending', 'sent', 'failed', 'sandbox_sent'],
+      default: 'sent',
+    },
+    retry_count: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    last_error: {
+      type: String,
+      default: '',
+    },
+    sent_at: {
+      type: Date,
+      default: null,
+    },
     is_read: {
       type: Boolean,
       default: false,
@@ -64,6 +103,10 @@ const notificationSchema = createEntitySchema(
 );
 
 notificationSchema.index({ tenant_id: 1, is_read: 1, createdAt: -1 });
+notificationSchema.index(
+  { tenant_id: 1, channel: 1, event_key: 1 },
+  { unique: true, partialFilterExpression: { event_key: { $type: 'string' } } }
+);
 
 export const Notification =
   mongoose.models.Notification || mongoose.model('Notification', notificationSchema);

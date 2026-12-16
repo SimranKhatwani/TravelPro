@@ -1,6 +1,25 @@
 import crypto from 'node:crypto';
 import { AppError } from '../../../utils/AppError.js';
 
+async function executeWithRetry(fn, maxRetries = Number(process.env.BOOKING_PROVIDER_MAX_RETRIES || 2)) {
+  let attempt = 0;
+  let lastError;
+  while (attempt <= maxRetries) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      const isTransient = err instanceof AppError ? err.statusCode >= 500 : true;
+      if (!isTransient || attempt >= maxRetries) {
+        throw err;
+      }
+      attempt += 1;
+      await new Promise((r) => setTimeout(r, 50 * attempt));
+    }
+  }
+  throw lastError;
+}
+
 /**
  * Separated development/sandbox adapter used only when live provider APIs are not configured.
  * Production deployments use LiveRestProviderAdapter with real provider base_url and credentials.
@@ -29,54 +48,86 @@ class SandboxDevProviderAdapter {
     return { verified: true, mode: this.mode };
   }
 
-  async searchAvailability(criteria = {}) {
-    if (criteria.simulate_error) {
-      throw new AppError(
-        `Provider ${this.provider.provider_name} returned an availability error`,
-        502,
-        'PROVIDER_UPSTREAM_ERROR'
-      );
-    }
-
-    const serviceType = criteria.service_type || this.provider.supported_services?.[0] || 'Flight';
+  async testConnection(credentials = {}) {
+    const verification = this.verifyCredentials(credentials);
     return {
-      adapter_mode: this.mode,
+      ...verification,
       provider_code: this.provider.provider_code,
-      disclaimer:
-        'Development sandbox adapter response. Configure live provider base_url and production credentials for live inventory.',
-      results: [
-        {
-          offer_id: `${this.provider.provider_code}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
-          service_type: serviceType,
-          origin: criteria.origin || 'DEL',
-          destination: criteria.destination || 'DXB',
-          departure_date: criteria.departure_date || null,
-          base_fare: 18500,
-          taxes: 3330,
-          currency: 'INR',
-          refundable: true,
-        },
-      ],
+      connected: true,
+      tested_at: new Date().toISOString(),
     };
+  }
+
+  async searchAvailability(criteria = {}, credentials = {}) {
+    this.verifyCredentials(credentials);
+    return executeWithRetry(async () => {
+      if (criteria.simulate_error) {
+        throw new AppError(
+          `Provider ${this.provider.provider_name} returned an availability error`,
+          502,
+          'PROVIDER_UPSTREAM_ERROR'
+        );
+      }
+
+      const serviceType = criteria.service_type || this.provider.supported_services?.[0] || 'Flight';
+      return {
+        adapter_mode: this.mode,
+        provider_code: this.provider.provider_code,
+        disclaimer:
+          'Development sandbox adapter response. Configure live provider base_url and production credentials for live inventory.',
+        results: [
+          {
+            offer_id: `${this.provider.provider_code}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+            service_type: serviceType,
+            origin: criteria.origin || 'DEL',
+            destination: criteria.destination || 'DXB',
+            departure_date: criteria.departure_date || null,
+            base_fare: 18500,
+            taxes: 3330,
+            currency: 'INR',
+            refundable: true,
+          },
+        ],
+      };
+    });
   }
 
   async createExternalBooking({ booking, service, credentials }) {
     this.verifyCredentials(credentials);
-    if (service?.simulate_error || booking?.notes?.includes('SIMULATE_PROVIDER_ERROR')) {
-      throw new AppError(
-        `Upstream ${this.provider.provider_name} booking failure`,
-        502,
-        'PROVIDER_UPSTREAM_ERROR'
-      );
-    }
+    return executeWithRetry(async () => {
+      if (service?.simulate_error || booking?.notes?.includes('SIMULATE_PROVIDER_ERROR')) {
+        throw new AppError(
+          `Upstream ${this.provider.provider_name} booking failure`,
+          502,
+          'PROVIDER_UPSTREAM_ERROR'
+        );
+      }
 
-    const ref = `${this.provider.provider_code}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    return {
+      const ref = `${this.provider.provider_code}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      return {
+        adapter_mode: this.mode,
+        provider_code: this.provider.provider_code,
+        external_reference: ref,
+        normalized_status: 'confirmed',
+        status: 'confirmed',
+        booked_at: new Date().toISOString(),
+      };
+    });
+  }
+
+  async cancelExternalBooking({ providerBooking, credentials, reason = '' }) {
+    this.verifyCredentials(credentials);
+    if (!providerBooking.external_reference) {
+      throw new AppError('Missing external_reference for cancellation', 400, 'CANCEL_FAILED');
+    }
+    return executeWithRetry(async () => ({
       adapter_mode: this.mode,
-      external_reference: ref,
-      status: 'confirmed',
-      booked_at: new Date().toISOString(),
-    };
+      provider_code: this.provider.provider_code,
+      external_reference: providerBooking.external_reference,
+      normalized_status: 'cancelled',
+      reason,
+      cancelled_at: new Date().toISOString(),
+    }));
   }
 
   async syncExternalBooking({ providerBooking, credentials }) {
@@ -84,12 +135,14 @@ class SandboxDevProviderAdapter {
     if (!providerBooking.external_reference) {
       throw new AppError('Missing external_reference for synchronization', 400, 'SYNC_FAILED');
     }
-    return {
+    return executeWithRetry(async () => ({
       adapter_mode: this.mode,
+      provider_code: this.provider.provider_code,
       external_reference: providerBooking.external_reference,
-      remote_status: 'confirmed',
+      normalized_status: providerBooking.sync_status === 'cancelled' ? 'cancelled' : 'confirmed',
+      remote_status: providerBooking.sync_status === 'cancelled' ? 'cancelled' : 'confirmed',
       synced_at: new Date().toISOString(),
-    };
+    }));
   }
 }
 
@@ -103,37 +156,55 @@ class LiveRestProviderAdapter extends SandboxDevProviderAdapter {
   }
 
   async requestProvider(endpoint, { method = 'POST', credentials, payload }) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
-    try {
-      const response = await fetch(`${this.provider.base_url.replace(/\/$/, '')}${endpoint}`, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          'X-API-Key': credentials.api_key || '',
-        },
-        body: payload ? JSON.stringify(payload) : undefined,
-        signal: controller.signal,
-      });
+    const timeoutMs = Number(process.env.BOOKING_PROVIDER_TIMEOUT_MS || 10000);
+    return executeWithRetry(async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(`${this.provider.base_url.replace(/\/$/, '')}${endpoint}`, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-API-Key': credentials.api_key || '',
+          },
+          body: payload ? JSON.stringify(payload) : undefined,
+          signal: controller.signal,
+        });
 
-      if (!response.ok) {
+        if (!response.ok) {
+          throw new AppError(
+            `Provider ${this.provider.provider_name} responded with HTTP ${response.status}`,
+            502,
+            'PROVIDER_UPSTREAM_ERROR'
+          );
+        }
+        return response.json();
+      } catch (err) {
+        if (err instanceof AppError) throw err;
         throw new AppError(
-          `Provider ${this.provider.provider_name} responded with HTTP ${response.status}`,
+          `Unable to reach provider ${this.provider.provider_name}: ${err.message}`,
           502,
-          'PROVIDER_UPSTREAM_ERROR'
+          'PROVIDER_UNREACHABLE'
         );
+      } finally {
+        clearTimeout(timer);
       }
-      return response.json();
-    } catch (err) {
-      if (err instanceof AppError) throw err;
-      throw new AppError(
-        `Unable to reach provider ${this.provider.provider_name}: ${err.message}`,
-        502,
-        'PROVIDER_UNREACHABLE'
-      );
-    } finally {
-      clearTimeout(timer);
+    });
+  }
+
+  async testConnection(credentials = {}) {
+    this.verifyCredentials(credentials);
+    if (!this.provider.base_url) {
+      throw new AppError('Provider base_url is required for live connection testing', 400, 'MISSING_BASE_URL');
     }
+    await this.requestProvider('/health', { method: 'GET', credentials });
+    return {
+      verified: true,
+      mode: this.mode,
+      provider_code: this.provider.provider_code,
+      connected: true,
+      tested_at: new Date().toISOString(),
+    };
   }
 }
 
