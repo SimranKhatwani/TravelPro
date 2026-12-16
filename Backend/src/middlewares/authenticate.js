@@ -1,0 +1,116 @@
+import jwt from 'jsonwebtoken';
+import { Branch } from '../modules/branches/branch.model.js';
+import { Permission } from '../modules/permissions/permission.model.js';
+import { Role } from '../modules/roles/role.model.js';
+import { Tenant } from '../modules/tenants/tenant.model.js';
+import { User } from '../modules/users/user.model.js';
+import { AppError } from '../utils/AppError.js';
+import { isValidObjectId, sameObjectId } from '../utils/objectId.js';
+
+/**
+ * Authenticate incoming JWT Bearer token and resolve live tenant, user, role, and permissions.
+ */
+export async function authenticate(req, res, next) {
+  try {
+    const authHeader = req.headers.authorization || '';
+    if (!authHeader.startsWith('Bearer ')) {
+      return next(new AppError('Authentication token is required', 401, 'UNAUTHORIZED'));
+    }
+
+    const token = authHeader.slice(7).trim();
+    if (!token) {
+      return next(new AppError('Authentication token is required', 401, 'UNAUTHORIZED'));
+    }
+
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      return next(new AppError('JWT configuration error', 500, 'SERVER_MISCONFIGURED'));
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(token, secret);
+    } catch {
+      return next(new AppError('Invalid or expired authentication token', 401, 'INVALID_TOKEN'));
+    }
+
+    if (!isValidObjectId(decoded?.user_id) || !isValidObjectId(decoded?.tenant_id)) {
+      return next(new AppError('Malformed authentication token payload', 401, 'INVALID_TOKEN'));
+    }
+
+    const tenant = await Tenant.findOne({ _id: decoded.tenant_id });
+    if (!tenant) {
+      return next(new AppError('Tenant account not found', 401, 'UNAUTHORIZED'));
+    }
+    if (tenant.status !== 'active') {
+      return next(new AppError('Tenant account is inactive', 401, 'TENANT_INACTIVE'));
+    }
+
+    const user = await User.findOne({
+      _id: decoded.user_id,
+      tenant_id: tenant._id,
+    }).select('+token_version');
+
+    if (!user) {
+      return next(new AppError('Authenticated user not found', 401, 'UNAUTHORIZED'));
+    }
+    if (user.status !== 'active') {
+      return next(new AppError('User account is inactive', 401, 'USER_INACTIVE'));
+    }
+
+    const tokenVersion = decoded.token_version ?? 0;
+    if ((user.token_version ?? 0) !== tokenVersion) {
+      return next(new AppError('Session has been revoked. Please log in again.', 401, 'TOKEN_REVOKED'));
+    }
+
+    const role = await Role.findOne({
+      _id: user.role_id,
+      tenant_id: tenant._id,
+    });
+
+    if (!role || !sameObjectId(role.tenant_id, tenant._id)) {
+      return next(
+        new AppError('User role does not belong to the authenticated tenant', 403, 'ROLE_TENANT_MISMATCH')
+      );
+    }
+    if (role.status !== 'active') {
+      return next(new AppError('Assigned user role is inactive', 403, 'ROLE_INACTIVE'));
+    }
+
+    let branch = null;
+    if (user.branch_id) {
+      branch = await Branch.findOne({ _id: user.branch_id, tenant_id: tenant._id });
+      if (!branch || branch.status !== 'active') {
+        return next(
+          new AppError('Assigned branch is inactive or does not belong to tenant', 403, 'BRANCH_INVALID')
+        );
+      }
+    }
+
+    const permissionDocs = await Permission.find({ role_id: role._id }).sort({ permission_key: 1 });
+    const permissionKeys = permissionDocs.map((p) => p.permission_key);
+
+    req.user = {
+      user_id: user._id,
+      tenant_id: tenant._id,
+      branch_id: user.branch_id || null,
+      role_id: role._id,
+      role_name: role.role_name,
+      is_system_role: role.is_system_role,
+      full_name: user.full_name,
+      email: user.email,
+      phone: user.phone,
+      status: user.status,
+      last_login: user.last_login,
+    };
+    req.tenant = tenant.toJSON();
+    req.branch = branch ? branch.toJSON() : null;
+    req.role = role.toJSON();
+    req.permissions = permissionKeys;
+    req.permissionSet = new Set(permissionKeys);
+
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}

@@ -1,0 +1,198 @@
+import jwt from 'jsonwebtoken';
+import { AppError } from '../../utils/AppError.js';
+import { sameObjectId } from '../../utils/objectId.js';
+import { Branch } from '../branches/branch.model.js';
+import { Permission } from '../permissions/permission.model.js';
+import { Role } from '../roles/role.model.js';
+import { Tenant } from '../tenants/tenant.model.js';
+import { User } from '../users/user.model.js';
+
+function signAccessToken({ userId, tenantId, tokenVersion }) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new AppError('JWT_SECRET is not configured', 500, 'SERVER_MISCONFIGURED');
+  }
+  const expiresIn = process.env.JWT_EXPIRES_IN || '1d';
+  return jwt.sign(
+    {
+      sub: String(userId),
+      user_id: String(userId),
+      tenant_id: String(tenantId),
+      token_version: tokenVersion,
+    },
+    secret,
+    { expiresIn }
+  );
+}
+
+/**
+ * Authenticate a tenant user with tenant_code, email, and password.
+ */
+export async function loginUser({ tenant_code, email, password }) {
+  if (!tenant_code || !email || !password) {
+    throw new AppError(
+      'tenant_code, email, and password are required',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+
+  const normalizedTenantCode = String(tenant_code).trim().toUpperCase();
+  const normalizedEmail = String(email).trim().toLowerCase();
+
+  const tenant = await Tenant.findOne({ tenant_code: normalizedTenantCode });
+  if (!tenant) {
+    throw new AppError('Invalid tenant code or credentials', 401, 'INVALID_CREDENTIALS');
+  }
+
+  if (tenant.status !== 'active') {
+    throw new AppError('Tenant account is inactive or suspended', 403, 'TENANT_INACTIVE');
+  }
+
+  const user = await User.findOne({
+    tenant_id: tenant._id,
+    email: normalizedEmail,
+  }).select('+password +token_version');
+
+  if (!user) {
+    throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
+  }
+
+  if (user.status !== 'active') {
+    throw new AppError('User account is inactive', 403, 'USER_INACTIVE');
+  }
+
+  const passwordValid = await user.comparePassword(String(password));
+  if (!passwordValid) {
+    throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
+  }
+
+  const role = await Role.findOne({
+    _id: user.role_id,
+    tenant_id: tenant._id,
+  });
+
+  if (!role || !sameObjectId(role.tenant_id, tenant._id)) {
+    throw new AppError(
+      'Assigned role does not belong to the authenticated tenant',
+      403,
+      'ROLE_TENANT_MISMATCH'
+    );
+  }
+
+  if (role.status !== 'active') {
+    throw new AppError('Assigned role is inactive', 403, 'ROLE_INACTIVE');
+  }
+
+  let branch = null;
+  if (user.branch_id) {
+    branch = await Branch.findOne({
+      _id: user.branch_id,
+      tenant_id: tenant._id,
+    });
+    if (!branch || branch.status !== 'active') {
+      throw new AppError(
+        'Assigned branch is inactive or does not belong to tenant',
+        403,
+        'BRANCH_INVALID'
+      );
+    }
+  }
+
+  const permissionDocs = await Permission.find({ role_id: role._id }).sort({ permission_key: 1 });
+  const permissions = permissionDocs.map((p) => p.permission_key);
+
+  user.last_login = new Date();
+  await user.save();
+
+  const token = signAccessToken({
+    userId: user._id,
+    tenantId: tenant._id,
+    tokenVersion: user.token_version ?? 0,
+  });
+
+  return {
+    token,
+    token_type: 'Bearer',
+    expires_in: process.env.JWT_EXPIRES_IN || '1d',
+    user: user.toJSON(),
+    tenant: tenant.toJSON(),
+    branch: branch ? branch.toJSON() : null,
+    role: role.toJSON(),
+    permissions,
+  };
+}
+
+/**
+ * Revoke the active JWT session for the authenticated user by bumping token_version.
+ */
+export async function logoutUser(userId, tenantId) {
+  const updated = await User.findOneAndUpdate(
+    { _id: userId, tenant_id: tenantId },
+    { $inc: { token_version: 1 } },
+    { returnDocument: 'after' }
+  );
+
+  if (!updated) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  }
+
+  return { message: 'Logged out successfully' };
+}
+
+/**
+ * Change the authenticated user's password and revoke older tokens.
+ */
+export async function changeUserPassword(userId, tenantId, { current_password, new_password }) {
+  if (!current_password || !new_password) {
+    throw new AppError(
+      'current_password and new_password are required',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+
+  if (String(new_password).length < 6) {
+    throw new AppError(
+      'new_password must be at least 6 characters long',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+
+  if (current_password === new_password) {
+    throw new AppError(
+      'new_password must be different from current_password',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+
+  const user = await User.findOne({ _id: userId, tenant_id: tenantId }).select(
+    '+password +token_version'
+  );
+  if (!user) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  }
+
+  const matches = await user.comparePassword(String(current_password));
+  if (!matches) {
+    throw new AppError('Current password is incorrect', 401, 'INVALID_CREDENTIALS');
+  }
+
+  user.password = String(new_password);
+  user.token_version = (user.token_version ?? 0) + 1;
+  await user.save();
+
+  const token = signAccessToken({
+    userId: user._id,
+    tenantId,
+    tokenVersion: user.token_version,
+  });
+
+  return {
+    message: 'Password updated successfully',
+    token,
+    token_type: 'Bearer',
+  };
+}
