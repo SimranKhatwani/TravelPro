@@ -1,6 +1,18 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Compass, AlertCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  BookOpen,
+  Building2,
+  Compass,
+  Eye,
+  EyeOff,
+  GitBranch,
+  Lock,
+  Mail,
+  Plane,
+} from 'lucide-react';
 import { useERP } from '../../context/ERPContext.jsx';
 
 export default function Login() {
@@ -9,6 +21,7 @@ export default function Login() {
   const [tenantCode, setTenantCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -30,115 +43,191 @@ export default function Login() {
     }
   };
 
-  const fillDevDemo = (preset) => {
-    if (preset === 'tenant_admin') {
-      setTenantCode('WANDERNEST');
-      setEmail('admin@wandernest.in');
-      setPassword('Password@123');
-    } else if (preset === 'accountant') {
-      setTenantCode('WANDERNEST');
-      setEmail('accountant@wandernest.in');
-      setPassword('Password@123');
-    }
-  };
-
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col justify-center py-10 px-4">
-      <div className="max-w-md w-full mx-auto bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-        <div className="bg-[#0B192C] px-6 py-5 text-white flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-teal-600 flex items-center justify-center shrink-0">
-            <Compass className="w-5 h-5 text-white" />
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden w-full bg-slate-50 grid grid-cols-1 lg:grid-cols-12">
+      {/* Left Showcase Panel */}
+      <div className="hidden lg:flex lg:col-span-6 relative overflow-hidden bg-gradient-to-br from-[#071324] via-[#0B192C] to-[#0F293A] text-white p-8 xl:p-11 flex-col justify-between">
+        <div
+          className="pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full bg-teal-500/15 blur-3xl"
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none absolute -bottom-24 -left-20 w-80 h-80 rounded-full bg-sky-500/10 blur-3xl"
+          aria-hidden="true"
+        />
+
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-teal-500/20 border border-teal-400/30 flex items-center justify-center shadow-inner">
+            <Compass className="w-5 h-5 text-teal-300" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold tracking-tight">TravelPro SaaS ERP</h1>
-            <p className="text-xs text-slate-300">
-              Agency Tenant Workspace · Travel Operations &amp; Accounting
-            </p>
+            <div className="text-xl font-bold tracking-tight text-white">TravelPro</div>
+            <div className="text-[13px] font-medium uppercase tracking-widest text-teal-300/90">
+              Agency SaaS ERP
+            </div>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <div className="relative z-10 max-w-xl space-y-5 my-auto">
+          <div className="space-y-3">
+            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold tracking-wide bg-teal-500/15 text-teal-200 border border-teal-400/25">
+              Travel Operations &amp; Finance Platform
+            </span>
+            <h1 className="text-2xl xl:text-3xl font-bold tracking-tight leading-tight text-white">
+              Run multi-branch travel operations and double-entry accounting in one place.
+            </h1>
+            <p className="text-sm xl:text-base text-slate-300 leading-relaxed">
+              Manage enquiries, quotations, bookings, GST/TCS invoicing, receipts, and statutory ledgers with branch &amp; role access control.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3">
+            <div className="flex items-start gap-3 p-3.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-sm">
+              <div className="w-8 h-8 rounded-lg bg-teal-500/20 flex items-center justify-center shrink-0">
+                <Plane className="w-4 h-4 text-teal-300" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-white">End-to-End Travel Desk</div>
+                <div className="text-xs text-slate-300 mt-0.5">
+                  Enquiries, quotations, supplier bookings, passengers, and travel documents.
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3 p-3.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-sm">
+              <div className="w-8 h-8 rounded-lg bg-teal-500/20 flex items-center justify-center shrink-0">
+                <BookOpen className="w-4 h-4 text-teal-300" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-white">Automated Double-Entry Ledger</div>
+                <div className="text-xs text-slate-300 mt-0.5">
+                  Invoices, payment receipts, GST/TCS schedules, P&amp;L, and Balance Sheet.
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3 p-3.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-sm">
+              <div className="w-8 h-8 rounded-lg bg-teal-500/20 flex items-center justify-center shrink-0">
+                <GitBranch className="w-4 h-4 text-teal-300" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-white">Tenant &amp; Branch Isolation</div>
+                <div className="text-xs text-slate-300 mt-0.5">
+                  Role-based permissions and branch-scoped visibility enforced across APIs.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="relative z-10 flex items-center justify-between text-xs text-slate-400 border-t border-white/10 pt-3.5">
+          <span>TravelPro Multi-Tenant ERP</span>
+          <span className="font-mono-num text-teal-300/80">Enterprise RBAC · Protected</span>
+        </div>
+      </div>
+
+      {/* Right Sign-In Form Panel */}
+      <div className="lg:col-span-6 flex items-center justify-center p-6 sm:p-8 lg:p-10 bg-white overflow-y-auto">
+        <div className="w-full max-w-md space-y-5">
+          {/* Mobile Brand Header */}
+          <div className="flex lg:hidden items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#0B192C] flex items-center justify-center text-teal-400">
+              <Compass className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-lg font-bold text-slate-900">TravelPro SaaS ERP</div>
+              <div className="text-xs text-slate-500">Agency Tenant Workspace</div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+              Sign in to workspace
+            </h2>
+            <p className="text-sm sm:text-base text-slate-500">
+              Enter your agency code and account credentials to continue.
+            </p>
+          </div>
+
           {error && (
-            <div className="flex items-start gap-2 p-3 rounded-md bg-red-50 border border-red-200 text-xs text-red-800">
+            <div className="flex items-start gap-2.5 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">
               <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
-              Tenant Code *
-            </label>
-            <input
-              type="text"
-              required
-              value={tenantCode}
-              onChange={(e) => setTenantCode(e.target.value.toUpperCase())}
-              placeholder="e.g. WANDERNEST"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num uppercase focus:outline-none focus:ring-2 focus:ring-teal-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
-              Email Address *
-            </label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@wandernest.in"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
-              Password *
-            </label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 text-sm font-semibold bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white rounded-md transition-colors"
-          >
-            {submitting ? 'Signing in...' : 'Sign In to Workspace'}
-          </button>
-
-          {import.meta.env.DEV && (
-            <div className="pt-3 border-t border-slate-100">
-              <div className="text-[11px] font-medium text-slate-400 mb-2">
-                Development Quick-Fill (Seeded Tenant Accounts)
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1">
+                Tenant Code <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  required
+                  value={tenantCode}
+                  onChange={(e) => setTenantCode(e.target.value.toUpperCase())}
+                  placeholder="e.g. WANDERNEST"
+                  className="w-full pl-10 pr-4 py-2.5 text-base bg-slate-50/70 border border-slate-300 rounded-lg font-mono-num uppercase text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 transition-colors"
+                />
               </div>
-              <div className="flex flex-wrap gap-1.5">
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1">
+                Email Address <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@agency.com"
+                  className="w-full pl-10 pr-4 py-2.5 text-base bg-slate-50/70 border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 transition-colors"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1">
+                Password <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="w-full pl-10 pr-11 py-2.5 text-base bg-slate-50/70 border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 transition-colors"
+                />
                 <button
                   type="button"
-                  onClick={() => fillDevDemo('tenant_admin')}
-                  className="px-2.5 py-1 text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-700 rounded"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
-                  WANDERNEST Admin
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDevDemo('accountant')}
-                  className="px-2.5 py-1 text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-700 rounded"
-                >
-                  WANDERNEST Accountant
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
-          )}
-        </form>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-3 px-4 mt-1 text-base font-semibold bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white rounded-lg shadow-sm shadow-teal-600/20 transition-all inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>{submitting ? 'Signing in...' : 'Sign In to Workspace'}</span>
+              {!submitting && <ArrowRight className="w-4 h-4" />}
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );
