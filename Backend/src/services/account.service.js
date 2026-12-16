@@ -149,7 +149,6 @@ export async function createAccount({ tenantId, actorUserId, payload = {} }) {
 }
 
 export async function listAccounts({ tenantId, queryParams = {} }) {
-  await seedDefaultChartOfAccounts(tenantId);
   const filter = { tenant_id: toObjectId(tenantId) };
   if (queryParams.account_type) filter.account_type = queryParams.account_type;
   if (queryParams.status) filter.status = queryParams.status;
