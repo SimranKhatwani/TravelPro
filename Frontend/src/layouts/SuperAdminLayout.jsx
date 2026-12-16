@@ -75,7 +75,7 @@ export default function SuperAdminLayout({ children }) {
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-2.5 py-4 space-y-1">
+      <nav className="flex-1 overflow-y-auto no-scrollbar px-3 py-4 space-y-1">
         {!collapsed && (
           <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
             SaaS Control Plane

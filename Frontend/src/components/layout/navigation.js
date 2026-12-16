@@ -23,19 +23,23 @@ import {
   Bell,
   History,
   Settings,
+  Scale,
+  Briefcase,
 } from 'lucide-react';
 
 /**
- * Strictly follows TravelPro's 8 finalized business modules.
- * Each item carries backend RBAC permissions for menu visibility (backend remains authoritative).
+ * Strictly ordered 8 finalized TravelPro business modules.
+ * Single-destination modules render directly without sub-columns (Dashboard, Financial Management, Reports).
  */
 export const NAV_GROUPS = [
   {
     id: 'dashboard',
     label: 'Dashboard',
+    direct: true,
+    icon: LayoutDashboard,
     items: [
       {
-        label: 'Executive Dashboard',
+        label: 'Dashboard',
         path: '/',
         icon: LayoutDashboard,
         permission: 'dashboard.view',
@@ -45,6 +49,7 @@ export const NAV_GROUPS = [
   {
     id: 'travel_operations',
     label: 'Travel Operations',
+    icon: Plane,
     items: [
       { label: 'Enquiries', path: '/enquiries', icon: Compass, permission: 'travel_operations.view' },
       { label: 'Quotations', path: '/quotations', icon: FileSpreadsheet, permission: 'travel_operations.view' },
@@ -53,16 +58,9 @@ export const NAV_GROUPS = [
     ],
   },
   {
-    id: 'booking_integrations',
-    label: 'Booking Integrations',
-    items: [
-      { label: 'Booking Providers', path: '/providers', icon: Globe, permission: 'booking_integrations.view' },
-      { label: 'Provider Integrations', path: '/integrations', icon: PlugZap, permission: 'booking_integrations.view' },
-    ],
-  },
-  {
     id: 'sales_purchases',
     label: 'Sales & Purchases',
+    icon: FileCheck2,
     items: [
       { label: 'Sales Invoices', path: '/invoices', icon: FileCheck2, permission: 'sales_purchases.view' },
       { label: 'Purchase Bills', path: '/bills', icon: Receipt, permission: 'sales_purchases.view' },
@@ -72,47 +70,67 @@ export const NAV_GROUPS = [
   {
     id: 'financial_management',
     label: 'Financial Management',
+    direct: true,
+    icon: Wallet,
     items: [
-      { label: 'Payments, Receipts & Commissions', path: '/financial', icon: Wallet, permission: 'financial_management.view' },
+      {
+        label: 'Financial Management',
+        path: '/financial',
+        icon: Wallet,
+        permission: 'financial_management.view',
+      },
     ],
   },
   {
     id: 'accounting_taxation',
     label: 'Accounting & Taxation',
+    icon: Scale,
     items: [
       { label: 'Chart of Accounts', path: '/accounting/chart-of-accounts', icon: BookOpen, permission: 'accounting_taxation.view' },
       { label: 'Journal Entries', path: '/accounting/journal-entries', icon: BookOpen, permission: 'accounting_taxation.view' },
-      { label: 'Ledgers, Books & Recon', path: '/accounting/books', icon: Library, permission: 'accounting_taxation.view' },
+      { label: 'Ledgers & Books', path: '/accounting/books', icon: Library, permission: 'accounting_taxation.view' },
     ],
   },
   {
     id: 'reports',
     label: 'Reports',
+    direct: true,
+    icon: BarChart3,
     items: [
-      { label: 'Reports & Exports', path: '/reports', icon: BarChart3, permission: 'reports.view' },
+      {
+        label: 'Reports',
+        path: '/reports',
+        icon: BarChart3,
+        permission: 'reports.view',
+      },
+    ],
+  },
+  {
+    id: 'booking_integrations',
+    label: 'Booking Integrations',
+    icon: PlugZap,
+    items: [
+      { label: 'Provider Integrations', path: '/integrations', icon: PlugZap, permission: 'booking_integrations.view' },
+      { label: 'Booking Providers', path: '/providers', icon: Globe, permission: 'booking_integrations.view' },
     ],
   },
   {
     id: 'administration',
     label: 'Administration',
+    icon: Briefcase,
     items: [
       { label: 'Tenant Profile', path: '/tenant-profile', icon: Building2, permission: 'administration.view' },
       { label: 'Branches', path: '/admin/branches', icon: GitBranch, permission: 'authenticated' },
-      { label: 'Subscriptions & Plans', path: '/admin/subscriptions', icon: CreditCard, permission: 'administration.view' },
+      { label: 'Users', path: '/admin/users', icon: ShieldCheck, permission: ['administration.manage_users', 'administration.view'] },
+      { label: 'Roles & Permissions', path: '/admin/roles', icon: KeyRound, permission: ['administration.manage_roles', 'administration.view'] },
+      { label: 'Employees', path: '/admin/employees', icon: UserCheck, permission: ['administration.view', 'travel_operations.view'] },
       {
         label: 'Customers & Suppliers',
         path: '/admin/contacts',
         icon: Users,
         permission: ['sales_purchases.view', 'travel_operations.view', 'administration.view'],
       },
-      {
-        label: 'Employees',
-        path: '/admin/employees',
-        icon: UserCheck,
-        permission: ['administration.view', 'travel_operations.view'],
-      },
-      { label: 'User Management', path: '/admin/users', icon: ShieldCheck, permission: ['administration.manage_users', 'administration.view'] },
-      { label: 'Roles & Permissions', path: '/admin/roles', icon: KeyRound, permission: ['administration.manage_roles', 'administration.view'] },
+      { label: 'Subscriptions & Plans', path: '/admin/subscriptions', icon: CreditCard, permission: 'administration.view' },
       { label: 'Notifications', path: '/admin/notifications', icon: Bell, permission: 'authenticated' },
       { label: 'Audit Logs', path: '/admin/audit-logs', icon: History, permission: ['administration.view', 'administration.manage'] },
       { label: 'Settings', path: '/settings', icon: Settings, permission: 'administration.view' },
