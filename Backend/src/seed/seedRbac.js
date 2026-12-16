@@ -1,15 +1,25 @@
 import 'dotenv/config';
 import { connectDatabase, disconnectDatabase } from '../config/database.js';
 import { DEFAULT_ROLE_NAMES } from '../constants/permissions.js';
+import { seedDefaultChartOfAccounts } from '../modules/accounts/account.service.js';
+import { seedDefaultProviders } from '../modules/bookingProviders/bookingProvider.service.js';
 import { Branch } from '../modules/branches/branch.model.js';
 import { seedDefaultRolesForTenant } from '../modules/permissions/permission.service.js';
+import { getOrCreateTenantSettings } from '../modules/settings/setting.service.js';
+import { Subscription } from '../modules/subscriptions/subscription.model.js';
+import { seedDefaultPlans } from '../modules/subscriptions/subscription.service.js';
 import { Tenant } from '../modules/tenants/tenant.model.js';
 import { User } from '../modules/users/user.model.js';
 
 /**
- * Idempotently seed sample multi-tenant data for TravelPro RBAC.
+ * Idempotently seed sample multi-tenant RBAC, plans, subscriptions, providers, and CoA data.
  */
 export async function seedSampleData() {
+  const plans = await seedDefaultPlans();
+  await seedDefaultProviders();
+  const enterprisePlan = plans.find((p) => p.plan_name === 'Enterprise') || plans[0];
+  const growthPlan = plans.find((p) => p.plan_name === 'Growth') || plans[0];
+
   const tenantsSeed = [
     {
       tenant_code: 'WANDERNEST',
@@ -25,6 +35,7 @@ export async function seedSampleData() {
       state: 'Rajasthan',
       country: 'India',
       status: 'active',
+      plan: enterprisePlan,
       branches: [
         {
           branch_code: 'JAI',
@@ -62,6 +73,7 @@ export async function seedSampleData() {
       state: 'Maharashtra',
       country: 'India',
       status: 'active',
+      plan: growthPlan,
       branches: [
         {
           branch_code: 'BOM',
@@ -80,13 +92,36 @@ export async function seedSampleData() {
   const summary = [];
 
   for (const tSeed of tenantsSeed) {
-    const { branches, ...tenantFields } = tSeed;
+    const { branches, plan, ...tenantFields } = tSeed;
 
     const tenant = await Tenant.findOneAndUpdate(
       { tenant_code: tenantFields.tenant_code },
       { $setOnInsert: tenantFields },
       { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
+
+    const existingSub = await Subscription.findOne({
+      tenant_id: tenant._id,
+      subscription_status: 'active',
+    });
+    if (!existingSub && plan) {
+      const start = new Date();
+      const end = new Date();
+      end.setFullYear(end.getFullYear() + 1);
+      await Subscription.create({
+        tenant_id: tenant._id,
+        plan_id: plan._id,
+        start_date: start,
+        end_date: end,
+        next_billing_date: end,
+        amount: plan.price,
+        payment_status: 'paid',
+        subscription_status: 'active',
+      });
+    }
+
+    await getOrCreateTenantSettings(tenant._id);
+    await seedDefaultChartOfAccounts(tenant._id);
 
     const branchMap = {};
     for (const bSeed of branches) {
@@ -164,6 +199,7 @@ export async function seedSampleData() {
     summary.push({
       tenant_code: tenant.tenant_code,
       tenant_id: String(tenant._id),
+      plan: plan?.plan_name,
       branches: Object.keys(branchMap),
       roles: Object.keys(roles),
     });
