@@ -16,7 +16,14 @@ import {
   listRoles,
   updateRolePermissions,
 } from './role.service.js';
-import { assignUserRole, createUser, deleteUser, listUsers, updateUser } from './user.service.js';
+import {
+  assignUserRole,
+  createUser,
+  deleteUser,
+  listUsers,
+  updateUser,
+  updateUserPassword,
+} from './user.service.js';
 
 function mergeStaffRecords(users = [], employees = []) {
   const matchedEmpIds = new Set();
@@ -142,21 +149,32 @@ export async function createStaffMember({
 
   let createdEmployee = null;
   if (enableEmployee) {
-    createdEmployee = await createEmployee({
-      tenantId,
-      branchScope,
-      actorUserId,
-      payload: {
-        employee_name: payload.full_name,
-        designation: payload.designation || 'Travel Executive',
-        department: payload.department || 'Travel Operations',
-        branch_id: payload.branch_id || null,
-        phone: payload.phone || '',
-        email: payload.email || '',
-        employment_status: payload.employment_status || 'active',
-        ...(createdUser?.user_id ? { user_id: createdUser.user_id } : {}),
-      },
-    });
+    const empPayload = {
+      employee_name: payload.full_name,
+      designation: payload.designation || 'Travel Executive',
+      department: payload.department || 'Travel Operations',
+      branch_id: payload.branch_id || null,
+      phone: payload.phone || '',
+      email: payload.email || '',
+      employment_status: payload.employment_status || 'active',
+      ...(createdUser?.user_id ? { user_id: createdUser.user_id } : {}),
+    };
+    if (payload.employee_id) {
+      createdEmployee = await updateEmployee({
+        tenantId,
+        branchScope,
+        actorUserId,
+        employeeId: payload.employee_id,
+        payload: empPayload,
+      });
+    } else {
+      createdEmployee = await createEmployee({
+        tenantId,
+        branchScope,
+        actorUserId,
+        payload: empPayload,
+      });
+    }
   }
 
   return { user: createdUser, employee: createdEmployee };
@@ -192,6 +210,15 @@ export async function updateStaffMember({
         actorUserId,
         userId,
         roleId: payload.role_id,
+      });
+    }
+    if (payload.password !== undefined && payload.password !== null && String(payload.password) !== '') {
+      updatedUser = await updateUserPassword({
+        tenantId,
+        userId,
+        branchScope,
+        actorUserId,
+        newPassword: payload.password,
       });
     }
   }

@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
+import { encryptCredentials } from '../utils/crypto.js';
 import { phoneSchemaValidator } from '../utils/phone.js';
 
 const { Schema } = mongoose;
@@ -54,6 +55,11 @@ const userSchema = new Schema(
       minlength: 6,
       select: false,
     },
+    password_encrypted: {
+      type: String,
+      default: '',
+      select: false,
+    },
     status: {
       type: String,
       enum: ['active', 'inactive'],
@@ -79,6 +85,7 @@ const userSchema = new Schema(
         delete ret._id;
         delete ret.__v;
         delete ret.password;
+        delete ret.password_encrypted;
         delete ret.token_version;
         return ret;
       },
@@ -90,9 +97,11 @@ userSchema.index({ tenant_id: 1, email: 1 }, { unique: true });
 
 userSchema.pre('save', async function hashPasswordIfModified() {
   if (!this.isModified('password')) return;
+  const plain = String(this.password);
+  this.password_encrypted = encryptCredentials({ password: plain });
   const rounds = Number(process.env.BCRYPT_SALT_ROUNDS || 10);
   const salt = await bcrypt.genSalt(rounds);
-  this.password = await bcrypt.hash(this.password, salt);
+  this.password = await bcrypt.hash(plain, salt);
 });
 
 /**

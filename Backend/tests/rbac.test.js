@@ -502,3 +502,114 @@ test('E. Platform Super Admin Portal (/sd) isolation & management APIs', async (
   assert.equal(auditRes.status, 200);
   assert.ok(auditRes.json.data.some((entry) => entry.action === 'onboard_tenant'));
 });
+
+test('F. Staff password set & edit store bcrypt hashes in MongoDB and invalidate old tokens', async () => {
+  const execRole = await Role.findOne({
+    tenant_id: wanderAdmin.tenant.tenant_id,
+    role_name: 'Travel Executive',
+  });
+  assert.ok(execRole);
+
+  const created = await ctx.request('POST', '/api/v1/staff', {
+    token: wanderAdmin.token,
+    body: {
+      full_name: 'Password Test Staff',
+      email: 'pw.staff@wandernest.in',
+      phone: '9829098290',
+      password: 'InitialPass@123',
+      role_id: String(execRole._id),
+      enable_login: true,
+      enable_employee: false,
+    },
+  });
+  assert.equal(created.status, 201, created.text);
+  assert.equal(created.json.data.user.password, undefined);
+  const staffUserId = created.json.data.user.user_id;
+
+  const dbUserInitial = await User.findById(staffUserId).select('+password');
+  assert.match(dbUserInitial.password, /^\$2[aby]\$/);
+  assert.notEqual(dbUserInitial.password, 'InitialPass@123');
+  assert.equal(await dbUserInitial.comparePassword('InitialPass@123'), true);
+  assert.equal(created.json.data.user.password_encrypted, undefined);
+
+  const revealInitial = await ctx.request('GET', `/api/v1/staff/${staffUserId}/password`, {
+    token: wanderAdmin.token,
+  });
+  assert.equal(revealInitial.status, 200, revealInitial.text);
+  assert.equal(revealInitial.json.data.available, true);
+  assert.equal(revealInitial.json.data.password, 'InitialPass@123');
+
+  const execRevealDenied = await ctx.request('GET', `/api/v1/staff/${staffUserId}/password`, {
+    token: wanderExec.token,
+  });
+  assert.equal(execRevealDenied.status, 403);
+
+  const initialLogin = await ctx.loginTenant('WANDERNEST', 'pw.staff@wandernest.in', 'InitialPass@123');
+
+  // Reject too-short password on edit
+  const shortRes = await ctx.request('PUT', `/api/v1/staff/${staffUserId}`, {
+    token: wanderAdmin.token,
+    body: {
+      full_name: 'Password Test Staff',
+      email: 'pw.staff@wandernest.in',
+      password: '123',
+      role_id: String(execRole._id),
+      enable_login: true,
+      enable_employee: false,
+    },
+  });
+  assert.equal(shortRes.status, 400);
+
+  // Edit password via staff update
+  const updated = await ctx.request('PUT', `/api/v1/staff/${staffUserId}`, {
+    token: wanderAdmin.token,
+    body: {
+      full_name: 'Password Test Staff',
+      email: 'pw.staff@wandernest.in',
+      password: 'EditedPass@456',
+      role_id: String(execRole._id),
+      enable_login: true,
+      enable_employee: false,
+    },
+  });
+  assert.equal(updated.status, 200, updated.text);
+  assert.equal(updated.json.data.user.password, undefined);
+  assert.equal(updated.json.data.user.password_encrypted, undefined);
+
+  const dbUserUpdated = await User.findById(staffUserId).select('+password');
+  assert.match(dbUserUpdated.password, /^\$2[aby]\$/);
+  assert.notEqual(dbUserUpdated.password, 'EditedPass@456');
+  assert.notEqual(dbUserUpdated.password, dbUserInitial.password);
+  assert.equal(await dbUserUpdated.comparePassword('EditedPass@456'), true);
+
+  const revealUpdated = await ctx.request('GET', `/api/v1/staff/${staffUserId}/password`, {
+    token: wanderAdmin.token,
+  });
+  assert.equal(revealUpdated.status, 200);
+  assert.equal(revealUpdated.json.data.available, true);
+  assert.equal(revealUpdated.json.data.password, 'EditedPass@456');
+
+  // Old session token should now be invalidated and old password rejected
+  const oldMe = await ctx.request('GET', '/api/v1/auth/me', { token: initialLogin.token });
+  assert.equal(oldMe.status, 401);
+
+  const oldPwLogin = await ctx.request('POST', '/api/v1/auth/login', {
+    body: { tenant_code: 'WANDERNEST', email: 'pw.staff@wandernest.in', password: 'InitialPass@123' },
+  });
+  assert.equal(oldPwLogin.status, 401);
+
+  const newPwLogin = await ctx.loginTenant('WANDERNEST', 'pw.staff@wandernest.in', 'EditedPass@456');
+  assert.equal(newPwLogin.user.user_id, staffUserId);
+
+  // Dedicated PATCH /:id/password endpoint also hashes with bcrypt
+  const patchRes = await ctx.request('PATCH', `/api/v1/staff/${staffUserId}/password`, {
+    token: wanderAdmin.token,
+    body: { password: 'PatchedPass@789' },
+  });
+  assert.equal(patchRes.status, 200, patchRes.text);
+  assert.equal(patchRes.json.data.password, undefined);
+
+  const dbUserPatched = await User.findById(staffUserId).select('+password');
+  assert.match(dbUserPatched.password, /^\$2[aby]\$/);
+  assert.equal(await dbUserPatched.comparePassword('PatchedPass@789'), true);
+});

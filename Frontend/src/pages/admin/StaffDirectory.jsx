@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import {
   ChevronDown,
   ChevronRight,
+  Eye,
+  EyeOff,
   KeyRound,
   Pencil,
   Plus,
@@ -152,6 +154,10 @@ export default function StaffDirectory() {
   // Staff modal state
   const [staffModalOpen, setStaffModalOpen] = useState(false);
   const [savingStaff, setSavingStaff] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [loadingCurrentPassword, setLoadingCurrentPassword] = useState(false);
   const [staffForm, setStaffForm] = useState(EMPTY_STAFF_FORM);
 
   // Permission panel state
@@ -223,6 +229,9 @@ export default function StaffDirectory() {
   const unifiedStaff = staffList;
 
   const handleOpenAddStaff = () => {
+    setShowPassword(false);
+    setShowCurrentPassword(false);
+    setCurrentPassword('');
     setStaffForm({
       ...EMPTY_STAFF_FORM,
       role_id: roles[0]?.role_id || '',
@@ -234,6 +243,9 @@ export default function StaffDirectory() {
   };
 
   const handleOpenEditStaff = (row) => {
+    setShowPassword(false);
+    setShowCurrentPassword(false);
+    setCurrentPassword('');
     setStaffForm({
       user_id: row.user_id || '',
       employee_id: row.employee_id || '',
@@ -259,13 +271,24 @@ export default function StaffDirectory() {
       showToast('Phone number must be a valid 10-digit number (digits only, no leading 0)', 'error');
       return;
     }
+    if (staffForm.enable_login) {
+      const hasPasswordInput = String(staffForm.password || '').length > 0;
+      if (!staffForm.user_id && String(staffForm.password || '').length < 6) {
+        showToast('Password must be at least 6 characters long', 'error');
+        return;
+      }
+      if (staffForm.user_id && hasPasswordInput && String(staffForm.password).length < 6) {
+        showToast('New password must be at least 6 characters long', 'error');
+        return;
+      }
+    }
     setSavingStaff(true);
     try {
       const payload = {
         full_name: staffForm.full_name,
         email: staffForm.email,
         phone: staffForm.phone,
-        password: staffForm.password,
+        ...(staffForm.password ? { password: staffForm.password } : {}),
         role_id: staffForm.role_id,
         branch_id: staffForm.branch_id || defaultBranchId || null,
         designation: staffForm.designation || 'Travel Executive',
@@ -303,6 +326,32 @@ export default function StaffDirectory() {
       showToast(err.message, 'error');
     } finally {
       setSavingStaff(false);
+    }
+  };
+
+  const handleToggleCurrentPassword = async () => {
+    if (showCurrentPassword) {
+      setShowCurrentPassword(false);
+      return;
+    }
+    if (currentPassword) {
+      setShowCurrentPassword(true);
+      return;
+    }
+    if (!staffForm.user_id) return;
+    setLoadingCurrentPassword(true);
+    try {
+      const res = await api.get(`/staff/${staffForm.user_id}/password`);
+      if (res?.data?.available && res?.data?.password) {
+        setCurrentPassword(res.data.password);
+        setShowCurrentPassword(true);
+      } else {
+        showToast('Current password cannot be retrieved for this legacy account. Set a new password below.', 'error');
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setLoadingCurrentPassword(false);
     }
   };
 
@@ -987,7 +1036,12 @@ export default function StaffDirectory() {
       {/* Add / Edit Staff Member Modal */}
       <Modal
         open={staffModalOpen}
-        onClose={() => setStaffModalOpen(false)}
+        onClose={() => {
+          setShowPassword(false);
+          setShowCurrentPassword(false);
+          setCurrentPassword('');
+          setStaffModalOpen(false);
+        }}
         title={staffForm.user_id || staffForm.employee_id ? 'Edit Staff Member' : 'Add Staff Member'}
         size="md"
       >
@@ -1073,19 +1127,59 @@ export default function StaffDirectory() {
                     ))}
                   </select>
                 </div>
-                {!staffForm.user_id && (
+                {staffForm.user_id && (
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Initial Password *</label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={staffForm.password}
-                      onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })}
-                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl"
-                    />
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Current Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showCurrentPassword ? 'text' : 'password'}
+                        readOnly
+                        value={showCurrentPassword ? currentPassword : '••••••••••'}
+                        className="w-full px-3 py-2 pr-10 text-sm bg-slate-100 border border-slate-200 rounded-xl text-slate-700 font-mono-num"
+                      />
+                      <button
+                        type="button"
+                        disabled={loadingCurrentPassword}
+                        onClick={handleToggleCurrentPassword}
+                        aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'}
+                        title={showCurrentPassword ? 'Hide current password' : 'Show current password'}
+                        className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-800 cursor-pointer disabled:opacity-50"
+                      >
+                        {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
                 )}
+                <div className={staffForm.user_id ? 'sm:col-span-2' : ''}>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    {staffForm.user_id ? 'New Password (Optional)' : 'Initial Password *'}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required={!staffForm.user_id}
+                      minLength={6}
+                      autoComplete="new-password"
+                      placeholder={
+                        staffForm.user_id ? 'Leave blank to keep current password' : 'Minimum 6 characters'
+                      }
+                      value={staffForm.password}
+                      onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })}
+                      className="w-full px-3 py-2 pr-10 text-sm bg-white border border-slate-300 rounded-xl"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      title={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
           </div>

@@ -1,4 +1,5 @@
 import { AppError } from '../utils/AppError.js';
+import { decryptCredentials } from '../utils/crypto.js';
 import { isValidObjectId, sameObjectId, toObjectId } from '../utils/objectId.js';
 import { Branch } from '../models/branch.model.js';
 import { Permission } from '../models/permission.model.js';
@@ -263,6 +264,88 @@ export async function updateUser({
     user.branch_id = branch ? branch._id : null;
   }
 
+  await user.save();
+
+  const populated = await populateUserQuery(
+    User.findOne({ _id: user._id, tenant_id: toObjectId(tenantId) })
+  );
+  return populated.toJSON();
+}
+
+export async function revealUserPassword({ tenantId, userId, branchScope }) {
+  const user = await User.findOne({
+    _id: toObjectId(userId),
+    tenant_id: toObjectId(tenantId),
+  }).select('+password_encrypted');
+
+  if (!user) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  }
+
+  if (branchScope && !sameObjectId(user.branch_id, branchScope)) {
+    throw new AppError(
+      'Forbidden: cannot view password of user outside your assigned branch',
+      403,
+      'BRANCH_ACCESS_DENIED'
+    );
+  }
+
+  if (!user.password_encrypted) {
+    return {
+      user_id: String(user._id),
+      available: false,
+      password: null,
+    };
+  }
+
+  try {
+    const decoded = decryptCredentials(user.password_encrypted);
+    return {
+      user_id: String(user._id),
+      available: typeof decoded?.password === 'string' && decoded.password.length > 0,
+      password: decoded?.password || null,
+    };
+  } catch {
+    return {
+      user_id: String(user._id),
+      available: false,
+      password: null,
+    };
+  }
+}
+
+export async function updateUserPassword({
+  tenantId,
+  userId,
+  branchScope,
+  actorUserId,
+  newPassword,
+}) {
+  if (!newPassword || String(newPassword).length < 6) {
+    throw new AppError('password must be at least 6 characters long', 400, 'VALIDATION_ERROR');
+  }
+
+  const user = await User.findOne({
+    _id: toObjectId(userId),
+    tenant_id: toObjectId(tenantId),
+  }).select('+token_version');
+
+  if (!user) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  }
+
+  if (branchScope && !sameObjectId(user.branch_id, branchScope)) {
+    throw new AppError(
+      'Forbidden: cannot change password of user outside your assigned branch',
+      403,
+      'BRANCH_ACCESS_DENIED'
+    );
+  }
+
+  user.password = String(newPassword);
+  if (!sameObjectId(userId, actorUserId)) {
+    user.token_version = (user.token_version ?? 0) + 1;
+  }
   await user.save();
 
   const populated = await populateUserQuery(
