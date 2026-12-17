@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Globe, Eye } from 'lucide-react';
+import { Globe, Eye, RefreshCw } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import DataTable from '../../components/ui/DataTable.jsx';
@@ -84,9 +84,18 @@ export default function BookingProviders() {
       <PageHeader
         title="Booking Providers Catalog"
         subtitle="Platform-certified GDS, airline, hotel, and aggregator registry available for tenant integration"
+        actions={
+          <button
+            type="button"
+            onClick={loadProviders}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-semibold text-slate-700 bg-white border border-slate-200/90 rounded-xl hover:bg-slate-50 shadow-xs transition-colors cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4 text-slate-500" /> Refresh
+          </button>
+        }
       />
 
-      <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-xs text-slate-600">
+      <div className="bg-white border border-slate-200/80 rounded-2xl px-5 py-3.5 text-sm text-slate-600 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         The global Booking Provider catalog is curated by Platform Administration. Configure your agency&apos;s credentials and sandbox connections under <strong>Provider Integrations</strong>.
       </div>
 
@@ -99,6 +108,8 @@ export default function BookingProviders() {
         loading={loading}
         searchPlaceholder="Search provider code, name, type..."
         searchKeys={['provider_code', 'provider_name', 'provider_type']}
+        emptyTitle="No booking providers configured yet"
+        emptyDescription="Global booking providers added by Platform Super Admin will appear here automatically."
       />
 
       <Modal
