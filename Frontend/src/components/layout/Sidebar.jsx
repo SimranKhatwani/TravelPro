@@ -122,10 +122,10 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
                 onClick={onCloseMobile}
                 title={collapsed ? item.label : undefined}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+                  `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14.5px] font-medium transition-all ${
                     isActive
-                      ? 'bg-teal-600 text-white shadow-sm shadow-teal-950/50'
-                      : 'text-slate-200 hover:bg-slate-800/70 hover:text-white'
+                      ? 'bg-gradient-to-r from-teal-600 to-teal-500 text-white shadow-sm shadow-teal-950/50'
+                      : 'text-slate-200 hover:bg-slate-800/75 hover:text-white'
                   } ${collapsed ? 'justify-center px-2' : ''}`
                 }
               >
@@ -163,7 +163,7 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
                   <button
                     type="button"
                     onClick={() => toggleGroup(group.id)}
-                    className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                    className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-[14.5px] font-medium transition-colors ${
                       hasActiveChild
                         ? 'bg-slate-800/90 text-white'
                         : 'text-slate-200 hover:bg-slate-800/60 hover:text-white'
@@ -185,7 +185,7 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
                   </button>
 
                   {isOpen && (
-                    <div className="ml-5 pl-3 border-l border-slate-700/70 space-y-1 py-0.5">
+                    <div className="ml-5 pl-3 border-l border-slate-700/70 space-y-1 py-1">
                       {group.items.map((item) => {
                         const ItemIcon = item.icon;
                         return (
@@ -194,7 +194,7 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
                             to={item.path}
                             onClick={onCloseMobile}
                             className={({ isActive }) =>
-                              `flex items-center gap-2.5 px-3 py-2 rounded-md text-[13.5px] font-medium transition-colors ${
+                              `flex items-center gap-2.5 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors ${
                                 isActive
                                   ? 'bg-teal-600 text-white shadow-sm'
                                   : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'

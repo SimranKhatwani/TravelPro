@@ -18,13 +18,19 @@ import { formatDate } from '../../utils/formatters.js';
 
 function StatCard({ title, value, subtitle, icon: Icon }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-4">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-slate-500">{title}</span>
-        {Icon && <Icon className="w-4 h-4 text-indigo-600" />}
+    <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <span className="text-[13px] font-medium text-slate-500">{title}</span>
+          <div className="text-[28px] font-bold font-mono-num text-slate-900 mt-2 leading-none">{value}</div>
+        </div>
+        {Icon && (
+          <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+            <Icon className="w-5 h-5" />
+          </div>
+        )}
       </div>
-      <div className="text-2xl font-bold font-mono-num text-slate-900 mt-1">{value}</div>
-      {subtitle && <div className="text-[11px] text-slate-500 mt-1">{subtitle}</div>}
+      {subtitle && <div className="text-[13px] text-slate-500 mt-3 pt-3 border-t border-slate-100">{subtitle}</div>}
     </div>
   );
 }
@@ -72,9 +78,9 @@ export default function SuperAdminDashboard() {
           <button
             type="button"
             onClick={loadDashboard}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-semibold bg-white border border-slate-200/90 rounded-xl hover:bg-slate-50 shadow-xs cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5" /> Refresh Telemetry
+            <RefreshCw className="w-4 h-4 text-slate-500" /> Refresh Telemetry
           </button>
         }
       />
@@ -108,46 +114,46 @@ export default function SuperAdminDashboard() {
 
       {/* Status Breakdown Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-4 flex items-center justify-between">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center justify-between">
           <div>
-            <div className="text-xs text-slate-500">Active Tenants</div>
-            <div className="text-xl font-bold font-mono-num text-emerald-700 mt-1">{tenants.active ?? 0}</div>
+            <div className="text-[13px] font-medium text-slate-500">Active Tenants</div>
+            <div className="text-2xl font-bold font-mono-num text-emerald-700 mt-1">{tenants.active ?? 0}</div>
           </div>
-          <CheckCircle2 className="w-6 h-6 text-emerald-500" />
+          <CheckCircle2 className="w-7 h-7 text-emerald-500" />
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg p-4 flex items-center justify-between">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center justify-between">
           <div>
-            <div className="text-xs text-slate-500">Inactive / Suspended Tenants</div>
-            <div className="text-xl font-bold font-mono-num text-amber-700 mt-1">{tenants.inactive ?? 0}</div>
+            <div className="text-[13px] font-medium text-slate-500">Inactive / Suspended Tenants</div>
+            <div className="text-2xl font-bold font-mono-num text-amber-700 mt-1">{tenants.inactive ?? 0}</div>
           </div>
-          <PauseCircle className="w-6 h-6 text-amber-500" />
+          <PauseCircle className="w-7 h-7 text-amber-500" />
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg p-4 flex items-center justify-between">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center justify-between">
           <div>
-            <div className="text-xs text-slate-500">Expired Subscriptions</div>
-            <div className="text-xl font-bold font-mono-num text-red-700 mt-1">{subs.expired ?? 0}</div>
+            <div className="text-[13px] font-medium text-slate-500">Expired Subscriptions</div>
+            <div className="text-2xl font-bold font-mono-num text-rose-700 mt-1">{subs.expired ?? 0}</div>
           </div>
-          <Activity className="w-6 h-6 text-red-500" />
+          <Activity className="w-7 h-7 text-rose-500" />
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Monthly Tenant Growth */}
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
-          <h2 className="text-sm font-semibold text-slate-900 mb-3">Monthly Tenant Growth</h2>
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+          <h2 className="text-base font-bold text-slate-900 mb-4">Monthly Tenant Growth</h2>
           {growth.length === 0 ? (
-            <div className="text-xs text-slate-500 py-6 text-center">No tenant registration history recorded yet.</div>
+            <div className="text-sm text-slate-500 py-8 text-center">No tenant registration history recorded yet.</div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {growth.map((item) => (
-                <div key={item.month} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span className="font-mono-num text-slate-600">{item.month}</span>
-                    <span className="font-mono-num font-semibold text-slate-900">
+                <div key={item.month} className="space-y-1.5">
+                  <div className="flex justify-between text-[13px]">
+                    <span className="font-mono-num font-medium text-slate-600">{item.month}</span>
+                    <span className="font-mono-num font-bold text-slate-900">
                       {item.registrations} onboarded
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
                     <div
                       className="h-full bg-indigo-600 rounded-full"
                       style={{ width: `${Math.round(((item.registrations || 0) / maxGrowth) * 100)}%` }}
@@ -160,34 +166,34 @@ export default function SuperAdminDashboard() {
         </div>
 
         {/* Recent Tenant Registrations */}
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">Recent Tenant Registrations</h2>
-            <Link to="/sd/tenants" className="text-xs font-medium text-indigo-700 hover:underline">
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between">
+            <h2 className="text-base font-bold text-slate-900">Recent Tenant Registrations</h2>
+            <Link to="/sd/tenants" className="text-[13px] font-semibold text-indigo-700 hover:underline">
               View All
             </Link>
           </div>
           <div className="divide-y divide-slate-100">
             {recentTenants.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">No tenants onboarded yet.</div>
+              <div className="p-8 text-center text-sm text-slate-500">No tenants onboarded yet.</div>
             ) : (
               recentTenants.map((t) => (
-                <div key={t.tenant_id} className="px-4 py-3 flex items-center justify-between gap-3">
+                <div key={t.tenant_id} className="px-5 py-3.5 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <Link
                       to={`/sd/tenants/${t.tenant_id}`}
-                      className="text-xs font-semibold text-slate-900 hover:text-indigo-700 truncate block"
+                      className="text-sm font-semibold text-slate-900 hover:text-indigo-700 truncate block"
                     >
                       {t.tenant_name}{' '}
                       <span className="font-mono-num text-slate-500">({t.tenant_code})</span>
                     </Link>
-                    <div className="text-[11px] text-slate-500 truncate">
+                    <div className="text-[13px] text-slate-500 truncate mt-0.5">
                       {t.owner_name} · {t.email}
                     </div>
                   </div>
                   <div className="text-right shrink-0 space-y-1">
                     <StatusLabel status={t.status} />
-                    <div className="text-[10px] text-slate-400 font-mono-num">{formatDate(t.createdAt)}</div>
+                    <div className="text-xs text-slate-400 font-mono-num">{formatDate(t.createdAt)}</div>
                   </div>
                 </div>
               ))
@@ -197,38 +203,38 @@ export default function SuperAdminDashboard() {
       </div>
 
       {/* Recent Platform Activity */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900">Recent Platform Activity</h2>
-          <Link to="/sd/audit-logs" className="text-xs font-medium text-indigo-700 hover:underline">
+      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between">
+          <h2 className="text-base font-bold text-slate-900">Recent Platform Activity</h2>
+          <Link to="/sd/audit-logs" className="text-[13px] font-semibold text-indigo-700 hover:underline">
             Full Audit Log
           </Link>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50/90 text-slate-500 uppercase text-xs font-semibold">
               <tr>
-                <th className="px-4 py-2.5">Timestamp</th>
-                <th className="px-4 py-2.5">Scope</th>
-                <th className="px-4 py-2.5">Actor</th>
-                <th className="px-4 py-2.5">Action</th>
-                <th className="px-4 py-2.5">Summary</th>
+                <th className="px-5 py-3.5">Timestamp</th>
+                <th className="px-5 py-3.5">Scope</th>
+                <th className="px-5 py-3.5">Actor</th>
+                <th className="px-5 py-3.5">Action</th>
+                <th className="px-5 py-3.5">Summary</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {recentActivity.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
+                  <td colSpan={5} className="px-5 py-8 text-center text-slate-500">
                     No activity entries recorded yet.
                   </td>
                 </tr>
               ) : (
                 recentActivity.map((log) => (
-                  <tr key={log.audit_log_id}>
-                    <td className="px-4 py-2.5 font-mono-num whitespace-nowrap">{formatDate(log.createdAt)}</td>
-                    <td className="px-4 py-2.5">
+                  <tr key={log.audit_log_id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-3.5 font-mono-num whitespace-nowrap">{formatDate(log.createdAt)}</td>
+                    <td className="px-5 py-3.5">
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase ${
                           log.scope === 'platform'
                             ? 'bg-indigo-50 text-indigo-700'
                             : 'bg-slate-100 text-slate-700'
@@ -237,11 +243,11 @@ export default function SuperAdminDashboard() {
                         {log.scope || 'tenant'}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 text-slate-700">
+                    <td className="px-5 py-3.5 text-slate-700">
                       {log.actor_email || log.user_id?.email || '-'}
                     </td>
-                    <td className="px-4 py-2.5 font-mono-num">{log.action}</td>
-                    <td className="px-4 py-2.5 text-slate-600">{log.summary || '-'}</td>
+                    <td className="px-5 py-3.5 font-mono-num font-medium">{log.action}</td>
+                    <td className="px-5 py-3.5 text-slate-600">{log.summary || '-'}</td>
                   </tr>
                 ))
               )}

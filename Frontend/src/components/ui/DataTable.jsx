@@ -73,11 +73,11 @@ export default function DataTable({
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-      <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+    <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
+      <div className="px-5 py-4 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[220px]">
-          <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="relative w-full sm:w-72">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
@@ -86,7 +86,7 @@ export default function DataTable({
                 setPage(1);
               }}
               placeholder={searchPlaceholder}
-              className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className="w-full pl-9 pr-3.5 py-2 text-sm bg-slate-50/80 border border-slate-200/90 rounded-xl text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20 transition-all"
             />
           </div>
 
@@ -98,7 +98,7 @@ export default function DataTable({
                 setFilterValues((prev) => ({ ...prev, [f.key]: e.target.value }));
                 setPage(1);
               }}
-              className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className="px-3 py-2 text-sm bg-white border border-slate-200/90 rounded-xl text-slate-700 font-medium focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
             >
               <option value="ALL">All {f.label}</option>
               {f.options.map((opt) => (
@@ -110,45 +110,45 @@ export default function DataTable({
           ))}
         </div>
 
-        {toolbarExtra && <div className="flex items-center gap-2">{toolbarExtra}</div>}
+        {toolbarExtra && <div className="flex items-center gap-2.5">{toolbarExtra}</div>}
       </div>
 
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="border-b border-slate-200 bg-slate-50/80">
+            <tr className="border-b border-slate-200/80 bg-slate-50/90">
               {columns.map((col) => (
                 <th
                   key={col.key}
                   onClick={() => col.sortable && toggleSort(col.key)}
-                  className={`px-3.5 py-2.5 text-[11px] font-semibold text-slate-600 uppercase tracking-wider whitespace-nowrap ${
+                  className={`px-4 py-3.5 text-xs font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap ${
                     col.sortable ? 'cursor-pointer hover:text-slate-900 select-none' : ''
                   } ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                 >
-                  <span className="inline-flex items-center gap-1">
+                  <span className="inline-flex items-center gap-1.5">
                     {col.header}
-                    {col.sortable && <ArrowUpDown className="w-3 h-3 text-slate-400" />}
+                    {col.sortable && <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />}
                   </span>
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
+          <tbody className="divide-y divide-slate-100 text-sm text-slate-700">
             {loading ? (
               <tr>
-                <td colSpan={columns.length} className="px-4 py-12 text-center text-slate-500">
-                  <div className="inline-flex items-center gap-2">
+                <td colSpan={columns.length} className="px-5 py-14 text-center text-slate-500">
+                  <div className="inline-flex items-center gap-2.5 text-sm">
                     <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
-                    <span>Loading records from backend...</span>
+                    <span>Loading records...</span>
                   </div>
                 </td>
               </tr>
             ) : paginated.length === 0 ? (
               <tr>
-                <td colSpan={columns.length} className="px-4 py-12 text-center">
+                <td colSpan={columns.length} className="px-5 py-14 text-center">
                   <div className="max-w-sm mx-auto">
-                    <p className="text-sm font-medium text-slate-800">{emptyTitle}</p>
-                    <p className="text-xs text-slate-500 mt-1">{emptyDescription}</p>
+                    <p className="text-base font-semibold text-slate-800">{emptyTitle}</p>
+                    <p className="text-sm text-slate-500 mt-1">{emptyDescription}</p>
                     {emptyAction && <div className="mt-4">{emptyAction}</div>}
                   </div>
                 </td>
@@ -157,12 +157,12 @@ export default function DataTable({
               paginated.map((row, idx) => (
                 <tr
                   key={(rowKey && row[rowKey]) || row._id || row.id || idx}
-                  className="hover:bg-slate-50/80 transition-colors"
+                  className="hover:bg-slate-50/90 transition-colors"
                 >
                   {columns.map((col) => (
                     <td
                       key={col.key}
-                      className={`px-3.5 py-2.5 ${col.align === 'right' ? 'text-right tabular-nums' : ''} ${col.className || ''}`}
+                      className={`px-4 py-3.5 ${col.align === 'right' ? 'text-right tabular-nums' : ''} ${col.className || ''}`}
                     >
                       {col.render ? col.render(row) : row[col.key] ?? '-'}
                     </td>
@@ -174,8 +174,8 @@ export default function DataTable({
         </table>
       </div>
 
-      <div className="px-4 py-2.5 border-t border-slate-200 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-        <div className="flex items-center gap-2">
+      <div className="px-5 py-3.5 border-t border-slate-200/80 bg-slate-50/60 flex flex-wrap items-center justify-between gap-3 text-[13px] text-slate-600">
+        <div className="flex items-center gap-2.5">
           <span>Rows:</span>
           {!serverPagination && (
             <select
@@ -184,7 +184,7 @@ export default function DataTable({
                 setPageSize(Number(e.target.value));
                 setPage(1);
               }}
-              className="px-2 py-1 bg-white border border-slate-200 rounded text-xs"
+              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[13px] font-medium"
             >
               {pageSizeOptions.map((n) => (
                 <option key={n} value={n}>
@@ -198,7 +198,7 @@ export default function DataTable({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             disabled={safePage <= 1}
@@ -207,12 +207,12 @@ export default function DataTable({
                 ? serverPagination.onPageChange(safePage - 1)
                 : setPage((p) => Math.max(1, p - 1))
             }
-            className="p-1.5 rounded border border-slate-200 bg-white disabled:opacity-40 hover:bg-slate-100"
+            className="p-2 rounded-lg border border-slate-200 bg-white disabled:opacity-40 hover:bg-slate-100 transition-colors"
             aria-label="Previous page"
           >
-            <ChevronLeft className="w-3.5 h-3.5" />
+            <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="px-2 tabular-nums">
+          <span className="px-2 font-medium tabular-nums">
             Page {safePage} of {totalPages}
           </span>
           <button
@@ -223,10 +223,10 @@ export default function DataTable({
                 ? serverPagination.onPageChange(safePage + 1)
                 : setPage((p) => Math.min(totalPages, p + 1))
             }
-            className="p-1.5 rounded border border-slate-200 bg-white disabled:opacity-40 hover:bg-slate-100"
+            className="p-2 rounded-lg border border-slate-200 bg-white disabled:opacity-40 hover:bg-slate-100 transition-colors"
             aria-label="Next page"
           >
-            <ChevronRight className="w-3.5 h-3.5" />
+            <ChevronRight className="w-4 h-4" />
           </button>
         </div>
       </div>

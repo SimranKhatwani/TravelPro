@@ -13,7 +13,7 @@ export default function ToastContainer() {
         return (
           <div
             key={t.id}
-            className={`flex items-start gap-2.5 px-3.5 py-3 rounded-lg border shadow-md bg-white text-xs ${
+            className={`flex items-start gap-3 px-4 py-3.5 rounded-xl border shadow-lg bg-white text-[13.5px] ${
               isErr
                 ? 'border-red-200 text-red-900'
                 : isInfo
