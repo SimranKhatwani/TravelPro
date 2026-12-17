@@ -2,6 +2,7 @@ import { AppError } from '../utils/AppError.js';
 import { buildDateRangeFilter } from '../utils/financialYear.js';
 import { isValidObjectId, sameObjectId, toObjectId } from '../utils/objectId.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
+import { round2 } from '../utils/numbers.js';
 import { generateQuotationPdf } from '../utils/pdfGenerator.js';
 import { generateDocumentNumber } from '../utils/sequence.js';
 import { calculateDocumentTaxes } from '../utils/taxCalculator.js';
@@ -29,6 +30,80 @@ const ALLOWED_QUOTATION_TRANSITIONS = {
   expired: ['revised'],
   converted: [],
 };
+
+export function computeQuotationBreakdown(quotation = {}, items = []) {
+  const byCategory = new Map();
+  let totalCost = 0;
+  let sellingSubtotal = 0;
+  let totalDiscount = 0;
+  let totalTax = 0;
+  let grandTotal = 0;
+
+  for (const item of items) {
+    const qty = Number(item.quantity || 1);
+    const costUnit = Number(item.cost_price || 0);
+    const sellUnit = Number(item.selling_price ?? item.unit_price ?? 0);
+    const discount = Number(item.discount || 0);
+    const itemCost = round2(qty * costUnit);
+    const itemGross = round2(qty * sellUnit);
+    const itemTaxable = round2(Math.max(0, itemGross - discount));
+    const itemTax = round2(item.tax_amount || 0);
+    const itemTotal = round2(item.total_amount ?? itemTaxable + itemTax);
+
+    totalCost = round2(totalCost + itemCost);
+    sellingSubtotal = round2(sellingSubtotal + itemGross);
+    totalDiscount = round2(totalDiscount + discount);
+    totalTax = round2(totalTax + itemTax);
+    grandTotal = round2(grandTotal + itemTotal);
+
+    const catKey = String(item.service_type || 'Other');
+    const prev = byCategory.get(catKey) || {
+      service_type: catKey,
+      item_count: 0,
+      cost_amount: 0,
+      gross_amount: 0,
+      discount_amount: 0,
+      taxable_amount: 0,
+      tax_amount: 0,
+      total_amount: 0,
+    };
+    prev.item_count += 1;
+    prev.cost_amount = round2(prev.cost_amount + itemCost);
+    prev.gross_amount = round2(prev.gross_amount + itemGross);
+    prev.discount_amount = round2(prev.discount_amount + discount);
+    prev.taxable_amount = round2(prev.taxable_amount + itemTaxable);
+    prev.tax_amount = round2(prev.tax_amount + itemTax);
+    prev.total_amount = round2(prev.total_amount + itemTotal);
+    byCategory.set(catKey, prev);
+  }
+
+  const finalTotal = round2(quotation.total_amount ?? grandTotal);
+  const taxableSelling = round2(Math.max(0, sellingSubtotal - totalDiscount));
+  const estimatedMargin = round2(taxableSelling - totalCost);
+  const marginPercent = taxableSelling > 0 ? round2((estimatedMargin / taxableSelling) * 100) : 0;
+
+  const categories = Array.from(byCategory.values())
+    .map((c) => ({
+      ...c,
+      margin_amount: round2(c.taxable_amount - c.cost_amount),
+      share_percent: finalTotal > 0 ? round2((c.total_amount / finalTotal) * 100) : 0,
+    }))
+    .sort((a, b) => b.total_amount - a.total_amount);
+
+  return {
+    categories,
+    totals: {
+      total_cost_price: totalCost,
+      selling_subtotal: sellingSubtotal,
+      total_discount: totalDiscount,
+      taxable_amount: taxableSelling,
+      total_tax: round2(quotation.total_tax ?? totalTax),
+      grand_total: finalTotal,
+      estimated_margin: estimatedMargin,
+      margin_percent: marginPercent,
+    },
+  };
+}
 
 export async function createQuotation({ tenantId, branchScope, actorUserId, payload = {} }) {
   const { enquiry_id = null, party_id, branch_id = null, items = [] } = payload;
@@ -171,9 +246,12 @@ export async function createQuotation({ tenantId, branchScope, actorUserId, payl
       session,
     });
 
+    const itemJsonList = createdItems.map((i) => i.toJSON());
+    const qJson = quotation.toJSON();
     return {
-      ...quotation.toJSON(),
-      items: createdItems.map((i) => i.toJSON()),
+      ...qJson,
+      items: itemJsonList,
+      breakdown: computeQuotationBreakdown(qJson, itemJsonList),
     };
   });
 }
@@ -218,10 +296,136 @@ export async function getQuotationById({ tenantId, quotationId, branchScope }) {
   }
 
   const items = await QuotationItem.find({ quotation_id: quotation._id }).sort({ createdAt: 1 });
+  const itemJsonList = items.map((i) => i.toJSON());
+  const qJson = quotation.toJSON();
   return {
-    ...quotation.toJSON(),
-    items: items.map((i) => i.toJSON()),
+    ...qJson,
+    items: itemJsonList,
+    breakdown: computeQuotationBreakdown(qJson, itemJsonList),
   };
+}
+
+export async function updateDraftQuotation({
+  tenantId,
+  quotationId,
+  branchScope,
+  actorUserId,
+  payload = {},
+}) {
+  return withTransaction(async (session) => {
+    const qQuery = Quotation.findOne({ _id: toObjectId(quotationId), tenant_id: toObjectId(tenantId) });
+    if (session) qQuery.session(session);
+    const quotation = await qQuery;
+
+    if (!quotation) throw new AppError('Quotation not found', 404, 'QUOTATION_NOT_FOUND');
+    if (branchScope && !sameObjectId(quotation.branch_id, branchScope)) {
+      throw new AppError('Forbidden: quotation belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+    }
+    if (quotation.quotation_status !== 'draft') {
+      throw new AppError(
+        `Only draft quotations can be edited directly; use /revise for ${quotation.quotation_status} quotations`,
+        400,
+        'QUOTATION_NOT_EDITABLE'
+      );
+    }
+
+    if (payload.party_id !== undefined) {
+      const party = await validatePartyRef(
+        tenantId,
+        payload.party_id,
+        ['customer', 'corporate', 'agent'],
+        session
+      );
+      quotation.party_id = party._id;
+    }
+
+    if (payload.branch_id !== undefined) {
+      const branch = await validateBranchRef(tenantId, payload.branch_id, branchScope, session);
+      quotation.branch_id = branch ? branch._id : null;
+    }
+
+    if (payload.validity_date !== undefined) {
+      quotation.validity_date = payload.validity_date || null;
+    }
+    if (payload.terms_and_conditions !== undefined) {
+      quotation.terms_and_conditions = payload.terms_and_conditions;
+    }
+    if (payload.quotation_status === 'sent' || payload.quotation_status === 'draft') {
+      quotation.quotation_status = payload.quotation_status;
+    }
+
+    const party = await validatePartyRef(tenantId, quotation.party_id, null, session);
+    const settings = await getOrCreateTenantSettings(tenantId);
+
+    if (Array.isArray(payload.items)) {
+      if (payload.items.length === 0) {
+        throw new AppError('Quotation must include at least one item', 400, 'VALIDATION_ERROR');
+      }
+      const taxCalc = calculateDocumentTaxes({
+        items: payload.items.map((i) => ({ ...i, unit_price: i.selling_price ?? i.unit_price ?? 0 })),
+        companyState: settings.company_state,
+        companyStateCode: settings.company_state_code,
+        placeOfSupply: payload.place_of_supply || quotation.place_of_supply || party.state,
+        placeOfSupplyCode: party.state_code || '',
+        customTaxRules: settings.tax_rules || {},
+      });
+
+      quotation.place_of_supply = taxCalc.place_of_supply;
+      quotation.subtotal = taxCalc.subtotal;
+      quotation.discount = taxCalc.discount_amount;
+      quotation.cgst_amount = taxCalc.cgst_amount;
+      quotation.sgst_amount = taxCalc.sgst_amount;
+      quotation.igst_amount = taxCalc.igst_amount;
+      quotation.total_tax = taxCalc.total_tax;
+      quotation.total_amount = taxCalc.grand_total;
+
+      const opts = session ? { session } : undefined;
+      await QuotationItem.deleteMany({ quotation_id: quotation._id }, opts);
+      await QuotationItem.insertMany(
+        taxCalc.items.map((c, idx) => ({
+          tenant_id: toObjectId(tenantId),
+          quotation_id: quotation._id,
+          enquiry_item_id: payload.items[idx].enquiry_item_id || null,
+          service_type: c.service_type,
+          description: payload.items[idx].description || c.service_type,
+          quantity: c.quantity,
+          cost_price: Number(payload.items[idx].cost_price ?? 0),
+          selling_price: c.unit_price,
+          discount: c.discount,
+          tax_rate: c.tax_rate,
+          cgst_amount: c.cgst_amount,
+          sgst_amount: c.sgst_amount,
+          igst_amount: c.igst_amount,
+          tax_amount: c.tax_amount,
+          total_amount: c.line_total,
+        })),
+        opts
+      );
+    }
+
+    await quotation.save(session ? { session } : undefined);
+
+    await recordAuditLog({
+      tenantId,
+      branchId: quotation.branch_id,
+      userId: actorUserId,
+      module: 'travel_operations',
+      action: 'update_quotation',
+      entityType: 'Quotation',
+      entityId: quotation._id,
+      summary: `Updated draft quotation ${quotation.quotation_number}`,
+      session,
+    });
+
+    const latestItems = await QuotationItem.find({ quotation_id: quotation._id }).sort({ createdAt: 1 });
+    const itemJsonList = latestItems.map((i) => i.toJSON());
+    const qJson = quotation.toJSON();
+    return {
+      ...qJson,
+      items: itemJsonList,
+      breakdown: computeQuotationBreakdown(qJson, itemJsonList),
+    };
+  });
 }
 
 export async function reviseQuotation({ tenantId, quotationId, branchScope, actorUserId, payload = {} }) {
@@ -307,8 +511,14 @@ export async function reviseQuotation({ tenantId, quotationId, branchScope, acto
       session,
     });
 
-    const latestItems = await QuotationItem.find({ quotation_id: quotation._id });
-    return { ...quotation.toJSON(), items: latestItems.map((i) => i.toJSON()) };
+    const latestItems = await QuotationItem.find({ quotation_id: quotation._id }).sort({ createdAt: 1 });
+    const itemJsonList = latestItems.map((i) => i.toJSON());
+    const qJson = quotation.toJSON();
+    return {
+      ...qJson,
+      items: itemJsonList,
+      breakdown: computeQuotationBreakdown(qJson, itemJsonList),
+    };
   });
 }
 

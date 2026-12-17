@@ -165,11 +165,46 @@ test('E. Travel Operations: enquiry item edit/delete, draft deletions, quotation
   assert.equal(quote.status, 201);
   const quoteId = quote.json.data.quotation_id;
 
-  // Quotation PDF export
+  // Direct Edit on Draft quotation (updates items & money breakdown without bumping revision)
+  assert.ok(quote.json.data.breakdown);
+  assert.equal(quote.json.data.breakdown.totals.total_cost_price, 40000);
+  const editedQuote = await ctx.request('PUT', `/api/v1/quotations/${quoteId}`, {
+    token: admin.token,
+    body: {
+      terms_and_conditions: 'Edited Draft Terms',
+      items: [
+        {
+          enquiry_item_id: enqItemId,
+          service_type: 'Flight',
+          description: 'JAI-DXB Return Ticket',
+          quantity: 2,
+          cost_price: 20000,
+          selling_price: 24000,
+          tax_rate: 5,
+        },
+        {
+          service_type: 'Hotel',
+          description: 'Dubai Marina 4N',
+          quantity: 1,
+          cost_price: 30000,
+          selling_price: 36000,
+          tax_rate: 12,
+        },
+      ],
+    },
+  });
+  assert.equal(editedQuote.status, 200, editedQuote.text);
+  assert.equal(editedQuote.json.data.revision_number, 1);
+  assert.equal(editedQuote.json.data.breakdown.categories.length, 2);
+  assert.equal(editedQuote.json.data.breakdown.totals.total_cost_price, 70000);
+
+  // Quotation PDF export (must be exactly 1 page with no trailing blank page)
   const quotePdf = await ctx.request('GET', `/api/v1/quotations/${quoteId}/pdf`, { token: admin.token });
   assert.equal(quotePdf.status, 200);
   assert.ok(quotePdf.headers.get('content-type').includes('application/pdf'));
   assert.equal(quotePdf.buffer.subarray(0, 4).toString('utf8'), '%PDF');
+  const pdfPageMatches = quotePdf.buffer.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) || [];
+  assert.equal(pdfPageMatches.length, 1, `Expected 1-page PDF, got ${pdfPageMatches.length} pages`);
 
   // Cannot delete enquiry once quoted/linked to a quotation
   const blockedEnqDel = await ctx.request('DELETE', `/api/v1/enquiries/${enquiryId}`, {
