@@ -137,8 +137,8 @@ export default function ExpensesView({ openNew = false, onConsumeNew }) {
               </select>
             </div>
             <div className="col-span-2">
-              <label className="block font-medium text-slate-700 mb-1">Description *</label>
-              <input required value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+              <label className="block font-medium text-slate-700 mb-1">Description (Optional)</label>
+              <input placeholder="Optional description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
             </div>
             <div>
               <label className="block font-medium text-slate-700 mb-1">Base Amount *</label>

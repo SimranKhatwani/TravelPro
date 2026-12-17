@@ -34,8 +34,8 @@ const enquiryItemSchema = createEntitySchema(
     },
     description: {
       type: String,
-      required: true,
       trim: true,
+      default: '',
     },
     origin: {
       type: String,

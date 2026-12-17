@@ -29,8 +29,8 @@ const quotationItemSchema = createEntitySchema(
     },
     description: {
       type: String,
-      required: true,
       trim: true,
+      default: '',
     },
     quantity: {
       type: Number,

@@ -804,8 +804,7 @@ export default function Enquiries() {
                     ))}
                   </select>
                   <input
-                    placeholder="Requirement description *"
-                    required
+                    placeholder="Requirement description (optional)"
                     value={item.description}
                     onChange={(e) => {
                       const items = [...form.items];
@@ -943,7 +942,8 @@ export default function Enquiries() {
                 {(viewEnq.items || []).map((item) => (
                   <div key={item.enquiry_item_id} className="p-2.5 flex items-center justify-between gap-3">
                     <div>
-                      <span className="font-semibold text-slate-900">{item.service_type}</span> — {item.description}
+                      <span className="font-semibold text-slate-900">{item.service_type}</span>
+                      {item.description ? ` — ${item.description}` : ''}
                       <div className="text-[11px] text-slate-500">Qty: {item.quantity} {item.destination ? `· ${item.destination}` : ''}</div>
                     </div>
                     {canDelete && !['converted', 'cancelled'].includes(viewEnq.enquiry_status) && (
@@ -972,8 +972,7 @@ export default function Enquiries() {
                     ))}
                   </select>
                   <input
-                    required
-                    placeholder="Add service requirement..."
+                    placeholder="Add service requirement (optional)..."
                     value={newItemForm.description}
                     onChange={(e) => setNewItemForm({ ...newItemForm, description: e.target.value })}
                     className="sm:col-span-6 px-2 py-1.5 border border-slate-300 rounded"

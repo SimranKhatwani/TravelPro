@@ -127,7 +127,10 @@ export async function generateSalesInvoicePdf({ tenant, branch, invoice, items =
       }
       doc.fillColor('#1e293b').fontSize(8.5);
       doc.text(String(idx + 1), startX + 5, y, { width: 20 });
-      doc.text(`${item.description} (SAC ${item.sac_code || '-'})`, startX + 25, y, { width: 190 });
+      const itemLabel = item.description
+        ? `${item.description} (SAC ${item.sac_code || '-'})`
+        : `${item.service_type || 'Travel Service'} (SAC ${item.sac_code || '-'})`;
+      doc.text(itemLabel, startX + 25, y, { width: 190 });
       doc.text(String(item.quantity), startX + 220, y, { width: 30, align: 'right' });
       doc.text(round2(item.unit_price).toFixed(2), startX + 255, y, { width: 70, align: 'right' });
       doc.text(round2(item.taxable_amount).toFixed(2), startX + 330, y, { width: 70, align: 'right' });
@@ -352,7 +355,10 @@ export async function generatePurchaseBillPdf({ tenant, branch, bill, items = []
       }
       doc.fillColor('#1e293b').fontSize(8.5);
       doc.text(String(idx + 1), startX + 5, y, { width: 20 });
-      doc.text(`${item.description} (SAC ${item.sac_code || '-'})`, startX + 25, y, { width: 190 });
+      const itemLabel = item.description
+        ? `${item.description} (SAC ${item.sac_code || '-'})`
+        : `${item.service_type || 'Travel Service'} (SAC ${item.sac_code || '-'})`;
+      doc.text(itemLabel, startX + 25, y, { width: 190 });
       doc.text(String(item.quantity), startX + 220, y, { width: 30, align: 'right' });
       doc.text(round2(item.unit_price).toFixed(2), startX + 255, y, { width: 70, align: 'right' });
       doc.text(round2(item.taxable_amount).toFixed(2), startX + 330, y, { width: 70, align: 'right' });
@@ -426,6 +432,36 @@ function groupQuotationServiceBreakdown(items = []) {
     .sort((a, b) => b.total_amount - a.total_amount);
 }
 
+const ONES = [
+  '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+  'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
+  'Seventeen', 'Eighteen', 'Nineteen',
+];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+function twoDigitsToWords(n) {
+  if (n < 20) return ONES[n];
+  return `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ''}`;
+}
+
+function amountToIndianWords(amount) {
+  const num = Math.round(Math.max(0, Number(amount) || 0));
+  if (num === 0) return 'INR Zero Only';
+  const parts = [];
+  const crore = Math.floor(num / 10000000);
+  const lakh = Math.floor((num % 10000000) / 100000);
+  const thousand = Math.floor((num % 100000) / 1000);
+  const hundred = Math.floor((num % 1000) / 100);
+  const rest = num % 100;
+
+  if (crore > 0) parts.push(`${twoDigitsToWords(crore)} Crore`);
+  if (lakh > 0) parts.push(`${twoDigitsToWords(lakh)} Lakh`);
+  if (thousand > 0) parts.push(`${twoDigitsToWords(thousand)} Thousand`);
+  if (hundred > 0) parts.push(`${ONES[hundred]} Hundred`);
+  if (rest > 0) parts.push(twoDigitsToWords(rest));
+  return `INR ${parts.join(' ')} Only`;
+}
+
 /**
  * Generate a downloadable Travel Quotation PDF buffer.
  */
@@ -440,264 +476,201 @@ export async function generateQuotationPdf({ tenant, branch, quotation, items = 
       Math.max(0, round2(quotation.subtotal) - round2(quotation.discount))
     );
 
-    // Top brand accent strip
-    doc.rect(0, 0, pageW, 6).fill('#0f766e');
+    // Subtle top editorial rule
+    doc.rect(0, 0, pageW, 4).fill('#0f172a');
 
-    // Left: Agency identity
-    const headerTopY = 26;
+    // Top Masthead: Left (Agency) vs Right (Quotation Title & Meta)
+    const headerTopY = 28;
     doc
       .font('Helvetica-Bold')
-      .fontSize(15)
+      .fontSize(14.5)
       .fillColor('#0f172a')
-      .text(tenant?.tenant_name || 'TravelPro Agency', leftX, headerTopY, { width: 300 });
-    let leftY = doc.y + 2;
+      .text(tenant?.tenant_name || 'TravelPro Agency', leftX, headerTopY, { width: 310 });
+    let leftY = doc.y + 3;
 
-    doc.font('Helvetica').fontSize(8.5).fillColor('#475569');
+    doc.font('Helvetica').fontSize(8.2).fillColor('#475569');
     const addrParts = [tenant?.address, tenant?.city, tenant?.state, tenant?.country].filter(Boolean);
     if (addrParts.length > 0) {
-      doc.text(addrParts.join(', '), leftX, leftY, { width: 300 });
-      leftY = doc.y + 1;
+      doc.text(addrParts.join(', '), leftX, leftY, { width: 310 });
+      leftY = doc.y + 1.5;
     }
     const regParts = [
       tenant?.GSTIN ? `GSTIN: ${tenant.GSTIN}` : '',
       tenant?.PAN ? `PAN: ${tenant.PAN}` : '',
     ].filter(Boolean);
     if (regParts.length > 0) {
-      doc.text(regParts.join('   |   '), leftX, leftY, { width: 300 });
-      leftY = doc.y + 1;
+      doc.text(regParts.join('  ·  '), leftX, leftY, { width: 310 });
+      leftY = doc.y + 1.5;
     }
     const contactParts = [
-      tenant?.email ? `Email: ${tenant.email}` : '',
-      tenant?.phone ? `Phone: ${tenant.phone}` : '',
+      tenant?.email ? tenant.email : '',
+      tenant?.phone ? `+91 ${tenant.phone}` : '',
     ].filter(Boolean);
     if (contactParts.length > 0) {
-      doc.text(contactParts.join('   |   '), leftX, leftY, { width: 300 });
-      leftY = doc.y + 1;
+      doc.text(contactParts.join('  ·  '), leftX, leftY, { width: 310 });
+      leftY = doc.y + 1.5;
     }
     if (branch) {
       doc
-        .fillColor('#0f766e')
+        .fillColor('#334155')
         .text(
-          `Branch: ${branch.branch_name} (${branch.branch_code})${branch.city ? ` · ${branch.city}` : ''}`,
+          `Branch: ${branch.branch_name} (${branch.branch_code})${branch.city ? `, ${branch.city}` : ''}`,
           leftX,
           leftY,
-          { width: 300 }
+          { width: 310 }
         );
-      leftY = doc.y + 1;
+      leftY = doc.y + 1.5;
     }
 
-    // Right: Document badge & metadata
-    const rightColX = leftX + 315;
-    const rightColW = contentW - 315;
-    doc.roundedRect(rightColX, headerTopY, rightColW, 24, 4).fillAndStroke('#f0fdfa', '#99f6e4');
+    const rightColX = leftX + 325;
+    const rightColW = contentW - 325;
     doc
       .font('Helvetica-Bold')
-      .fontSize(11)
+      .fontSize(17)
       .fillColor('#0f766e')
-      .text('TRAVEL QUOTATION', rightColX, headerTopY + 7, {
+      .text('QUOTATION', rightColX, headerTopY - 2, {
         width: rightColW,
-        align: 'center',
+        align: 'right',
         lineBreak: false,
       });
 
-    let rightY = headerTopY + 31;
-    doc
-      .font('Helvetica-Bold')
-      .fontSize(10)
-      .fillColor('#0f172a')
-      .text(`${quotation.quotation_number}  ·  Rev ${quotation.revision_number || 1}`, rightColX, rightY, {
-        width: rightColW,
-        align: 'right',
+    let rightY = headerTopY + 21;
+    const metaRows = [
+      ['Quote No.', `${quotation.quotation_number} (Rev ${quotation.revision_number || 1})`],
+      ['Date', formatDate(quotation.quotation_date)],
+      ['Valid Until', formatDate(quotation.validity_date)],
+      ['Status', statusText],
+    ];
+    metaRows.forEach(([label, val], idx) => {
+      doc.font('Helvetica').fontSize(8).fillColor('#64748b').text(label, rightColX, rightY, {
+        width: 65,
+        lineBreak: false,
       });
-    rightY = doc.y + 2;
-    doc
-      .font('Helvetica-Bold')
-      .fontSize(8)
-      .fillColor(statusText === 'APPROVED' ? '#047857' : statusText === 'REJECTED' ? '#be123c' : '#0f766e')
-      .text(`Status: ${statusText}`, rightColX, rightY, { width: rightColW, align: 'right' });
-    rightY = doc.y + 2;
-    doc
-      .font('Helvetica')
-      .fontSize(8.2)
-      .fillColor('#475569')
-      .text(`Date: ${formatDate(quotation.quotation_date)}`, rightColX, rightY, {
-        width: rightColW,
-        align: 'right',
-      });
-    rightY = doc.y + 1;
-    doc.text(`Valid Until: ${formatDate(quotation.validity_date)}`, rightColX, rightY, {
-      width: rightColW,
-      align: 'right',
+      doc
+        .font(idx === 0 || idx === 3 ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(8.2)
+        .fillColor(
+          idx === 3
+            ? statusText === 'APPROVED'
+              ? '#047857'
+              : statusText === 'REJECTED'
+              ? '#be123c'
+              : '#0f172a'
+            : '#0f172a'
+        )
+        .text(val, rightColX + 65, rightY, {
+          width: rightColW - 65,
+          align: 'right',
+          lineBreak: false,
+        });
+      rightY += 12.5;
     });
-    rightY = doc.y;
 
     let cursorY = Math.max(leftY, rightY) + 12;
+    doc.moveTo(leftX, cursorY).lineTo(leftX + contentW, cursorY).strokeColor('#cbd5e1').lineWidth(0.75).stroke();
+    cursorY += 12;
 
-    // Two-column Info Cards
-    const cardGap = 12;
-    const cardW = (contentW - cardGap) / 2;
-    const clientLines = [
-      party?.party_name || '-',
-      [party?.email, party?.phone].filter(Boolean).join('  |  '),
-      party?.billing_address || '',
-      [party?.GSTIN ? `GSTIN: ${party.GSTIN}` : '', party?.PAN ? `PAN: ${party.PAN}` : '']
-        .filter(Boolean)
-        .join('  |  '),
-    ].filter(Boolean);
+    // Clean Two-Column Metadata Grid (no rounded boxes)
+    const colGap = 24;
+    const colW = (contentW - colGap) / 2;
+    const rightMetaX = leftX + colW + colGap;
 
-    const tripLines = [
-      `Enquiry Ref: ${quotation.enquiry_id?.enquiry_number || 'Direct Quotation'}`,
-      quotation.enquiry_id?.destination ? `Destination: ${quotation.enquiry_id.destination}` : '',
-      `Place of Supply: ${quotation.place_of_supply || '-'}`,
-      `Tax Regime: ${isIntraState ? 'Intra-State (CGST + SGST)' : 'Inter-State (IGST)'}`,
-    ].filter(Boolean);
-
-    const cardHeight = Math.max(66, Math.max(clientLines.length, tripLines.length) * 12 + 28);
-    doc.roundedRect(leftX, cursorY, cardW, cardHeight, 5).fillAndStroke('#f8fafc', '#e2e8f0');
-    doc
-      .roundedRect(leftX + cardW + cardGap, cursorY, cardW, cardHeight, 5)
-      .fillAndStroke('#f8fafc', '#e2e8f0');
-
-    // Left Card Text
     doc
       .font('Helvetica-Bold')
       .fontSize(7.5)
-      .fillColor('#0f766e')
-      .text('PREPARED FOR', leftX + 10, cursorY + 8, { width: cardW - 20 });
-    let cY = cursorY + 20;
+      .fillColor('#64748b')
+      .text('PREPARED FOR', leftX, cursorY, { width: colW, lineBreak: false });
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(7.5)
+      .fillColor('#64748b')
+      .text('TRIP & TAXATION DETAILS', rightMetaX, cursorY, { width: colW, lineBreak: false });
+
+    let cY = cursorY + 13;
+    const clientLines = [
+      party?.party_name || '-',
+      [party?.email, party?.phone].filter(Boolean).join('  ·  '),
+      party?.billing_address || '',
+      [party?.GSTIN ? `GSTIN: ${party.GSTIN}` : '', party?.PAN ? `PAN: ${party.PAN}` : '']
+        .filter(Boolean)
+        .join('  ·  '),
+    ].filter(Boolean);
+
     clientLines.forEach((line, idx) => {
       doc
         .font(idx === 0 ? 'Helvetica-Bold' : 'Helvetica')
         .fontSize(idx === 0 ? 9.5 : 8.2)
         .fillColor(idx === 0 ? '#0f172a' : '#475569')
-        .text(line, leftX + 10, cY, { width: cardW - 20 });
-      cY = doc.y + 1;
+        .text(line, leftX, cY, { width: colW });
+      cY = doc.y + 1.5;
     });
 
-    // Right Card Text
-    const rightCardX = leftX + cardW + cardGap;
-    doc
-      .font('Helvetica-Bold')
-      .fontSize(7.5)
-      .fillColor('#0f766e')
-      .text('QUOTATION & TRIP SUMMARY', rightCardX + 10, cursorY + 8, { width: cardW - 20 });
-    let tY = cursorY + 20;
-    tripLines.forEach((line, idx) => {
-      doc
-        .font(idx === 0 ? 'Helvetica-Bold' : 'Helvetica')
-        .fontSize(8.3)
-        .fillColor(idx === 0 ? '#0f172a' : '#475569')
-        .text(line, rightCardX + 10, tY, { width: cardW - 20 });
-      tY = doc.y + 1.5;
-    });
-
-    cursorY += cardHeight + 14;
-
-    // Customer-facing Cost Allocation Breakdown by Service Category
-    const serviceBreakdown = groupQuotationServiceBreakdown(items);
-    if (serviceBreakdown.length > 0) {
-      doc
-        .font('Helvetica-Bold')
-        .fontSize(9)
-        .fillColor('#0f172a')
-        .text('Cost Breakdown by Travel Service', leftX, cursorY);
-      cursorY = doc.y + 5;
-
-      const boxPaddingY = 8;
-      const rowStep = 17;
-      const breakdownH = boxPaddingY * 2 + serviceBreakdown.length * rowStep;
-      doc.roundedRect(leftX, cursorY, contentW, breakdownH, 5).fillAndStroke('#ffffff', '#e2e8f0');
-
-      let bY = cursorY + boxPaddingY;
-      serviceBreakdown.forEach((cat) => {
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(8.2)
-          .fillColor('#1e293b')
-          .text(`${cat.service_type} (${cat.item_count} ${cat.item_count === 1 ? 'item' : 'items'})`, leftX + 10, bY + 1, {
-            width: 155,
-            lineBreak: false,
-          });
-
-        // Allocation progress track
-        const barX = leftX + 172;
-        const barW = 140;
-        const barY = bY + 3.5;
-        doc.roundedRect(barX, barY, barW, 6, 3).fill('#e2e8f0');
-        const fillW = Math.max(4, Math.min(barW, (barW * cat.share_percent) / 100));
-        if (cat.share_percent > 0) {
-          doc.roundedRect(barX, barY, fillW, 6, 3).fill('#0f766e');
-        }
-
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(8)
-          .fillColor('#0f766e')
-          .text(`${cat.share_percent.toFixed(1)}%`, barX + barW + 8, bY + 1, {
-            width: 42,
-            align: 'right',
-            lineBreak: false,
-          });
-
-        doc
-          .font('Helvetica')
-          .fontSize(8.2)
-          .fillColor('#0f172a')
-          .text(formatMoney(cat.total_amount), leftX + contentW - 145, bY + 1, {
-            width: 135,
-            align: 'right',
-            lineBreak: false,
-          });
-        bY += rowStep;
+    let tY = cursorY + 13;
+    const tripRows = [
+      ['Enquiry Ref', quotation.enquiry_id?.enquiry_number || 'Direct Quotation'],
+      ...(quotation.enquiry_id?.destination ? [['Destination', quotation.enquiry_id.destination]] : []),
+      ['Place of Supply', quotation.place_of_supply || '-'],
+      ['Tax Treatment', isIntraState ? 'Intra-State (CGST + SGST)' : 'Inter-State (IGST)'],
+    ];
+    tripRows.forEach(([label, val]) => {
+      doc.font('Helvetica').fontSize(8.2).fillColor('#64748b').text(label, rightMetaX, tY, {
+        width: 85,
+        lineBreak: false,
       });
+      doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#0f172a').text(val, rightMetaX + 85, tY, {
+        width: colW - 85,
+        align: 'right',
+        lineBreak: false,
+      });
+      tY += 13;
+    });
 
-      cursorY += breakdownH + 14;
-    }
+    cursorY = Math.max(cY, tY) + 12;
 
-    // Itemized Schedule Header
-    doc
-      .font('Helvetica-Bold')
-      .fontSize(9)
-      .fillColor('#0f172a')
-      .text('Itemized Price & Tax Schedule', leftX, cursorY);
-    cursorY = doc.y + 5;
-
-    const drawTableHeader = (yPos) => {
-      doc.roundedRect(leftX, yPos, contentW, 22, 3).fill('#0f172a');
-      doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
-      doc.text('#', leftX + 6, yPos + 7, { width: 18, lineBreak: false });
-      doc.text('Service & Description', leftX + 24, yPos + 7, { width: 196, lineBreak: false });
-      doc.text('Qty', leftX + 222, yPos + 7, { width: 28, align: 'right', lineBreak: false });
-      doc.text('Unit Rate', leftX + 254, yPos + 7, { width: 70, align: 'right', lineBreak: false });
-      doc.text('Discount', leftX + 328, yPos + 7, { width: 52, align: 'right', lineBreak: false });
-      doc.text('GST', leftX + 384, yPos + 7, { width: 60, align: 'right', lineBreak: false });
-      doc.text('Total (INR)', leftX + 448, yPos + 7, { width: 61, align: 'right', lineBreak: false });
-      return yPos + 24;
+    // 1. Itemized Schedule Table
+    const drawScheduleHeader = (yPos) => {
+      doc.rect(leftX, yPos, contentW, 21).fill('#f8fafc');
+      doc.moveTo(leftX, yPos).lineTo(leftX + contentW, yPos).strokeColor('#0f172a').lineWidth(0.75).stroke();
+      doc.moveTo(leftX, yPos + 21).lineTo(leftX + contentW, yPos + 21).strokeColor('#0f172a').lineWidth(0.75).stroke();
+      doc.font('Helvetica-Bold').fontSize(7.8).fillColor('#0f172a');
+      doc.text('#', leftX + 4, yPos + 6.5, { width: 18, lineBreak: false });
+      doc.text('SERVICE & DESCRIPTION', leftX + 22, yPos + 6.5, { width: 198, lineBreak: false });
+      doc.text('QTY', leftX + 222, yPos + 6.5, { width: 28, align: 'right', lineBreak: false });
+      doc.text('RATE', leftX + 254, yPos + 6.5, { width: 70, align: 'right', lineBreak: false });
+      doc.text('DISC.', leftX + 328, yPos + 6.5, { width: 52, align: 'right', lineBreak: false });
+      doc.text('GST', leftX + 384, yPos + 6.5, { width: 60, align: 'right', lineBreak: false });
+      doc.text('AMOUNT (INR)', leftX + 448, yPos + 6.5, { width: 63, align: 'right', lineBreak: false });
+      return yPos + 21;
     };
 
-    cursorY = drawTableHeader(cursorY);
+    cursorY = drawScheduleHeader(cursorY);
 
-    items.forEach((item, idx) => {
-      const descText = `${item.service_type || 'Service'}: ${item.description || '-'}`;
-      doc.font('Helvetica').fontSize(8.3);
-      const descHeight = doc.heightOfString(descText, { width: 196 });
-      const rowH = Math.max(22, Math.ceil(descHeight) + 10);
+    items.forEach((item) => {
+      const hasCustomDesc = item.description && item.description !== item.service_type;
+      const serviceTitle = item.service_type || 'Travel Service';
+      doc.font('Helvetica').fontSize(8);
+      const subDescH = hasCustomDesc ? doc.heightOfString(item.description, { width: 196 }) : 0;
+      const rowH = hasCustomDesc ? Math.max(28, Math.ceil(subDescH) + 19) : 22;
 
-      if (cursorY + rowH > doc.page.height - 140) {
+      if (cursorY + rowH > doc.page.height - 150) {
         doc.addPage();
-        doc.rect(0, 0, pageW, 6).fill('#0f766e');
-        cursorY = drawTableHeader(30);
-      }
-
-      if (idx % 2 === 1) {
-        doc.rect(leftX, cursorY, contentW, rowH).fill('#f8fafc');
+        doc.rect(0, 0, pageW, 4).fill('#0f172a');
+        cursorY = drawScheduleHeader(28);
       }
 
       const cellY = cursorY + 6;
       doc.font('Helvetica').fontSize(8.2).fillColor('#64748b');
-      doc.text(String(idx + 1), leftX + 6, cellY, { width: 18, lineBreak: false });
-      doc.fillColor('#0f172a').text(descText, leftX + 24, cellY, { width: 196 });
-      doc.fillColor('#334155');
+      doc.text(String(items.indexOf(item) + 1), leftX + 4, cellY, { width: 18, lineBreak: false });
+      doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#0f172a').text(serviceTitle, leftX + 22, cellY, {
+        width: 196,
+      });
+      if (hasCustomDesc) {
+        doc.font('Helvetica').fontSize(7.8).fillColor('#64748b').text(item.description, leftX + 22, doc.y + 1, {
+          width: 196,
+        });
+      }
+
+      doc.font('Helvetica').fontSize(8.2).fillColor('#334155');
       doc.text(String(item.quantity), leftX + 222, cellY, { width: 28, align: 'right', lineBreak: false });
       doc.text(formatNumberIN(item.selling_price), leftX + 254, cellY, {
         width: 70,
@@ -715,7 +688,7 @@ export async function generateQuotationPdf({ tenant, branch, quotation, items = 
         lineBreak: false,
       });
       doc.font('Helvetica-Bold').fillColor('#0f172a').text(formatNumberIN(item.total_amount), leftX + 448, cellY, {
-        width: 61,
+        width: 63,
         align: 'right',
         lineBreak: false,
       });
@@ -730,17 +703,77 @@ export async function generateQuotationPdf({ tenant, branch, quotation, items = 
     });
 
     cursorY += 14;
-    if (cursorY > doc.page.height - 155) {
-      doc.addPage();
-      doc.rect(0, 0, pageW, 6).fill('#0f766e');
-      cursorY = 36;
+
+    // 2. Service Category Summary Table (plain tabular financial summary, no bars/pills)
+    const serviceBreakdown = groupQuotationServiceBreakdown(items);
+    if (serviceBreakdown.length > 0) {
+      const catSectionH = 26 + serviceBreakdown.length * 16 + 10;
+      if (cursorY + catSectionH > doc.page.height - 150) {
+        doc.addPage();
+        doc.rect(0, 0, pageW, 4).fill('#0f172a');
+        cursorY = 30;
+      }
+
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(7.8)
+        .fillColor('#64748b')
+        .text('BREAKDOWN BY SERVICE CATEGORY', leftX, cursorY, { lineBreak: false });
+      cursorY += 12;
+
+      doc.rect(leftX, cursorY, contentW, 17).fill('#f8fafc');
+      doc.moveTo(leftX, cursorY).lineTo(leftX + contentW, cursorY).strokeColor('#cbd5e1').lineWidth(0.5).stroke();
+      doc.moveTo(leftX, cursorY + 17).lineTo(leftX + contentW, cursorY + 17).strokeColor('#cbd5e1').lineWidth(0.5).stroke();
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#475569');
+      doc.text('CATEGORY', leftX + 6, cursorY + 5, { width: 155, lineBreak: false });
+      doc.text('ITEMS', leftX + 165, cursorY + 5, { width: 45, align: 'right', lineBreak: false });
+      doc.text('TAXABLE (INR)', leftX + 215, cursorY + 5, { width: 85, align: 'right', lineBreak: false });
+      doc.text('GST (INR)', leftX + 305, cursorY + 5, { width: 70, align: 'right', lineBreak: false });
+      doc.text('SHARE', leftX + 380, cursorY + 5, { width: 48, align: 'right', lineBreak: false });
+      doc.text('TOTAL (INR)', leftX + 432, cursorY + 5, { width: 79, align: 'right', lineBreak: false });
+      cursorY += 17;
+
+      serviceBreakdown.forEach((cat) => {
+        const rY = cursorY + 4.5;
+        doc.font('Helvetica-Bold').fontSize(8).fillColor('#1e293b').text(cat.service_type, leftX + 6, rY, {
+          width: 155,
+          lineBreak: false,
+        });
+        doc.font('Helvetica').fillColor('#475569');
+        doc.text(String(cat.item_count), leftX + 165, rY, { width: 45, align: 'right', lineBreak: false });
+        doc.text(formatNumberIN(cat.taxable_amount), leftX + 215, rY, {
+          width: 85,
+          align: 'right',
+          lineBreak: false,
+        });
+        doc.text(formatNumberIN(cat.tax_amount), leftX + 305, rY, {
+          width: 70,
+          align: 'right',
+          lineBreak: false,
+        });
+        doc.text(`${cat.share_percent.toFixed(1)}%`, leftX + 380, rY, {
+          width: 48,
+          align: 'right',
+          lineBreak: false,
+        });
+        doc.font('Helvetica-Bold').fillColor('#0f172a').text(formatNumberIN(cat.total_amount), leftX + 432, rY, {
+          width: 79,
+          align: 'right',
+          lineBreak: false,
+        });
+        cursorY += 16;
+        doc
+          .moveTo(leftX, cursorY)
+          .lineTo(leftX + contentW, cursorY)
+          .strokeColor('#f1f5f9')
+          .lineWidth(0.5)
+          .stroke();
+      });
+
+      cursorY += 14;
     }
 
-    // Bottom Section: Terms Card (Left) + Totals Card (Right)
-    const termsW = 275;
-    const summaryW = 224;
-    const summaryX = leftX + contentW - summaryW;
-
+    // 3. Bottom Open Section: Amount in Words & Terms (Left) + Financial Summary (Right)
     const taxRows = isIntraState
       ? [
           ['CGST', formatMoney(quotation.cgst_amount)],
@@ -754,55 +787,90 @@ export async function generateQuotationPdf({ tenant, branch, quotation, items = 
       ['Taxable Value', formatMoney(taxableSubtotal)],
       ...taxRows,
     ];
-    const summaryCardH = summaryLines.length * 16 + 44;
+    const summaryBlockH = summaryLines.length * 16 + 44;
 
-    // Terms Card on left
-    const termsText = quotation.terms_and_conditions || 'Standard travel terms and supplier cancellation policies apply.';
-    doc.font('Helvetica').fontSize(8);
-    const termsTextH = doc.heightOfString(termsText, { width: termsW - 20 });
-    const termsCardH = Math.max(summaryCardH, Math.ceil(termsTextH) + 32);
+    if (cursorY + summaryBlockH > doc.page.height - 48) {
+      doc.addPage();
+      doc.rect(0, 0, pageW, 4).fill('#0f172a');
+      cursorY = 30;
+    }
 
-    doc.roundedRect(leftX, cursorY, termsW, termsCardH, 5).fillAndStroke('#f8fafc', '#e2e8f0');
+    const leftFooterW = 265;
+    const summaryW = 220;
+    const summaryX = leftX + contentW - summaryW;
+
+    // Left: Amount in Words + Terms
     doc
       .font('Helvetica-Bold')
-      .fontSize(8)
-      .fillColor('#0f766e')
-      .text('TERMS & CONDITIONS', leftX + 10, cursorY + 9, { width: termsW - 20 });
+      .fontSize(7.5)
+      .fillColor('#64748b')
+      .text('AMOUNT IN WORDS', leftX, cursorY, { width: leftFooterW, lineBreak: false });
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(8.3)
+      .fillColor('#0f172a')
+      .text(amountToIndianWords(quotation.total_amount), leftX, cursorY + 11, { width: leftFooterW });
+
+    const termsStartY = doc.y + 10;
+    const termsText =
+      quotation.terms_and_conditions || 'Standard travel terms and supplier cancellation policies apply.';
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(7.5)
+      .fillColor('#64748b')
+      .text('TERMS & CONDITIONS', leftX, termsStartY, { width: leftFooterW, lineBreak: false });
     doc
       .font('Helvetica')
       .fontSize(8)
       .fillColor('#475569')
-      .text(termsText, leftX + 10, cursorY + 23, { width: termsW - 20 });
+      .text(termsText, leftX, termsStartY + 11, { width: leftFooterW });
 
-    // Totals Card on right
-    doc.roundedRect(summaryX, cursorY, summaryW, summaryCardH, 5).fillAndStroke('#ffffff', '#cbd5e1');
-    let sY = cursorY + 10;
+    // Right: Crisp unboxed tabular summary
+    let sY = cursorY;
     summaryLines.forEach(([label, value]) => {
-      doc.font('Helvetica').fontSize(8.5).fillColor('#475569').text(label, summaryX + 12, sY, {
+      doc.font('Helvetica').fontSize(8.5).fillColor('#475569').text(label, summaryX, sY, {
         width: 95,
         lineBreak: false,
       });
-      doc.font('Helvetica-Bold').fillColor('#0f172a').text(value, summaryX + 105, sY, {
-        width: summaryW - 117,
+      doc.font('Helvetica').fontSize(8.5).fillColor('#0f172a').text(value, summaryX + 95, sY, {
+        width: summaryW - 95,
         align: 'right',
         lineBreak: false,
       });
-      sY += 16;
+      sY += 15;
+      doc
+        .moveTo(summaryX, sY - 2)
+        .lineTo(summaryX + summaryW, sY - 2)
+        .strokeColor('#f1f5f9')
+        .lineWidth(0.5)
+        .stroke();
     });
 
-    const totalBarY = cursorY + summaryCardH - 28;
-    doc.roundedRect(summaryX + 1, totalBarY, summaryW - 2, 27, 4).fill('#0f766e');
+    sY += 4;
+    doc.moveTo(summaryX, sY).lineTo(summaryX + summaryW, sY).strokeColor('#0f172a').lineWidth(1).stroke();
+    sY += 7;
+    doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#0f172a').text('TOTAL QUOTE', summaryX, sY, {
+      width: 95,
+      lineBreak: false,
+    });
     doc
       .font('Helvetica-Bold')
-      .fontSize(9.5)
-      .fillColor('#ffffff')
-      .text('TOTAL QUOTE', summaryX + 12, totalBarY + 8, { width: 85, lineBreak: false });
+      .fontSize(11)
+      .fillColor('#0f766e')
+      .text(formatMoney(quotation.total_amount), summaryX + 95, sY - 1, {
+        width: summaryW - 95,
+        align: 'right',
+        lineBreak: false,
+      });
+    sY += 17;
+    doc.moveTo(summaryX, sY).lineTo(summaryX + summaryW, sY).strokeColor('#0f172a').lineWidth(1.25).stroke();
+
     doc
-      .font('Helvetica-Bold')
-      .fontSize(10.5)
-      .fillColor('#ffffff')
-      .text(formatMoney(quotation.total_amount), summaryX + 95, totalBarY + 7.5, {
-        width: summaryW - 107,
+      .font('Helvetica')
+      .fontSize(7.5)
+      .fillColor('#64748b')
+      .text(`For ${tenant?.tenant_name || 'Authorized Signatory'}`, summaryX, sY + 14, {
+        width: summaryW,
         align: 'right',
         lineBreak: false,
       });

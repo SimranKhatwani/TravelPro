@@ -602,9 +602,9 @@ export default function Quotations() {
                       </select>
                     </div>
                     <div className="col-span-2 sm:col-span-3">
-                      <label className="text-[10px] text-slate-500">Description *</label>
+                      <label className="text-[10px] text-slate-500">Description (Optional)</label>
                       <input
-                        required
+                        placeholder="Optional details"
                         value={item.description}
                         onChange={(e) => {
                           const items = [...form.items];
@@ -927,7 +927,7 @@ export default function Quotations() {
                 {(viewQtn.items || []).map((i) => (
                   <div key={i.quotation_item_id} className="p-2.5 space-y-1">
                     <div className="font-semibold text-slate-900">{i.service_type}</div>
-                    <div className="text-slate-600 break-words">{i.description}</div>
+                    {i.description && <div className="text-slate-600 break-words">{i.description}</div>}
                     <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono-num text-slate-600 pt-1">
                       <span>Qty: {i.quantity} · Cost: {formatINR(i.cost_price)}</span>
                       <span className="text-right">Sell: {formatINR(i.selling_price)}</span>
@@ -954,7 +954,7 @@ export default function Quotations() {
                     {(viewQtn.items || []).map((i) => (
                       <tr key={i.quotation_item_id}>
                         <td className="px-3 py-2 font-medium">{i.service_type}</td>
-                        <td className="px-3 py-2">{i.description}</td>
+                        <td className="px-3 py-2 text-slate-600">{i.description || '-'}</td>
                         <td className="px-3 py-2 text-right font-mono-num">{i.quantity}</td>
                         <td className="px-3 py-2 text-right font-mono-num text-slate-500">{formatINR(i.cost_price)}</td>
                         <td className="px-3 py-2 text-right font-mono-num">{formatINR(i.selling_price)}</td>

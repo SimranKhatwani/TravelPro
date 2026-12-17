@@ -362,8 +362,8 @@ export default function PurchaseBills() {
                   </select>
                 </div>
                 <div className="col-span-2 sm:col-span-5">
-                  <label className="text-[10px] text-slate-500">Description *</label>
-                  <input required value={item.description} onChange={(e) => { const arr = [...form.items]; arr[idx].description = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white" />
+                  <label className="text-[10px] text-slate-500">Description (Optional)</label>
+                  <input placeholder="Optional details" value={item.description} onChange={(e) => { const arr = [...form.items]; arr[idx].description = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white" />
                 </div>
                 <div className="col-span-1 sm:col-span-1">
                   <label className="text-[10px] text-slate-500">Qty</label>

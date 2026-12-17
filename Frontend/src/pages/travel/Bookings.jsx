@@ -464,8 +464,8 @@ export default function Bookings() {
                   </select>
                 </div>
                 <div className="col-span-2 sm:col-span-3">
-                  <label className="text-[10px] text-slate-500">Description *</label>
-                  <input required value={svc.description} onChange={(e) => { const s = [...form.services]; s[idx].description = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white" />
+                  <label className="text-[10px] text-slate-500">Description (Optional)</label>
+                  <input placeholder="Optional details" value={svc.description} onChange={(e) => { const s = [...form.services]; s[idx].description = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white" />
                 </div>
                 <div className="col-span-2 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">Supplier</label>
@@ -561,7 +561,7 @@ export default function Bookings() {
                 {(viewBooking.services || []).map((svc) => (
                   <div key={svc.booking_service_id} className="p-2.5 flex items-center justify-between">
                     <div>
-                      <span className="font-semibold">{svc.service_type}</span> — {svc.description}
+                      <span className="font-semibold">{svc.service_type}</span>{svc.description ? ` — ${svc.description}` : ''}
                       <div className="text-[11px] text-slate-500 font-mono-num">Qty {svc.quantity} · Selling {formatINR(svc.selling_price)} · Total {formatINR(svc.total_amount)}</div>
                     </div>
                     <StatusLabel status={svc.service_status} />
@@ -573,7 +573,7 @@ export default function Bookings() {
                   <select value={newSvc.service_type} onChange={(e) => setNewSvc({ ...newSvc, service_type: e.target.value })} className="px-2 py-1.5 border border-slate-300 rounded">
                     {TRAVEL_SERVICE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
-                  <input required placeholder="Service description *" value={newSvc.description} onChange={(e) => setNewSvc({ ...newSvc, description: e.target.value })} className="sm:col-span-2 px-2 py-1.5 border border-slate-300 rounded" />
+                  <input placeholder="Service description (optional)" value={newSvc.description} onChange={(e) => setNewSvc({ ...newSvc, description: e.target.value })} className="sm:col-span-2 px-2 py-1.5 border border-slate-300 rounded" />
                   <input type="number" required min={1} placeholder="Selling Price" value={newSvc.selling_price} onChange={(e) => setNewSvc({ ...newSvc, selling_price: e.target.value })} className="px-2 py-1.5 border border-slate-300 rounded font-mono-num" />
                   <input type="number" min={0} placeholder="GST %" value={newSvc.tax_rate} onChange={(e) => setNewSvc({ ...newSvc, tax_rate: e.target.value })} className="px-2 py-1.5 border border-slate-300 rounded font-mono-num" />
                   <button type="submit" className="px-3 py-1.5 bg-teal-600 text-white rounded font-medium">+ Add Service</button>

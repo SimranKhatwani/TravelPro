@@ -723,7 +723,7 @@ test('J. Enquiry Optional Estimated Budget & Budget Type lifecycle, validation, 
   assert.equal(clearedDetail.json.data.estimatedBudget, null);
   assert.equal(clearedDetail.json.data.budgetType, null);
 
-  // 9. Verify enquiry budget is never copied into quotation pricing on conversion
+  // 9. Verify enquiry budget is never copied into quotation pricing on conversion (and empty description is allowed)
   const quoteFromBudgetEnq = await ctx.request('POST', '/api/v1/quotations', {
     token: admin.token,
     body: {
@@ -733,7 +733,7 @@ test('J. Enquiry Optional Estimated Budget & Budget Type lifecycle, validation, 
       items: [
         {
           service_type: 'Hotel',
-          description: 'Ubud Villa 4N',
+          description: '',
           quantity: 1,
           cost_price: 15000,
           selling_price: 18000,
@@ -745,4 +745,5 @@ test('J. Enquiry Optional Estimated Budget & Budget Type lifecycle, validation, 
   assert.equal(quoteFromBudgetEnq.status, 201);
   assert.equal(quoteFromBudgetEnq.json.data.estimatedBudget, undefined);
   assert.equal(quoteFromBudgetEnq.json.data.subtotal, 18000);
+  assert.equal(quoteFromBudgetEnq.json.data.items[0].description, '');
 });

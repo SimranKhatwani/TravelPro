@@ -17,7 +17,7 @@ const reconciliationItemSchema = createEntitySchema(
       index: true,
     },
     statement_date: { type: Date, required: true },
-    description: { type: String, required: true, trim: true },
+    description: { type: String, trim: true, default: '' },
     reference_number: { type: String, trim: true, default: '' },
     entry_type: { type: String, enum: ['deposit', 'withdrawal'], required: true },
     amount: { type: Number, required: true, min: 0.01 },

@@ -44,8 +44,8 @@ const bookingServiceSchema = createEntitySchema(
     },
     description: {
       type: String,
-      required: true,
       trim: true,
+      default: '',
     },
     service_start_date: {
       type: Date,

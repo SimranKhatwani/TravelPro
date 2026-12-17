@@ -9,7 +9,7 @@ const salesInvoiceItemSchema = createEntitySchema(
     invoice_id: { type: Schema.Types.ObjectId, ref: 'SalesInvoice', required: true, index: true },
     service_type: { type: String, trim: true, default: 'Other' },
     sac_code: { type: String, trim: true, default: '998559' },
-    description: { type: String, required: true, trim: true },
+    description: { type: String, trim: true, default: '' },
     quantity: { type: Number, required: true, min: 1 },
     unit_price: { type: Number, required: true, min: 0 },
     discount: { type: Number, default: 0, min: 0 },
