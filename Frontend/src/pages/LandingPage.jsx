@@ -60,7 +60,7 @@ export default function LandingPage() {
             <div className="w-10 h-10 rounded-xl bg-[#0B192C] flex items-center justify-center text-teal-400 shadow-sm">
               <Compass className="w-5 h-5" />
             </div>
-            <div>
+            <div className="hidden sm:block">
               <div className="text-base font-bold tracking-tight text-[#0B192C] leading-none">
                 TRAVELPRO
               </div>
@@ -68,6 +68,7 @@ export default function LandingPage() {
                 Travel Operations &amp; ERP Cloud
               </div>
             </div>
+            <div className="sm:hidden text-sm font-bold tracking-tight text-[#0B192C]">TRAVELPRO</div>
           </Link>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
@@ -88,7 +89,7 @@ export default function LandingPage() {
           <div className="flex items-center gap-3 shrink-0">
             <Link
               to="/login"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold bg-[#0B192C] hover:bg-teal-700 text-white shadow-sm transition-all"
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold bg-[#0B192C] hover:bg-teal-700 text-white shadow-sm transition-all"
             >
               <span>Sign Up</span>
               <ArrowRight className="w-4 h-4" />
@@ -111,7 +112,7 @@ export default function LandingPage() {
             </div>
 
             <h1
-              className="text-4xl sm:text-5xl xl:text-[54px] font-bold text-[#0B192C] tracking-tight leading-[1.08]"
+              className="text-3xl sm:text-5xl xl:text-[54px] font-bold text-[#0B192C] tracking-tight leading-[1.1]"
               style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
             >
               Everything You Need to Manage, Operate &amp; Grow Your Travel Agency.
@@ -209,7 +210,7 @@ export default function LandingPage() {
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5 mt-4 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-4 text-xs">
                       <div className="rounded-lg bg-white/10 p-2.5 border border-white/10">
                         <div className="text-[10px] text-slate-300">Workflow Sync</div>
                         <div className="font-semibold text-white mt-0.5">Enquiry → Invoice</div>
@@ -221,7 +222,7 @@ export default function LandingPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="grid grid-cols-1 xs:grid-cols-3 sm:grid-cols-3 gap-2 text-center">
                     <div className="p-2.5 rounded-lg bg-[#FAF8F5] border border-[#EAE4DA]">
                       <div className="text-[11px] font-semibold text-slate-800">Bookings</div>
                       <div className="text-[10px] text-slate-500 mt-0.5">Services &amp; Docs</div>

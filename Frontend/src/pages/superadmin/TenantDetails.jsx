@@ -60,7 +60,7 @@ export default function TenantDetails() {
         title={`${tenant.tenant_name} (${tenant.tenant_code})`}
         subtitle={`Owner: ${tenant.owner_name} · ${tenant.email}`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <StatusLabel status={tenant.status} />
             {tenant.status !== 'active' && (
               <button
@@ -99,12 +99,12 @@ export default function TenantDetails() {
           <div className="flex items-center gap-2 font-semibold text-sm text-slate-900 pb-2 border-b border-slate-100">
             <Building2 className="w-4 h-4 text-teal-600" /> Business Profile
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
-            <div><span className="text-slate-500 block">Business Type</span><strong>{tenant.business_type || 'Travel Agency'}</strong></div>
-            <div><span className="text-slate-500 block">GSTIN</span><strong className="font-mono-num">{tenant.GSTIN || '-'}</strong></div>
-            <div><span className="text-slate-500 block">PAN</span><strong className="font-mono-num">{tenant.PAN || '-'}</strong></div>
-            <div><span className="text-slate-500 block">Phone</span><strong>{tenant.phone || '-'}</strong></div>
-            <div><span className="text-slate-500 block">Location</span><strong>{[tenant.city, tenant.state, tenant.country].filter(Boolean).join(', ') || '-'}</strong></div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            <div><span className="text-slate-500 block">Business Type</span><strong className="break-words">{tenant.business_type || 'Travel Agency'}</strong></div>
+            <div><span className="text-slate-500 block">GSTIN</span><strong className="font-mono-num break-all">{tenant.GSTIN || '-'}</strong></div>
+            <div><span className="text-slate-500 block">PAN</span><strong className="font-mono-num break-all">{tenant.PAN || '-'}</strong></div>
+            <div><span className="text-slate-500 block">Phone</span><strong className="break-all">{tenant.phone || '-'}</strong></div>
+            <div><span className="text-slate-500 block">Location</span><strong className="break-words">{[tenant.city, tenant.state, tenant.country].filter(Boolean).join(', ') || '-'}</strong></div>
             <div><span className="text-slate-500 block">Onboarded</span><strong className="font-mono-num">{formatDate(tenant.createdAt)}</strong></div>
           </div>
         </div>
@@ -131,7 +131,26 @@ export default function TenantDetails() {
         <div className="px-4 py-3 border-b border-slate-200 text-sm font-semibold text-slate-900">
           Direct Tenant Branches ({branches.length})
         </div>
-        <div className="overflow-x-auto">
+        <div className="md:hidden divide-y divide-slate-100 text-xs">
+          {branches.length === 0 ? (
+            <div className="px-4 py-5 text-center text-slate-500">No branches configured.</div>
+          ) : (
+            branches.map((b) => (
+              <div key={b.branch_id} className="p-3.5 space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-slate-900">{b.branch_name}</div>
+                    <div className="font-mono-num text-[11px] text-slate-500">{b.branch_code}</div>
+                  </div>
+                  <StatusLabel status={b.status} />
+                </div>
+                <div className="text-slate-600">{[b.city, b.state].filter(Boolean).join(', ') || '-'}</div>
+                <div className="text-slate-500 break-all">{b.email || b.phone || '-'}</div>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>
@@ -166,7 +185,26 @@ export default function TenantDetails() {
         <div className="px-4 py-3 border-b border-slate-200 text-sm font-semibold text-slate-900">
           Subscription History
         </div>
-        <div className="overflow-x-auto">
+        <div className="md:hidden divide-y divide-slate-100 text-xs">
+          {subscriptions.length === 0 ? (
+            <div className="px-4 py-5 text-center text-slate-500">No subscriptions found.</div>
+          ) : (
+            subscriptions.map((s) => (
+              <div key={s.subscription_id} className="p-3.5 space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="font-semibold text-slate-900">{s.plan_id?.plan_name || '-'}</div>
+                  <StatusLabel status={s.subscription_status} />
+                </div>
+                <div className="font-mono-num text-slate-600">{formatDate(s.start_date)} → {formatDate(s.end_date)}</div>
+                <div className="flex items-center justify-between text-slate-600 pt-1">
+                  <span className="capitalize">Payment: {s.payment_status}</span>
+                  <strong className="font-mono-num text-slate-900">{formatINR(s.amount)}</strong>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>

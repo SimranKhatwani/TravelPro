@@ -122,7 +122,7 @@ export default function ExpensesView({ openNew = false, onConsumeNew }) {
 
       <Modal open={open} onClose={() => setOpen(false)} title="Record Operating Expense" size="md">
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-medium text-slate-700 mb-1">Expense Category *</label>
               <select value={form.expense_category} onChange={(e) => setForm({ ...form, expense_category: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">

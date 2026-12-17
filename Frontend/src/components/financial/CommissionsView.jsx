@@ -272,7 +272,7 @@ export default function CommissionsView() {
               {rules.map((r) => <option key={r.commission_rule_id} value={r.commission_rule_id}>{r.rule_name} ({r.rate}%)</option>)}
             </select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-medium text-slate-700 mb-1">Beneficiary Type</label>
               <select value={comForm.beneficiaryMode} onChange={(e) => setComForm({ ...comForm, beneficiaryMode: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">

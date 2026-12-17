@@ -721,8 +721,8 @@ export default function Enquiries() {
           </p>
           <div className="space-y-2">
             {quoteItems.map((it, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded border border-slate-200">
-                <div className="col-span-4">
+              <div key={idx} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded border border-slate-200">
+                <div className="col-span-2 sm:col-span-4">
                   <div className="font-semibold text-slate-900">{it.service_type}</div>
                   <input
                     required
@@ -735,7 +735,7 @@ export default function Enquiries() {
                     className="w-full mt-1 px-2 py-1 border border-slate-300 rounded bg-white"
                   />
                 </div>
-                <div className="col-span-2">
+                <div className="col-span-1 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">Qty</label>
                   <input
                     type="number"
@@ -749,7 +749,7 @@ export default function Enquiries() {
                     className="w-full px-2 py-1 border border-slate-300 rounded bg-white font-mono-num"
                   />
                 </div>
-                <div className="col-span-2">
+                <div className="col-span-1 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">Cost</label>
                   <input
                     type="number"
@@ -763,7 +763,7 @@ export default function Enquiries() {
                     className="w-full px-2 py-1 border border-slate-300 rounded bg-white font-mono-num"
                   />
                 </div>
-                <div className="col-span-2">
+                <div className="col-span-1 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">Selling *</label>
                   <input
                     type="number"
@@ -778,7 +778,7 @@ export default function Enquiries() {
                     className="w-full px-2 py-1 border border-slate-300 rounded bg-white font-mono-num"
                   />
                 </div>
-                <div className="col-span-2">
+                <div className="col-span-1 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">GST %</label>
                   <input
                     type="number"

@@ -245,7 +245,51 @@ export default function Integrations() {
             <div className="px-4 py-3 border-b border-slate-200 text-sm font-semibold text-slate-900">
               Synchronized External Provider Bookings
             </div>
-            <div className="overflow-x-auto">
+            <div className="md:hidden divide-y divide-slate-100 text-xs">
+              {providerBookings.length === 0 ? (
+                <div className="px-4 py-8 text-center text-slate-500">
+                  No external provider bookings recorded yet.
+                </div>
+              ) : (
+                providerBookings.map((pb) => (
+                  <div key={pb.provider_booking_id} className="p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono-num font-semibold text-slate-900">{pb.external_reference || '-'}</div>
+                        <div className="font-mono-num text-slate-500">{pb.booking_id?.booking_number || pb.booking_id}</div>
+                      </div>
+                      <StatusLabel status={pb.sync_status} />
+                    </div>
+                    <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                      <span className="font-mono-num text-slate-500">
+                        {pb.last_sync_at ? formatDate(pb.last_sync_at) : '-'}
+                      </span>
+                      {canManage && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleSyncBooking(pb.provider_booking_id)}
+                            className="p-1.5 text-teal-700 hover:bg-teal-50 rounded"
+                            title="Sync Status"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCancelBooking(pb.provider_booking_id)}
+                            className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                            title="Cancel External Booking"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
                   <tr>

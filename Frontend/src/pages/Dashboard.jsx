@@ -101,23 +101,23 @@ export default function Dashboard() {
         title="Executive Dashboard"
         subtitle={`Live tenant operational & double-entry accounting KPIs · FY ${activeFinancialYear}`}
         actions={
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center gap-1.5 bg-white border border-slate-200/90 rounded-xl px-3 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-1.5 bg-white border border-slate-200/90 rounded-xl px-3 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] w-full sm:w-auto">
               <span className="text-xs font-medium text-slate-400">From</span>
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="text-[13px] font-medium text-slate-700 bg-transparent focus:outline-none cursor-pointer"
+                className="text-[13px] font-medium text-slate-700 bg-transparent focus:outline-none cursor-pointer min-w-0 flex-1 sm:flex-none"
                 title="From date"
               />
-              <span className="text-slate-300 px-1">|</span>
+              <span className="text-slate-300 px-1 hidden xs:inline">|</span>
               <span className="text-xs font-medium text-slate-400">To</span>
               <input
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="text-[13px] font-medium text-slate-700 bg-transparent focus:outline-none cursor-pointer"
+                className="text-[13px] font-medium text-slate-700 bg-transparent focus:outline-none cursor-pointer min-w-0 flex-1 sm:flex-none"
                 title="To date"
               />
             </div>
@@ -380,7 +380,7 @@ export default function Dashboard() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-4 border-t border-slate-200/80">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-4 border-t border-slate-200/80">
                       {financialBarData.map((item, idx) => (
                         <div key={item.metric} className="text-center">
                           <div className="text-[11px] font-medium text-slate-500 flex items-center justify-center gap-1">

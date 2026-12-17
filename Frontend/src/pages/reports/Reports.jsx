@@ -86,9 +86,9 @@ export default function Reports({ reportType: defaultReportType = 'profit-loss' 
         title={cfg.title}
         subtitle={`Live MongoDB aggregation report (FY ${activeFinancialYear})`}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md" />
-            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md" />
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="flex-1 sm:flex-initial min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md" />
+            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="flex-1 sm:flex-initial min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md" />
             <button type="button" onClick={loadReport} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md">
               <RefreshCw className="w-3.5 h-3.5" /> Refresh
             </button>
@@ -132,13 +132,31 @@ export default function Reports({ reportType: defaultReportType = 'profit-loss' 
         <LoadingState label={`Running ${cfg.title} aggregation...`} />
       ) : !data ? null : reportType === 'trial-balance' ? (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap justify-between text-xs">
+          <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span>Balanced Status: <StatusLabel status={data.totals?.is_balanced ? 'Posted' : 'Failed'} /></span>
-            <span className="font-mono-num">
+            <span className="font-mono-num break-words">
               Opening Dr/Cr: {formatINR(data.totals?.opening_debit || 0)} / {formatINR(data.totals?.opening_credit || 0)} · Closing Dr/Cr: {formatINR(data.totals?.closing_debit || 0)} / {formatINR(data.totals?.closing_credit || 0)}
             </span>
           </div>
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-slate-100 text-xs">
+            {(data.rows || []).map((r) => (
+              <div key={r.account_id} className="p-3.5 space-y-2">
+                <div className="font-semibold text-slate-900">
+                  <span className="font-mono-num text-teal-700 mr-1.5">{r.account_code}</span>
+                  <span>{r.account_name}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 font-mono-num text-[11px] pt-1 border-t border-slate-100">
+                  <div><span className="text-slate-400 block">Opening Dr / Cr</span>{formatINR(r.opening_debit)} / {formatINR(r.opening_credit)}</div>
+                  <div><span className="text-slate-400 block">Period Dr / Cr</span>{formatINR(r.period_debit)} / {formatINR(r.period_credit)}</div>
+                  <div className="col-span-2 font-semibold text-slate-900">
+                    <span className="text-slate-400 font-normal mr-1">Closing Dr / Cr:</span>
+                    {formatINR(r.closing_debit)} / {formatINR(r.closing_credit)}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
                 <tr>
@@ -256,11 +274,38 @@ export default function Reports({ reportType: defaultReportType = 'profit-loss' 
             </div>
           )}
           {Array.isArray(data.rows) && (
-            <div className="overflow-x-auto border border-slate-200 rounded">
+            <div className="border border-slate-200 rounded overflow-hidden">
               {data.rows.length === 0 ? (
                 <div className="p-8 text-center text-slate-500">No records matched the selected report filters.</div>
               ) : (
-                <table className="w-full text-left">
+                <>
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {data.rows.map((r, idx) => {
+                      const cols = Object.keys(data.rows[0]).filter((k) => !k.endsWith('_id')).slice(0, 8);
+                      return (
+                        <div key={idx} className="p-3.5 space-y-1.5">
+                          {cols.map((k) => {
+                            const val = r[k];
+                            const formatted = typeof val === 'number' && !k.includes('count')
+                              ? formatINR(val)
+                              : typeof val === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(val)
+                              ? formatDate(val)
+                              : typeof val === 'object' && val !== null
+                              ? val.party_name || val.booking_number || JSON.stringify(val)
+                              : String(val ?? '-');
+                            return (
+                              <div key={k} className="grid grid-cols-[110px_minmax(0,1fr)] gap-2 items-start">
+                                <span className="text-[10.5px] uppercase font-semibold text-slate-400 capitalize">{k.replace(/_/g, ' ')}</span>
+                                <span className="font-mono-num text-slate-800 break-words">{formatted}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left">
                   <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
                     <tr>
                       {Object.keys(data.rows[0])
@@ -295,6 +340,8 @@ export default function Reports({ reportType: defaultReportType = 'profit-loss' 
                     ))}
                   </tbody>
                 </table>
+                  </div>
+                </>
               )}
             </div>
           )}

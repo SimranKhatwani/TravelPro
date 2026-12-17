@@ -451,37 +451,37 @@ export default function Bookings() {
               </button>
             </div>
             {form.services.map((svc, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-end bg-slate-50 p-2 rounded border border-slate-200">
-                <div className="col-span-2">
+              <div key={idx} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end bg-slate-50 p-2 rounded border border-slate-200">
+                <div className="col-span-2 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">Type</label>
                   <select value={svc.service_type} onChange={(e) => { const s = [...form.services]; s[idx].service_type = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white">
                     {TRAVEL_SERVICE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </div>
-                <div className="col-span-3">
+                <div className="col-span-2 sm:col-span-3">
                   <label className="text-[10px] text-slate-500">Description *</label>
                   <input required value={svc.description} onChange={(e) => { const s = [...form.services]; s[idx].description = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white" />
                 </div>
-                <div className="col-span-2">
+                <div className="col-span-2 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">Supplier</label>
                   <select value={svc.supplier_party_id} onChange={(e) => { const s = [...form.services]; s[idx].supplier_party_id = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white">
                     <option value="">None</option>
                     {suppliers.map((sp) => <option key={sp.party_id} value={sp.party_id}>{sp.party_name}</option>)}
                   </select>
                 </div>
-                <div className="col-span-1">
+                <div className="col-span-1 sm:col-span-1">
                   <label className="text-[10px] text-slate-500">Qty</label>
                   <input type="number" min={1} value={svc.quantity} onChange={(e) => { const s = [...form.services]; s[idx].quantity = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
                 </div>
-                <div className="col-span-1">
+                <div className="col-span-1 sm:col-span-1">
                   <label className="text-[10px] text-slate-500">Cost</label>
                   <input type="number" min={0} value={svc.cost_price} onChange={(e) => { const s = [...form.services]; s[idx].cost_price = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
                 </div>
-                <div className="col-span-2">
+                <div className="col-span-1 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">Selling *</label>
                   <input type="number" required min={1} value={svc.selling_price} onChange={(e) => { const s = [...form.services]; s[idx].selling_price = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
                 </div>
-                <div className="col-span-1">
+                <div className="col-span-1 sm:col-span-1">
                   <label className="text-[10px] text-slate-500">GST%</label>
                   <input type="number" min={0} value={svc.tax_rate} onChange={(e) => { const s = [...form.services]; s[idx].tax_rate = e.target.value; setForm({ ...form, services: s }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
                 </div>

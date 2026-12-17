@@ -18,11 +18,11 @@ import { formatDate } from '../../utils/formatters.js';
 
 function StatCard({ title, value, subtitle, icon: Icon }) {
   return (
-    <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+    <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <span className="text-[13px] font-medium text-slate-500">{title}</span>
-          <div className="text-[28px] font-bold font-mono-num text-slate-900 mt-2 leading-none">{value}</div>
+          <div className="text-2xl sm:text-[28px] font-bold font-mono-num text-slate-900 mt-2 leading-none">{value}</div>
         </div>
         {Icon && (
           <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600 shrink-0">
@@ -30,7 +30,7 @@ function StatCard({ title, value, subtitle, icon: Icon }) {
           </div>
         )}
       </div>
-      {subtitle && <div className="text-[13px] text-slate-500 mt-3 pt-3 border-t border-slate-100">{subtitle}</div>}
+      {subtitle && <div className="text-[13px] text-slate-500 mt-3 pt-3 border-t border-slate-100 break-words">{subtitle}</div>}
     </div>
   );
 }
@@ -204,13 +204,44 @@ export default function SuperAdminDashboard() {
 
       {/* Recent Platform Activity */}
       <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between">
+        <div className="px-4 sm:px-5 py-4 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-bold text-slate-900">Recent Platform Activity</h2>
           <Link to="/sd/audit-logs" className="text-[13px] font-semibold text-teal-700 hover:underline">
             Full Audit Log
           </Link>
         </div>
-        <div className="overflow-x-auto">
+        <div className="md:hidden divide-y divide-slate-100">
+          {recentActivity.length === 0 ? (
+            <div className="px-4 py-8 text-center text-sm text-slate-500">
+              No activity entries recorded yet.
+            </div>
+          ) : (
+            recentActivity.map((log) => (
+              <div key={log.audit_log_id} className="p-4 space-y-2 text-[13px]">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="font-mono-num font-semibold text-slate-900 break-words min-w-0">
+                    {log.action}
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase shrink-0 ${
+                      log.scope === 'platform'
+                        ? 'bg-teal-50 text-teal-800 border border-teal-200'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {log.scope || 'tenant'}
+                  </span>
+                </div>
+                <div className="text-slate-600 break-words">{log.summary || '-'}</div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1">
+                  <span className="break-all">{log.actor_email || log.user_id?.email || '-'}</span>
+                  <span className="font-mono-num">{formatDate(log.createdAt)}</span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50/90 text-slate-500 uppercase text-xs font-semibold">
               <tr>

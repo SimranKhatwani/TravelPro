@@ -166,7 +166,7 @@ export default function SuperAdminLayout({ children }) {
   );
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-[#F3F5F8] text-slate-900">
+    <div className="h-[100dvh] w-full overflow-hidden flex bg-[#F3F5F8] text-slate-900">
       <aside
         className={`hidden lg:block shrink-0 transition-all duration-200 ${
           collapsed ? 'w-[72px]' : 'w-64'
@@ -178,32 +178,32 @@ export default function SuperAdminLayout({ children }) {
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-slate-900/60" onClick={() => setMobileOpen(false)} />
-          <div className="relative w-64 max-w-[80vw] h-full z-10">{sidebarContent}</div>
+          <div className="relative w-64 max-w-[85vw] h-full z-10">{sidebarContent}</div>
         </div>
       )}
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <header className="h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 px-5 lg:px-7 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3">
+        <header className="h-14 sm:h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 px-3 sm:px-5 lg:px-7 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100"
+              className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 shrink-0"
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="flex items-center gap-2.5">
-              <span className="px-2.5 py-1 text-xs font-semibold uppercase tracking-wider bg-teal-50 text-teal-800 border border-teal-200 rounded-full">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="px-2.5 py-1 text-[11px] sm:text-xs font-semibold uppercase tracking-wider bg-teal-50 text-teal-800 border border-teal-200 rounded-full truncate">
                 Platform Super Admin
               </span>
-              <span className="hidden sm:inline text-[13px] text-slate-500 font-medium">
+              <span className="hidden sm:inline text-[13px] text-slate-500 font-medium truncate">
                 Multi-Tenant SaaS Governance (`/sd`)
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <div className="hidden sm:block text-right">
               <div className="text-[13px] font-semibold text-slate-900 leading-tight">
                 {superAdmin?.email || 'superadmin@travelpro.platform'}
@@ -215,20 +215,22 @@ export default function SuperAdminLayout({ children }) {
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 text-[13px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl transition-colors cursor-pointer"
+              title="Sign Out"
             >
-              <LogOut className="w-4 h-4" /> Sign Out
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-5 lg:p-7">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 sm:p-5 lg:p-7">
           <div className="max-w-[1440px] mx-auto">{children}</div>
         </main>
       </div>
 
       {/* Super Admin Toast Notifications */}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+      <div className="fixed bottom-3 left-3 right-3 sm:left-auto sm:bottom-4 sm:right-4 z-50 flex flex-col gap-2 sm:max-w-sm sm:w-full pointer-events-none">
         {toasts.map((t) => {
           const isErr = t.type === 'error';
           const isInfo = t.type === 'info';

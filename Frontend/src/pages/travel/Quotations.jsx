@@ -443,8 +443,8 @@ export default function Quotations() {
               </button>
             </div>
             {form.items.map((item, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-end bg-slate-50 p-2.5 rounded border border-slate-200">
-                <div className="col-span-3">
+              <div key={idx} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end bg-slate-50 p-2.5 rounded border border-slate-200">
+                <div className="col-span-2 sm:col-span-3">
                   <label className="text-[10px] text-slate-500">Service</label>
                   <select
                     value={item.service_type}
@@ -458,7 +458,7 @@ export default function Quotations() {
                     {TRAVEL_SERVICE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </div>
-                <div className="col-span-3">
+                <div className="col-span-2 sm:col-span-3">
                   <label className="text-[10px] text-slate-500">Description *</label>
                   <input
                     required
@@ -471,7 +471,7 @@ export default function Quotations() {
                     className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
                   />
                 </div>
-                <div className="col-span-1">
+                <div className="col-span-1 sm:col-span-1">
                   <label className="text-[10px] text-slate-500">Qty</label>
                   <input
                     type="number"
@@ -485,7 +485,7 @@ export default function Quotations() {
                     className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num"
                   />
                 </div>
-                <div className="col-span-2">
+                <div className="col-span-1 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">Cost</label>
                   <input
                     type="number"
@@ -499,7 +499,7 @@ export default function Quotations() {
                     className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num"
                   />
                 </div>
-                <div className="col-span-2">
+                <div className="col-span-1 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">Selling *</label>
                   <input
                     type="number"
@@ -514,7 +514,7 @@ export default function Quotations() {
                     className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num"
                   />
                 </div>
-                <div className="col-span-1">
+                <div className="col-span-1 sm:col-span-1">
                   <label className="text-[10px] text-slate-500">GST %</label>
                   <input
                     type="number"
@@ -563,19 +563,32 @@ export default function Quotations() {
       >
         {viewQtn && (
           <div className="space-y-4 text-xs">
-            <div className="flex items-center justify-between bg-slate-50 p-3 rounded border border-slate-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded border border-slate-200">
               <div className="flex items-center gap-2">
                 <span>Status:</span> <StatusLabel status={viewQtn.quotation_status} />
               </div>
               <button
                 type="button"
                 onClick={() => handleDownloadPdf(viewQtn)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded shrink-0"
               >
                 <FileDown className="w-3.5 h-3.5" /> Download PDF
               </button>
             </div>
-            <div className="border border-slate-200 rounded overflow-hidden">
+            <div className="md:hidden border border-slate-200 rounded divide-y divide-slate-100">
+              {(viewQtn.items || []).map((i) => (
+                <div key={i.quotation_item_id} className="p-2.5 space-y-1">
+                  <div className="font-semibold text-slate-900">{i.service_type}</div>
+                  <div className="text-slate-600 break-words">{i.description}</div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono-num text-slate-600 pt-1">
+                    <span>Qty: {i.quantity} · Price: {formatINR(i.selling_price)}</span>
+                    <span className="text-right">Tax ({i.tax_rate}%): {formatINR(i.tax_amount)}</span>
+                  </div>
+                  <div className="text-right font-mono-num font-semibold text-slate-900">Total: {formatINR(i.total_amount)}</div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block border border-slate-200 rounded overflow-x-auto">
               <table className="w-full text-left">
                 <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
                   <tr>

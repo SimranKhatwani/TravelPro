@@ -74,8 +74,8 @@ export default function DataTable({
 
   return (
     <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
-      <div className="px-5 py-4 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[220px]">
+      <div className="px-3.5 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 flex-1 min-w-0">
           <div className="relative w-full sm:w-72">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -98,7 +98,7 @@ export default function DataTable({
                 setFilterValues((prev) => ({ ...prev, [f.key]: e.target.value }));
                 setPage(1);
               }}
-              className="px-3 py-2 text-sm bg-white border border-slate-200/90 rounded-xl text-slate-700 font-medium focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+              className="w-full sm:w-auto px-3 py-2 text-sm bg-white border border-slate-200/90 rounded-xl text-slate-700 font-medium focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
             >
               <option value="ALL">All {f.label}</option>
               {f.options.map((opt) => (
@@ -110,10 +110,11 @@ export default function DataTable({
           ))}
         </div>
 
-        {toolbarExtra && <div className="flex items-center gap-2.5">{toolbarExtra}</div>}
+        {toolbarExtra && <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">{toolbarExtra}</div>}
       </div>
 
-      <div className="overflow-x-auto">
+      {/* Desktop / Tablet Table View */}
+      <div className="hidden md:block overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-slate-200/80 bg-slate-50/90">
@@ -121,7 +122,7 @@ export default function DataTable({
                 <th
                   key={col.key}
                   onClick={() => col.sortable && toggleSort(col.key)}
-                  className={`px-4 py-3.5 text-xs font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap ${
+                  className={`px-3 sm:px-4 py-3 sm:py-3.5 text-[11px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap ${
                     col.sortable ? 'cursor-pointer hover:text-slate-900 select-none' : ''
                   } ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                 >
@@ -133,28 +134,9 @@ export default function DataTable({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 text-sm text-slate-700">
-            {loading ? (
-              <tr>
-                <td colSpan={columns.length} className="px-5 py-14 text-center text-slate-500">
-                  <div className="inline-flex items-center gap-2.5 text-sm">
-                    <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
-                    <span>Loading records...</span>
-                  </div>
-                </td>
-              </tr>
-            ) : paginated.length === 0 ? (
-              <tr>
-                <td colSpan={columns.length} className="px-5 py-14 text-center">
-                  <div className="max-w-sm mx-auto">
-                    <p className="text-base font-semibold text-slate-800">{emptyTitle}</p>
-                    <p className="text-sm text-slate-500 mt-1">{emptyDescription}</p>
-                    {emptyAction && <div className="mt-4">{emptyAction}</div>}
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              paginated.map((row, idx) => (
+          {!loading && paginated.length > 0 && (
+            <tbody className="divide-y divide-slate-100 text-[13px] sm:text-sm text-slate-700">
+              {paginated.map((row, idx) => (
                 <tr
                   key={(rowKey && row[rowKey]) || row._id || row.id || idx}
                   className="hover:bg-slate-50/90 transition-colors"
@@ -162,19 +144,100 @@ export default function DataTable({
                   {columns.map((col) => (
                     <td
                       key={col.key}
-                      className={`px-4 py-3.5 ${col.align === 'right' ? 'text-right tabular-nums' : ''} ${col.className || ''}`}
+                      className={`px-3 sm:px-4 py-3 sm:py-3.5 ${col.align === 'right' ? 'text-right tabular-nums' : ''} ${col.className || ''}`}
                     >
                       {col.render ? col.render(row) : row[col.key] ?? '-'}
                     </td>
                   ))}
                 </tr>
-              ))
-            )}
-          </tbody>
+              ))}
+            </tbody>
+          )}
         </table>
       </div>
 
-      <div className="px-5 py-3.5 border-t border-slate-200/80 bg-slate-50/60 flex flex-wrap items-center justify-between gap-3 text-[13px] text-slate-600">
+      {/* Mobile Card View */}
+      {!loading && paginated.length > 0 && (
+        <div className="md:hidden divide-y divide-slate-100">
+          {paginated.map((row, idx) => {
+            const actionCol = columns.find(
+              (c) => c.key === 'actions' || String(c.header).toLowerCase() === 'actions'
+            );
+            const nonActionCols = columns.filter((c) => c !== actionCol);
+            const primaryCol = nonActionCols[0];
+            const statusCol = nonActionCols.find(
+              (c, i) => i > 0 && (String(c.key).toLowerCase().includes('status') || String(c.header).toLowerCase() === 'status')
+            );
+            const detailCols = nonActionCols.filter((c, i) => i > 0 && c !== statusCol);
+
+            return (
+              <div
+                key={(rowKey && row[rowKey]) || row._id || row.id || idx}
+                className="p-3.5 space-y-2.5 text-[13px] text-slate-700"
+              >
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="min-w-0 flex-1 font-semibold text-slate-900 break-words">
+                    {primaryCol
+                      ? primaryCol.render
+                        ? primaryCol.render(row)
+                        : row[primaryCol.key] ?? '-'
+                      : '-'}
+                  </div>
+                  {statusCol && (
+                    <div className="shrink-0">
+                      {statusCol.render ? statusCol.render(row) : row[statusCol.key] ?? '-'}
+                    </div>
+                  )}
+                </div>
+
+                {detailCols.length > 0 && (
+                  <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
+                    {detailCols.map((col) => (
+                      <div
+                        key={col.key}
+                        className="grid grid-cols-[100px_minmax(0,1fr)] sm:block gap-2 items-start min-w-0"
+                      >
+                        <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 leading-tight pt-0.5 sm:block">
+                          {col.header}
+                        </span>
+                        <div className="text-[13px] text-slate-700 min-w-0 break-words sm:mt-0.5">
+                          {col.render ? col.render(row) : row[col.key] ?? '-'}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {actionCol && (
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-end gap-1.5">
+                    {actionCol.render ? actionCol.render(row) : null}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Centered Loading & Empty States (outside scrollable table container so never cut off) */}
+      {loading ? (
+        <div className="px-4 py-12 text-center text-slate-500">
+          <div className="inline-flex items-center gap-2.5 text-sm">
+            <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
+            <span>Loading records...</span>
+          </div>
+        </div>
+      ) : paginated.length === 0 ? (
+        <div className="px-4 py-12 text-center">
+          <div className="max-w-sm mx-auto">
+            <p className="text-base font-semibold text-slate-800">{emptyTitle}</p>
+            <p className="text-sm text-slate-500 mt-1">{emptyDescription}</p>
+            {emptyAction && <div className="mt-4">{emptyAction}</div>}
+          </div>
+        </div>
+      ) : null}
+
+      <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 border-t border-slate-200/80 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs sm:text-[13px] text-slate-600">
         <div className="flex items-center gap-2.5">
           <span>Rows:</span>
           {!serverPagination && (

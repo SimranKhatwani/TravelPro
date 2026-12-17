@@ -133,7 +133,43 @@ export default function AuditLogs() {
         <LoadingState label="Loading platform audit logs..." />
       ) : (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-slate-100">
+            {logs.length === 0 ? (
+              <div className="px-4 py-8 text-center text-sm text-slate-500">
+                <History className="w-5 h-5 mx-auto mb-1 text-slate-300" />
+                No matching audit log events.
+              </div>
+            ) : (
+              logs.map((log) => (
+                <div key={log.audit_log_id} className="p-3.5 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono-num font-semibold text-slate-900 break-words">{log.action}</div>
+                      {log.entity_type && <div className="text-[11px] text-slate-500">{log.entity_type}</div>}
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase shrink-0 ${
+                        log.scope === 'platform'
+                          ? 'bg-teal-50 text-teal-800 border border-teal-200'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {log.scope || 'tenant'}
+                    </span>
+                  </div>
+                  <div className="text-slate-600 break-words">{log.summary || '-'}</div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1 border-t border-slate-100">
+                    <span className="break-all">
+                      {log.tenant_id?.tenant_code ? `${log.tenant_id.tenant_code} · ` : ''}
+                      {log.actor_email || log.user_id?.email || '-'}
+                    </span>
+                    <span className="font-mono-num">{formatDate(log.createdAt)}</span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] border-b border-slate-200">
                 <tr>

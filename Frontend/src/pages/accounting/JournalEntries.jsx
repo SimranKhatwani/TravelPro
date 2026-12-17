@@ -239,14 +239,14 @@ export default function JournalEntries() {
               </button>
             </div>
             {form.lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded border border-slate-200">
-                <select value={line.account_id} onChange={(e) => { const lines = [...form.lines]; lines[idx].account_id = e.target.value; setForm({ ...form, lines }); }} className="col-span-5 px-2 py-1.5 border border-slate-300 rounded bg-white">
+              <div key={idx} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded border border-slate-200">
+                <select value={line.account_id} onChange={(e) => { const lines = [...form.lines]; lines[idx].account_id = e.target.value; setForm({ ...form, lines }); }} className="col-span-2 sm:col-span-5 px-2 py-1.5 border border-slate-300 rounded bg-white">
                   <option value="">Select Account</option>
                   {accounts.map((a) => <option key={a.account_id} value={a.account_id}>{a.account_code} - {a.account_name}</option>)}
                 </select>
-                <input placeholder="Line description" value={line.description} onChange={(e) => { const lines = [...form.lines]; lines[idx].description = e.target.value; setForm({ ...form, lines }); }} className="col-span-3 px-2 py-1.5 border border-slate-300 rounded bg-white" />
-                <input type="number" min={0} step="0.01" placeholder="Debit" value={line.debit_amount} onChange={(e) => { const lines = [...form.lines]; lines[idx].debit_amount = e.target.value; setForm({ ...form, lines }); }} className="col-span-2 px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
-                <input type="number" min={0} step="0.01" placeholder="Credit" value={line.credit_amount} onChange={(e) => { const lines = [...form.lines]; lines[idx].credit_amount = e.target.value; setForm({ ...form, lines }); }} className="col-span-2 px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
+                <input placeholder="Line description" value={line.description} onChange={(e) => { const lines = [...form.lines]; lines[idx].description = e.target.value; setForm({ ...form, lines }); }} className="col-span-2 sm:col-span-3 px-2 py-1.5 border border-slate-300 rounded bg-white" />
+                <input type="number" min={0} step="0.01" placeholder="Debit" value={line.debit_amount} onChange={(e) => { const lines = [...form.lines]; lines[idx].debit_amount = e.target.value; setForm({ ...form, lines }); }} className="col-span-1 sm:col-span-2 px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
+                <input type="number" min={0} step="0.01" placeholder="Credit" value={line.credit_amount} onChange={(e) => { const lines = [...form.lines]; lines[idx].credit_amount = e.target.value; setForm({ ...form, lines }); }} className="col-span-1 sm:col-span-2 px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
               </div>
             ))}
           </div>
@@ -273,14 +273,26 @@ export default function JournalEntries() {
       <Modal open={Boolean(viewEntry)} onClose={() => setViewEntry(null)} title={`Journal ${viewEntry?.entry_number || ''}`} size="lg">
         {viewEntry && (
           <div className="space-y-3 text-xs">
-            <div className="flex justify-between bg-slate-50 p-3 rounded border border-slate-200">
-              <div>
+            <div className="flex flex-wrap justify-between items-start gap-2 bg-slate-50 p-3 rounded border border-slate-200">
+              <div className="min-w-0">
                 <div>Date: <strong className="font-mono-num">{formatDate(viewEntry.entry_date)}</strong> · {viewEntry.voucher_type}</div>
-                <div className="text-slate-600 mt-0.5">{viewEntry.narration}</div>
+                <div className="text-slate-600 mt-0.5 break-words">{viewEntry.narration}</div>
               </div>
               <StatusLabel status={viewEntry.status} />
             </div>
-            <div className="border border-slate-200 rounded overflow-hidden">
+            <div className="md:hidden border border-slate-200 rounded divide-y divide-slate-100">
+              {(viewEntry.lines || []).map((l) => (
+                <div key={l.journal_line_id} className="p-2.5 space-y-1">
+                  <div className="font-medium text-slate-900 break-words">{l.account_id?.account_code} - {l.account_id?.account_name}</div>
+                  {l.description && <div className="text-slate-500 break-words">{l.description}</div>}
+                  <div className="flex justify-between font-mono-num pt-1">
+                    <span>Dr: <strong>{formatINR(l.debit_amount)}</strong></span>
+                    <span>Cr: <strong>{formatINR(l.credit_amount)}</strong></span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block border border-slate-200 rounded overflow-x-auto">
               <table className="w-full text-left">
                 <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
                   <tr>

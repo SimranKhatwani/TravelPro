@@ -444,30 +444,30 @@ export default function SalesInvoices() {
               </button>
             </div>
             {form.items.map((item, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-end bg-slate-50 p-2 rounded border border-slate-200">
-                <div className="col-span-2">
+              <div key={idx} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end bg-slate-50 p-2 rounded border border-slate-200">
+                <div className="col-span-2 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">Service</label>
                   <select value={item.service_type} onChange={(e) => { const arr = [...form.items]; arr[idx].service_type = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white">
                     {TRAVEL_SERVICE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </div>
-                <div className="col-span-4">
+                <div className="col-span-2 sm:col-span-4">
                   <label className="text-[10px] text-slate-500">Description *</label>
                   <input required value={item.description} onChange={(e) => { const arr = [...form.items]; arr[idx].description = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white" />
                 </div>
-                <div className="col-span-1">
+                <div className="col-span-1 sm:col-span-1">
                   <label className="text-[10px] text-slate-500">Qty</label>
                   <input type="number" min={1} value={item.quantity} onChange={(e) => { const arr = [...form.items]; arr[idx].quantity = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
                 </div>
-                <div className="col-span-2">
+                <div className="col-span-1 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">Rate *</label>
                   <input type="number" required min={0} value={item.unit_price} onChange={(e) => { const arr = [...form.items]; arr[idx].unit_price = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
                 </div>
-                <div className="col-span-2">
+                <div className="col-span-1 sm:col-span-2">
                   <label className="text-[10px] text-slate-500">Discount</label>
                   <input type="number" min={0} value={item.discount} onChange={(e) => { const arr = [...form.items]; arr[idx].discount = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
                 </div>
-                <div className="col-span-1">
+                <div className="col-span-1 sm:col-span-1">
                   <label className="text-[10px] text-slate-500">GST%</label>
                   <input type="number" min={0} value={item.tax_rate} onChange={(e) => { const arr = [...form.items]; arr[idx].tax_rate = e.target.value; setForm({ ...form, items: arr }); }} className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white font-mono-num" />
                 </div>
@@ -488,20 +488,32 @@ export default function SalesInvoices() {
       <Modal open={Boolean(viewInv)} onClose={() => setViewInv(null)} title={`Tax Invoice ${viewInv?.invoice_number || ''}`} size="lg">
         {viewInv && (
           <div className="space-y-4 text-xs">
-            <div className="flex justify-between items-center bg-slate-50 p-3 rounded border border-slate-200">
-              <div>
-                <div>Customer: <strong>{viewInv.party_id?.party_name}</strong> ({viewInv.party_id?.GSTIN || 'No GSTIN'})</div>
+            <div className="flex flex-wrap justify-between items-center gap-2 bg-slate-50 p-3 rounded border border-slate-200">
+              <div className="min-w-0">
+                <div className="break-words">Customer: <strong>{viewInv.party_id?.party_name}</strong> ({viewInv.party_id?.GSTIN || 'No GSTIN'})</div>
                 <div className="text-slate-500">Place of Supply: {viewInv.place_of_supply} · {viewInv.is_intra_state ? 'CGST + SGST' : 'IGST'}</div>
               </div>
               <button
                 type="button"
                 onClick={() => api.download(`/sales-invoices/${viewInv.invoice_id}/pdf`, `${viewInv.invoice_number}.pdf`)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded shrink-0"
               >
                 <FileDown className="w-3.5 h-3.5" /> Download PDF
               </button>
             </div>
-            <div className="border border-slate-200 rounded overflow-hidden">
+            <div className="md:hidden border border-slate-200 rounded divide-y divide-slate-100">
+              {(viewInv.items || []).map((it) => (
+                <div key={it.invoice_item_id} className="p-2.5 space-y-1">
+                  <div className="font-medium text-slate-900 break-words">{it.description} <span className="text-slate-400">(SAC {it.sac_code})</span></div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono-num text-slate-600 pt-1">
+                    <span>Qty: {it.quantity} · Taxable: {formatINR(it.taxable_amount)}</span>
+                    <span className="text-right">GST ({it.tax_rate}%): {formatINR(it.tax_amount)}</span>
+                  </div>
+                  <div className="text-right font-mono-num font-semibold text-slate-900">Total: {formatINR(it.line_total)}</div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block border border-slate-200 rounded overflow-x-auto">
               <table className="w-full text-left">
                 <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
                   <tr>

@@ -6,7 +6,7 @@ export default function ToastContainer() {
   if (!toasts.length) return null;
 
   return (
-    <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full no-print">
+    <div className="fixed bottom-3 left-3 right-3 sm:left-auto sm:bottom-4 sm:right-4 z-[60] flex flex-col gap-2 sm:max-w-sm sm:w-full no-print">
       {toasts.map((t) => {
         const isErr = t.type === 'error';
         const isInfo = t.type === 'info';

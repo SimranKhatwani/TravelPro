@@ -120,7 +120,7 @@ export default function BookingProviders() {
       >
         {viewProvider && (
           <div className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded border border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded border border-slate-200">
               <div><span className="text-slate-500">Code:</span> <strong className="font-mono-num">{viewProvider.provider_code}</strong></div>
               <div><span className="text-slate-500">Type:</span> <strong>{viewProvider.provider_type}</strong></div>
             </div>

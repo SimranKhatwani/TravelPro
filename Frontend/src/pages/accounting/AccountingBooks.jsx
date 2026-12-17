@@ -168,7 +168,7 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
                   setSelectedAccountId(e.target.value);
                   loadBookData(e.target.value);
                 }}
-                className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                className="w-full sm:w-auto max-w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
               >
                 {accounts.map((a) => (
                   <option key={a.account_id} value={a.account_id}>
@@ -220,7 +220,29 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
         <LoadingState label="Loading accounting book from backend..." />
       ) : mode === 'day-book' ? (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-slate-100 text-xs">
+            {dayBookEntries.length === 0 ? (
+              <div className="px-4 py-8 text-center text-slate-500">No journal entries in selected period.</div>
+            ) : (
+              dayBookEntries.map((je) => (
+                <div key={je.journal_entry_id} className="p-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-mono-num font-semibold text-slate-900">{je.entry_number}</div>
+                      <div className="text-[11px] font-mono-num text-slate-500">{formatDate(je.entry_date)} · {je.voucher_type}</div>
+                    </div>
+                    <StatusLabel status={je.status} />
+                  </div>
+                  <div className="text-slate-600 break-words">{je.narration}</div>
+                  <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-100 font-mono-num">
+                    <div><span className="text-slate-400">Dr:</span> <strong>{formatINR(je.total_debit)}</strong></div>
+                    <div className="text-right"><span className="text-slate-400">Cr:</span> <strong>{formatINR(je.total_credit)}</strong></div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
                 <tr>
@@ -271,15 +293,35 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
           )}
 
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-900">
+            <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-900 break-words">
                 Ledger: {ledgerData?.account?.account_code} - {ledgerData?.account?.account_name}
               </span>
               <span className="font-mono-num text-slate-600">
                 Closing Balance: <strong className="text-slate-900">{formatINR(ledgerData?.closing_balance || 0)}</strong>
               </span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="md:hidden divide-y divide-slate-100 text-xs">
+              {(ledgerData?.entries || []).length === 0 ? (
+                <div className="px-4 py-8 text-center text-slate-500">No posted ledger lines for this account in the selected period.</div>
+              ) : (
+                ledgerData.entries.map((row, idx) => (
+                  <div key={idx} className="p-3.5 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-mono-num font-semibold text-slate-900">{row.entry_number}</span>
+                      <span className="font-mono-num text-slate-500">{formatDate(row.entry_date)}</span>
+                    </div>
+                    <div className="text-slate-700 break-words">{row.description || row.narration}</div>
+                    <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-slate-100 font-mono-num">
+                      <div><span className="text-slate-400 block text-[10px]">Dr</span>{row.debit_amount ? formatINR(row.debit_amount) : '-'}</div>
+                      <div><span className="text-slate-400 block text-[10px]">Cr</span>{row.credit_amount ? formatINR(row.credit_amount) : '-'}</div>
+                      <div className="text-right"><span className="text-slate-400 block text-[10px]">Balance</span><strong>{formatINR(row.running_balance)}</strong></div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
                   <tr>
@@ -318,7 +360,39 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
               <div className="px-4 py-3 border-b border-slate-200 text-sm font-semibold text-slate-900">
                 Bank Reconciliation Statements ({recons.length})
               </div>
-              <div className="overflow-x-auto">
+              <div className="md:hidden divide-y divide-slate-100 text-xs">
+                {recons.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-slate-500">No bank reconciliations created yet.</div>
+                ) : (
+                  recons.map((rc) => (
+                    <div key={rc.reconciliation_id} className="p-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-mono-num font-semibold text-slate-900">
+                          {formatDate(rc.statement_start_date)} → {formatDate(rc.statement_end_date)}
+                        </span>
+                        <StatusLabel status={rc.status} />
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 font-mono-num pt-1 border-t border-slate-100">
+                        <div><span className="text-slate-400 block text-[10px]">Opening</span>{formatINR(rc.opening_balance)}</div>
+                        <div><span className="text-slate-400 block text-[10px]">Closing</span>{formatINR(rc.closing_balance)}</div>
+                        <div className="text-right"><span className="text-slate-400 block text-[10px]">Matched</span>{formatINR(rc.matched_total)}</div>
+                      </div>
+                      {canApproveRecon && rc.status === 'in_progress' && (
+                        <div className="pt-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleApproveRecon(rc.reconciliation_id)}
+                            className="px-2.5 py-1 text-xs font-medium bg-emerald-600 text-white rounded hover:bg-emerald-700"
+                          >
+                            Approve
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
                     <tr>
@@ -361,7 +435,7 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
 
       <Modal open={reconModal} onClose={() => setReconModal(false)} title="Create Bank Reconciliation Statement" size="md">
         <form onSubmit={handleCreateRecon} className="space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-medium text-slate-700 mb-1">Start Date *</label>
               <input type="date" required value={reconForm.statement_start_date} onChange={(e) => setReconForm({ ...reconForm, statement_start_date: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />

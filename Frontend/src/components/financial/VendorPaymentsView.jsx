@@ -125,7 +125,7 @@ export default function VendorPaymentsView() {
 
       <Modal open={open} onClose={() => setOpen(false)} title="Record Vendor Payment / Advance" size="md">
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-medium text-slate-700 mb-1">Type</label>
               <select value={form.transaction_type} onChange={(e) => setForm({ ...form, transaction_type: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
