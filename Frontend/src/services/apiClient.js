@@ -101,7 +101,7 @@ async function request(method, path, { params, body, token, usePlatformToken = f
 
   let res;
   try {
-    res = await fetch(url, { method, headers: reqHeaders, body: fetchBody });
+    res = await fetch(url, { method, headers: reqHeaders, body: fetchBody, cache: 'no-store' });
   } catch (err) {
     throw new ApiError(
       err?.message || 'Unable to connect to TravelPro backend API. Ensure the backend server is running.',

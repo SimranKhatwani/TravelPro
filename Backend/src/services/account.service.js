@@ -2,6 +2,8 @@ import { AppError } from '../utils/AppError.js';
 import { isValidObjectId, sameObjectId, toObjectId } from '../utils/objectId.js';
 import { recordAuditLog } from './auditLog.service.js';
 import { Account } from '../models/account.model.js';
+import { BankReconciliation } from '../models/bankReconciliation.model.js';
+import { JournalLine } from '../models/journalLine.model.js';
 
 export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   // Assets
@@ -68,10 +70,24 @@ export async function resolveSystemAccount(tenantId, accountCode, session = null
   if (session) query.session(session);
   let acc = await query;
   if (!acc) {
-    await seedDefaultChartOfAccounts(tid, session);
-    query = Account.findOne({ tenant_id: tid, account_code: accountCode });
-    if (session) query.session(session);
-    acc = await query;
+    const def = DEFAULT_CHART_OF_ACCOUNTS.find((a) => a.account_code === accountCode);
+    if (def) {
+      await Account.updateOne(
+        { tenant_id: tid, account_code: def.account_code },
+        {
+          $setOnInsert: {
+            ...def,
+            tenant_id: tid,
+            is_system_account: true,
+            status: 'active',
+          },
+        },
+        { upsert: true, ...(session ? { session } : {}) }
+      );
+      query = Account.findOne({ tenant_id: tid, account_code: accountCode });
+      if (session) query.session(session);
+      acc = await query;
+    }
   }
   return acc;
 }
@@ -203,4 +219,47 @@ export async function updateAccount({ tenantId, accountId, actorUserId, payload 
   });
 
   return account.toJSON();
+}
+
+export async function deleteAccount({ tenantId, accountId, actorUserId }) {
+  const tid = toObjectId(tenantId);
+  const oid = toObjectId(accountId);
+  const account = await Account.findOne({ _id: oid, tenant_id: tid });
+  if (!account) {
+    throw new AppError('Account not found', 404, 'ACCOUNT_NOT_FOUND');
+  }
+
+  const [journalRefs, childRefs, reconRefs] = await Promise.all([
+    JournalLine.countDocuments({ account_id: oid }),
+    Account.countDocuments({ tenant_id: tid, parent_account_id: oid }),
+    BankReconciliation.countDocuments({ tenant_id: tid, account_id: oid }),
+  ]);
+
+  if (journalRefs > 0) {
+    throw new AppError(
+      'Cannot delete an account with posted or draft journal entries; mark it inactive instead.',
+      400,
+      'ACCOUNT_IN_USE'
+    );
+  }
+  if (childRefs > 0) {
+    throw new AppError('Cannot delete a parent account with child sub-accounts', 400, 'ACCOUNT_HAS_CHILDREN');
+  }
+  if (reconRefs > 0) {
+    throw new AppError('Cannot delete an account linked to bank reconciliations', 400, 'ACCOUNT_IN_USE');
+  }
+
+  await Account.deleteOne({ _id: oid, tenant_id: tid });
+
+  await recordAuditLog({
+    tenantId,
+    userId: actorUserId,
+    module: 'accounting_taxation',
+    action: 'delete_account',
+    entityType: 'Account',
+    entityId: oid,
+    summary: `Deleted account ${account.account_code} - ${account.account_name}`,
+  });
+
+  return { account_id: String(oid), deleted: true };
 }

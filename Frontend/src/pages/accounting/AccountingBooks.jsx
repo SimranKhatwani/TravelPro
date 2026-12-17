@@ -30,6 +30,7 @@ const BOOK_TABS = [
 export default function AccountingBooks({ mode: initialMode = 'general-ledger' }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const paramBook = searchParams.get('book');
+  const paramAccountId = searchParams.get('account_id');
   const resolvedInitial = BOOK_TABS.some((t) => t.id === paramBook) ? paramBook : initialMode;
   const [mode, setMode] = useState(resolvedInitial);
 
@@ -74,11 +75,13 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
       const accs = Array.isArray(accRes?.data) ? accRes.data : [];
       setAccounts(accs);
 
-      let defaultAcc = accs[0];
-      if (mode === 'cash-book') defaultAcc = accs.find((a) => a.account_code === '1001') || defaultAcc;
-      else if (mode === 'bank-book') defaultAcc = accs.find((a) => a.account_code === '1002') || defaultAcc;
-      else if (mode === 'customer-ledger') defaultAcc = accs.find((a) => a.account_code === '1101') || defaultAcc;
-      else if (mode === 'vendor-ledger') defaultAcc = accs.find((a) => a.account_code === '2001') || defaultAcc;
+      let defaultAcc = (paramAccountId && accs.find((a) => String(a.account_id) === String(paramAccountId))) || accs[0];
+      if (!paramAccountId) {
+        if (mode === 'cash-book') defaultAcc = accs.find((a) => a.account_code === '1001') || defaultAcc;
+        else if (mode === 'bank-book') defaultAcc = accs.find((a) => a.account_code === '1002') || defaultAcc;
+        else if (mode === 'customer-ledger') defaultAcc = accs.find((a) => a.account_code === '1101') || defaultAcc;
+        else if (mode === 'vendor-ledger') defaultAcc = accs.find((a) => a.account_code === '2001') || defaultAcc;
+      }
 
       const targetId = defaultAcc?.account_id || '';
       setSelectedAccountId(targetId);

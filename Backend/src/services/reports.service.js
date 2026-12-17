@@ -438,7 +438,6 @@ export async function getCommissionReport({ tenantId, branchScope, queryParams }
 
 // ---------- Accounting & Tax Reports (Reconciled from Posted Journals) ----------
 async function aggregatePostedAccountBalances(tenantId, branchScope, queryParams = {}) {
-  await seedDefaultChartOfAccounts(tenantId);
   const tid = toObjectId(tenantId);
   const branchId = branchScope
     ? toObjectId(branchScope)

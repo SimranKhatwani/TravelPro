@@ -9,6 +9,7 @@ import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
 import { validateObjectId } from '../middlewares/validateObjectId.js';
 import {
   createAccount,
+  deleteAccount,
   getAccountById,
   listAccounts,
   updateAccount,
@@ -74,6 +75,19 @@ router.put('/:id', validateObjectId('id'), authorizePermission(MODULES.ACCOUNTIN
       payload: req.body,
     });
     res.status(200).json({ success: true, data: account });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/:id', validateObjectId('id'), authorizePermission(MODULES.ACCOUNTING_TAXATION, ACTIONS.MANAGE), async (req, res, next) => {
+  try {
+    const result = await deleteAccount({
+      tenantId: req.user.tenant_id,
+      accountId: req.params.id,
+      actorUserId: req.user.user_id,
+    });
+    res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);
   }
