@@ -16,9 +16,11 @@ import {
   getPlatformTenantDetails,
   listPlatformSubscriptions,
   listPlatformTenants,
+  listPlatformUsers,
   onboardPlatformTenant,
   updatePlatformSubscriptionStatus,
   updatePlatformTenantStatus,
+  updatePlatformUserStatus,
 } from '../services/platform.service.js';
 import {
   activateSubscriptionByPlatformAdmin,
@@ -309,6 +311,34 @@ router.patch('/providers/:id/status', validateObjectId('id'), async (req, res, n
   try {
     const provider = await updateProvider(req.params.id, { status: req.body?.status });
     res.status(200).json({ success: true, data: provider });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------- Platform Users Management ----------
+router.get('/users', async (req, res, next) => {
+  try {
+    const result = await listPlatformUsers(req.query);
+    res.status(200).json({
+      success: true,
+      data: result.items,
+      pagination: result.pagination,
+      summary: result.summary,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/users/:id/status', validateObjectId('id'), async (req, res, next) => {
+  try {
+    const data = await updatePlatformUserStatus({
+      userId: req.params.id,
+      status: req.body?.status,
+      actorEmail: req.platformAdmin?.email || '',
+    });
+    res.status(200).json({ success: true, data });
   } catch (err) {
     next(err);
   }

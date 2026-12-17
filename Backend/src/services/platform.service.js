@@ -15,6 +15,7 @@ import { AuditLog } from '../models/auditLog.model.js';
 import { BookingProvider } from '../models/bookingProvider.model.js';
 import { Branch } from '../models/branch.model.js';
 import { Plan } from '../models/plan.model.js';
+import { Role } from '../models/role.model.js';
 import { Subscription } from '../models/subscription.model.js';
 import { Tenant } from '../models/tenant.model.js';
 import { User } from '../models/user.model.js';
@@ -411,4 +412,89 @@ export async function updatePlatformSubscriptionStatus({
   });
 
   return sub.toJSON();
+}
+
+export async function listPlatformUsers(queryParams = {}) {
+  const filter = {};
+  if (queryParams.status && ['active', 'inactive'].includes(queryParams.status)) {
+    filter.status = queryParams.status;
+  }
+  if (queryParams.tenant_id && isValidObjectId(queryParams.tenant_id)) {
+    filter.tenant_id = toObjectId(queryParams.tenant_id);
+  }
+  if (queryParams.search) {
+    const regex = new RegExp(
+      String(queryParams.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+      'i'
+    );
+    const matchingTenants = await Tenant.find({
+      $or: [{ tenant_code: regex }, { tenant_name: regex }],
+    }).select('_id');
+    const tenantIds = matchingTenants.map((t) => t._id);
+
+    filter.$or = [
+      { full_name: regex },
+      { email: regex },
+      { phone: regex },
+      ...(tenantIds.length > 0 ? [{ tenant_id: { $in: tenantIds } }] : []),
+    ];
+  }
+
+  const { page, limit, skip, sort } = parsePagination(queryParams);
+  const [users, total, activeCount, inactiveCount] = await Promise.all([
+    User.find(filter)
+      .populate({ path: 'tenant_id', select: 'tenant_code tenant_name status' })
+      .populate({ path: 'branch_id', select: 'branch_code branch_name status' })
+      .populate({ path: 'role_id', select: 'role_name is_system_role status' })
+      .sort(sort)
+      .skip(skip)
+      .limit(limit),
+    User.countDocuments(filter),
+    User.countDocuments({ status: 'active' }),
+    User.countDocuments({ status: 'inactive' }),
+  ]);
+
+  return {
+    items: users.map((u) => u.toJSON()),
+    pagination: buildPaginationMeta(total, page, limit),
+    summary: {
+      total: activeCount + inactiveCount,
+      active: activeCount,
+      inactive: inactiveCount,
+    },
+  };
+}
+
+export async function updatePlatformUserStatus({ userId, status, actorEmail = '' }) {
+  if (!['active', 'inactive'].includes(status)) {
+    throw new AppError('status must be active or inactive', 400, 'VALIDATION_ERROR');
+  }
+
+  const user = await User.findOne({ _id: toObjectId(userId) }).select('+token_version');
+  if (!user) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  }
+
+  user.status = status;
+  if (status === 'inactive') {
+    user.token_version = (user.token_version ?? 0) + 1;
+  }
+  await user.save();
+
+  await recordPlatformAuditLog({
+    tenantId: user.tenant_id,
+    actorEmail,
+    module: 'platform',
+    action: 'update_user_status',
+    entityType: 'User',
+    entityId: user._id,
+    summary: `Platform Super Admin marked user ${user.email} as ${status}`,
+  }).catch(() => null);
+
+  const populated = await User.findOne({ _id: user._id })
+    .populate({ path: 'tenant_id', select: 'tenant_code tenant_name status' })
+    .populate({ path: 'branch_id', select: 'branch_code branch_name status' })
+    .populate({ path: 'role_id', select: 'role_name is_system_role status' });
+
+  return populated.toJSON();
 }

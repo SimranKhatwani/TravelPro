@@ -5,6 +5,7 @@ import SuperAdminLogin from '../pages/superadmin/SuperAdminLogin.jsx';
 import SuperAdminDashboard from '../pages/superadmin/SuperAdminDashboard.jsx';
 import Tenants from '../pages/superadmin/Tenants.jsx';
 import TenantDetails from '../pages/superadmin/TenantDetails.jsx';
+import PlatformUsers from '../pages/superadmin/Users.jsx';
 import Plans from '../pages/superadmin/Plans.jsx';
 import Subscriptions from '../pages/superadmin/Subscriptions.jsx';
 import Providers from '../pages/superadmin/Providers.jsx';
@@ -40,6 +41,7 @@ function SuperAdminShell() {
         <Route path="dashboard" element={<SuperAdminDashboard />} />
         <Route path="tenants" element={<Tenants />} />
         <Route path="tenants/:id" element={<TenantDetails />} />
+        <Route path="users" element={<PlatformUsers />} />
         <Route path="plans" element={<Plans />} />
         <Route path="subscriptions" element={<Subscriptions />} />
         <Route path="providers" element={<Providers />} />

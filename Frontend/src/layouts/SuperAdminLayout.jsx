@@ -12,6 +12,7 @@ import {
   Menu,
   PanelLeftClose,
   ShieldCheck,
+  Users,
   X,
   AlertCircle,
   Info,
@@ -21,6 +22,7 @@ import { useSuperAdmin } from '../context/SuperAdminContext.jsx';
 const SUPERADMIN_NAV = [
   { label: 'Platform Overview', path: '/sd/dashboard', icon: LayoutDashboard },
   { label: 'Tenants', path: '/sd/tenants', icon: Building2 },
+  { label: 'Users', path: '/sd/users', icon: Users },
   { label: 'SaaS Plans', path: '/sd/plans', icon: Layers },
   { label: 'Subscriptions', path: '/sd/subscriptions', icon: CreditCard },
   { label: 'Booking Providers', path: '/sd/providers', icon: Globe },
