@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, CreditCard, Send } from 'lucide-react';
+import { Calendar, CheckCircle2, CreditCard, RefreshCw } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
@@ -13,7 +13,6 @@ export default function Subscriptions() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [plans, setPlans] = useState([]);
   const [currentSub, setCurrentSub] = useState(null);
   const [history, setHistory] = useState([]);
 
@@ -21,12 +20,10 @@ export default function Subscriptions() {
     setLoading(true);
     setError('');
     try {
-      const [plansRes, curRes, histRes] = await Promise.all([
-        api.get('/plans'),
+      const [curRes, histRes] = await Promise.all([
         api.get('/subscriptions/current').catch(() => ({ data: null })),
         api.get('/subscriptions').catch(() => ({ data: [] })),
       ]);
-      setPlans(Array.isArray(plansRes?.data) ? plansRes.data : []);
       setCurrentSub(curRes?.data || null);
       setHistory(Array.isArray(histRes?.data) ? histRes.data : []);
     } catch (err) {
@@ -40,16 +37,6 @@ export default function Subscriptions() {
     loadData();
   }, []);
 
-  const handleRequestUpgrade = async (planId) => {
-    try {
-      await api.post('/subscriptions/request', { plan_id: planId });
-      showToast('Subscription upgrade request submitted (Pending Platform Admin activation)');
-      await loadData();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  };
-
   const handleCancelSub = async (subId) => {
     try {
       await api.patch(`/subscriptions/${subId}/cancel`, {});
@@ -61,176 +48,156 @@ export default function Subscriptions() {
     }
   };
 
-  const usage = currentSub?.usage;
   const activePlan = currentSub?.plan_id;
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Subscriptions & Plan Quotas"
-        subtitle="View active plan limits, feature entitlements, and request upgrades (activated by Platform Super Admin)"
+        title="Current Subscription Details"
+        subtitle="Active agency plan details, billing validity, payment status, and enabled modules"
+        actions={
+          <button
+            type="button"
+            onClick={loadData}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-semibold text-slate-700 bg-white border border-slate-200/90 rounded-xl hover:bg-slate-50 shadow-xs transition-colors cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4 text-slate-500" /> Refresh
+          </button>
+        }
       />
 
       <ErrorState message={error} onRetry={loadData} />
 
       {loading ? (
-        <LoadingState label="Loading subscription & plans..." />
+        <LoadingState label="Loading active subscription details..." />
       ) : (
         <>
-          <div className="bg-white border border-slate-200 rounded-lg p-5">
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
-              <div>
-                <div className="text-xs text-slate-500">Current Subscription</div>
-                <div className="text-lg font-semibold text-slate-900 flex items-center gap-2 mt-0.5">
-                  <CreditCard className="w-4 h-4 text-teal-600" />
-                  {activePlan?.plan_name || 'No Active Subscription'}
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-5">
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Active Subscription Plan
+                </div>
+                <div className="text-2xl font-bold text-slate-900 flex flex-wrap items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600 shrink-0">
+                    <CreditCard className="w-5 h-5" />
+                  </div>
+                  <span>{activePlan?.plan_name || 'No Active Subscription'}</span>
                   {currentSub?.subscription_status && (
                     <StatusLabel status={currentSub.subscription_status} />
                   )}
                 </div>
-                {currentSub && (
-                  <div className="text-xs text-slate-500 mt-1">
-                    Billing: <span className="capitalize">{activePlan?.billing_cycle}</span> · Start:{' '}
-                    <span className="font-mono-num">{formatDate(currentSub.start_date)}</span> · Expiry:{' '}
-                    <span className="font-mono-num">{formatDate(currentSub.end_date)}</span>
-                  </div>
+                {activePlan?.description && (
+                  <p className="text-sm text-slate-500">{activePlan.description}</p>
                 )}
               </div>
-              {currentSub && canManageTenant && currentSub.subscription_status === 'active' && (
-                <button
-                  type="button"
-                  onClick={() => handleCancelSub(currentSub.subscription_id)}
-                  className="px-3 py-1.5 text-xs border border-red-200 text-red-700 rounded-md hover:bg-red-50"
-                >
-                  Cancel Subscription
-                </button>
-              )}
+
+              <div className="flex flex-wrap items-center gap-3">
+                {activePlan && (
+                  <div className="text-right px-4 py-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <div className="text-xs text-slate-500">Plan Tariff</div>
+                    <div className="text-lg font-bold font-mono-num text-slate-900">
+                      {formatINR(currentSub?.amount ?? activePlan.price ?? 0)}{' '}
+                      <span className="text-xs font-medium text-slate-500 capitalize">
+                        / {activePlan.billing_cycle || 'monthly'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {currentSub && canManageTenant && currentSub.subscription_status === 'active' && (
+                  <button
+                    type="button"
+                    onClick={() => handleCancelSub(currentSub.subscription_id)}
+                    className="px-3.5 py-2 text-[13px] font-semibold border border-red-200 text-red-700 rounded-xl hover:bg-red-50 transition-colors cursor-pointer"
+                  >
+                    Cancel Subscription
+                  </button>
+                )}
+              </div>
             </div>
 
-            {activePlan && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 text-xs">
-                <div className="p-3 bg-slate-50 rounded-md border border-slate-200/70">
-                  <div className="text-slate-500">Branch Quota Usage</div>
-                  <div className="text-base font-semibold font-mono-num text-slate-900 mt-1">
-                    {usage?.branches_used ?? 0} / {activePlan.branch_limit}
+            {currentSub && activePlan ? (
+              <div className="space-y-5 pt-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200/80">
+                    <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+                      <span>Validity Period</span>
+                      <Calendar className="w-4 h-4 text-slate-500" />
+                    </div>
+                    <div className="text-sm font-semibold font-mono-num text-slate-900 mt-1.5">
+                      {formatDate(currentSub.start_date)} – {formatDate(currentSub.end_date)}
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200/80">
+                    <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+                      <span>Payment Status</span>
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    </div>
+                    <div className="mt-1.5">
+                      <StatusLabel status={currentSub.payment_status || 'paid'} />
+                    </div>
                   </div>
                 </div>
-                <div className="p-3 bg-slate-50 rounded-md border border-slate-200/70">
-                  <div className="text-slate-500">User Quota Usage</div>
-                  <div className="text-base font-semibold font-mono-num text-slate-900 mt-1">
-                    {usage?.users_used ?? 0} / {activePlan.user_limit}
+
+                <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200/80">
+                  <div className="text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2.5">
+                    Enabled Modules &amp; Features
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {(activePlan.features || []).length === 0 ? (
+                      <span className="text-sm text-slate-500">No module restrictions specified.</span>
+                    ) : (
+                      (activePlan.features || []).map((f) => (
+                        <span
+                          key={f}
+                          className="px-3 py-1 text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 rounded-full"
+                        >
+                          {f}
+                        </span>
+                      ))
+                    )}
                   </div>
                 </div>
-                <div className="p-3 bg-slate-50 rounded-md border border-slate-200/70">
-                  <div className="text-slate-500">Enabled Modules / Features</div>
-                  <div className="flex flex-wrap gap-1 mt-1.5">
-                    {(activePlan.features || []).map((f) => (
-                      <span
-                        key={f}
-                        className="px-2 py-0.5 text-[10px] font-medium bg-teal-50 text-teal-800 border border-teal-200 rounded"
-                      >
-                        {f}
-                      </span>
-                    ))}
-                  </div>
-                </div>
+              </div>
+            ) : (
+              <div className="py-8 text-center text-sm text-slate-500">
+                No active subscription plan is currently assigned to your agency. Contact Platform Administration to activate a subscription.
               </div>
             )}
           </div>
 
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900 mb-3">Available SaaS Plans</h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {plans.map((plan) => {
-                const isCurrent = activePlan?.plan_id === plan.plan_id;
-                return (
-                  <div
-                    key={plan.plan_id}
-                    className={`bg-white rounded-lg border p-5 flex flex-col justify-between ${
-                      isCurrent ? 'border-teal-600 ring-1 ring-teal-600' : 'border-slate-200'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-base font-semibold text-slate-900">{plan.plan_name}</h3>
-                        <StatusLabel status={plan.status} />
-                      </div>
-                      <p className="text-xs text-slate-500 mt-1">{plan.description || 'Multi-tenant ERP plan'}</p>
-                      <div className="mt-3 text-xl font-bold font-mono-num text-slate-900">
-                        {formatINR(plan.price)}{' '}
-                        <span className="text-xs font-normal text-slate-500">/ {plan.billing_cycle}</span>
-                      </div>
-                      <ul className="mt-4 space-y-1.5 text-xs text-slate-700">
-                        <li className="flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
-                          Up to <strong className="font-mono-num">{plan.branch_limit}</strong> Branches
-                        </li>
-                        <li className="flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
-                          Up to <strong className="font-mono-num">{plan.user_limit}</strong> Users
-                        </li>
-                      </ul>
-                      <div className="mt-3 flex flex-wrap gap-1">
-                        {(plan.features || []).map((f) => (
-                          <span
-                            key={f}
-                            className="px-1.5 py-0.5 text-[10px] bg-slate-100 text-slate-700 rounded"
-                          >
-                            {f}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="mt-5 pt-3 border-t border-slate-100">
-                      {isCurrent ? (
-                        <div className="text-center text-xs font-semibold text-teal-700 py-1.5">
-                          Active Plan
-                        </div>
-                      ) : canManageTenant ? (
-                        <button
-                          type="button"
-                          onClick={() => handleRequestUpgrade(plan.plan_id)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800"
-                        >
-                          <Send className="w-3.5 h-3.5" /> Request Plan Change
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
           {history.length > 0 && (
-            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-200 text-sm font-semibold text-slate-900">
+            <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200/80 text-base font-bold text-slate-900">
                 Tenant Subscription History
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50/90 text-slate-500 uppercase text-xs font-semibold">
                     <tr>
-                      <th className="px-4 py-2.5">Plan</th>
-                      <th className="px-4 py-2.5">Start Date</th>
-                      <th className="px-4 py-2.5">End Date</th>
-                      <th className="px-4 py-2.5 text-right">Amount</th>
-                      <th className="px-4 py-2.5">Payment</th>
-                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-5 py-3.5">Plan</th>
+                      <th className="px-5 py-3.5">Start Date</th>
+                      <th className="px-5 py-3.5">End Date</th>
+                      <th className="px-5 py-3.5 text-right">Amount</th>
+                      <th className="px-5 py-3.5">Payment</th>
+                      <th className="px-5 py-3.5">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {history.map((s) => (
-                      <tr key={s.subscription_id}>
-                        <td className="px-4 py-2.5 font-medium text-slate-900">
+                      <tr key={s.subscription_id} className="hover:bg-slate-50/70">
+                        <td className="px-5 py-3.5 font-semibold text-slate-900">
                           {s.plan_id?.plan_name || '-'}
                         </td>
-                        <td className="px-4 py-2.5 font-mono-num">{formatDate(s.start_date)}</td>
-                        <td className="px-4 py-2.5 font-mono-num">{formatDate(s.end_date)}</td>
-                        <td className="px-4 py-2.5 text-right font-mono-num">{formatINR(s.amount)}</td>
-                        <td className="px-4 py-2.5 capitalize">{s.payment_status}</td>
-                        <td className="px-4 py-2.5">
+                        <td className="px-5 py-3.5 font-mono-num">{formatDate(s.start_date)}</td>
+                        <td className="px-5 py-3.5 font-mono-num">{formatDate(s.end_date)}</td>
+                        <td className="px-5 py-3.5 text-right font-mono-num font-semibold">
+                          {formatINR(s.amount)}
+                        </td>
+                        <td className="px-5 py-3.5 capitalize">{s.payment_status}</td>
+                        <td className="px-5 py-3.5">
                           <StatusLabel status={s.subscription_status} />
                         </td>
                       </tr>
