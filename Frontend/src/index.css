@@ -1,6 +1,10 @@
 @import "tailwindcss";
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
     background-color: #f8fafc;

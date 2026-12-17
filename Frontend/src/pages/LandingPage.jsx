@@ -74,9 +74,6 @@ export default function LandingPage() {
             <a href="#features" className="hover:text-[#0B192C] transition-colors">
               Key Features
             </a>
-            <a href="#preview" className="hover:text-[#0B192C] transition-colors">
-              Platform Preview
-            </a>
             <a href="#multi-branch" className="hover:text-[#0B192C] transition-colors">
               Multi-Branch
             </a>
@@ -101,7 +98,7 @@ export default function LandingPage() {
       </header>
 
       {/* Hero Section */}
-      <section id="preview" className="relative overflow-hidden">
+      <section className="relative overflow-hidden">
         <div
           className="pointer-events-none absolute -top-32 right-0 w-[520px] h-[520px] rounded-full bg-teal-500/10 blur-3xl"
           aria-hidden="true"
@@ -251,7 +248,7 @@ export default function LandingPage() {
       </section>
 
       {/* Key Features */}
-      <section id="features" className="border-t border-[#E7E2D8] bg-white py-16">
+      <section id="features" className="scroll-mt-20 border-t border-[#E7E2D8] bg-white py-18">
         <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-10">
           <div className="max-w-2xl space-y-2">
             <div className="text-xs font-semibold uppercase tracking-widest text-teal-700">
@@ -285,63 +282,133 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Multi-Branch & Security Split */}
-      <section id="multi-branch" className="border-t border-[#E7E2D8] py-16">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
-          <div className="p-8 rounded-2xl bg-white border border-[#E5DFD5] space-y-4">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-teal-700">
+      {/* Dedicated Multi-Branch & SaaS Isolation Section */}
+      <section id="multi-branch" className="scroll-mt-20 border-t border-[#E7E2D8] py-18">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6 space-y-4">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-teal-700">
               <GitBranch className="w-4 h-4" /> Multi-Tenant &amp; Multi-Branch SaaS
             </div>
-            <h3
-              className="text-2xl font-bold text-[#0B192C]"
+            <h2
+              className="text-3xl font-bold text-[#0B192C] leading-tight"
               style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
             >
               Tenant-owned branches with subscription quota governance.
-            </h3>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Every agency manages multiple branches under one tenant workspace, with branch-level filtering on enquiries, bookings, invoices, ledgers, and reports alongside active plan branch and user limits.
+            </h2>
+            <p className="text-base text-slate-600 leading-relaxed">
+              Every travel agency operates multiple branches directly under one tenant organization. Filter enquiries, quotations, bookings, invoices, ledgers, and reports by branch while enforcing active plan branch and user limits.
             </p>
-            <ul className="space-y-2 pt-2 text-sm text-slate-700">
-              <li className="flex items-center gap-2">
+            <ul className="space-y-2.5 pt-2 text-sm text-slate-700">
+              <li className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
-                Branch-scoped staff access &amp; HQ consolidated visibility
+                Branch-scoped staff access &amp; HQ consolidated financial visibility
               </li>
-              <li className="flex items-center gap-2">
+              <li className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
-                Strict tenant data isolation enforced across all MongoDB queries
+                Direct Tenant → Branch ownership with active subscription quota checks
+              </li>
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
+                Strict tenant_id and branch_id isolation across every MongoDB collection
               </li>
             </ul>
           </div>
 
-          <div id="security" className="p-8 rounded-2xl bg-[#0B192C] text-white space-y-4">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-teal-300">
+          <div className="lg:col-span-6 bg-white border border-[#E5DFD5] rounded-2xl p-6 shadow-sm space-y-4">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              SaaS Ownership Hierarchy
+            </div>
+            <div className="space-y-3">
+              <div className="p-4 rounded-xl bg-[#0B192C] text-white flex items-center justify-between">
+                <div>
+                  <div className="text-xs text-teal-300 font-semibold uppercase">Platform Control Plane</div>
+                  <div className="text-sm font-bold mt-0.5">Platform Super Admin (`/sd`)</div>
+                </div>
+                <span className="px-2.5 py-1 rounded bg-white/10 text-[11px] font-mono-num">Plans &amp; Tenants</span>
+              </div>
+              <div className="pl-6 border-l-2 border-teal-500/40 space-y-3">
+                <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#EAE4DA] flex items-center justify-between">
+                  <div>
+                    <div className="text-xs text-teal-700 font-semibold uppercase">Agency Workspace</div>
+                    <div className="text-sm font-bold text-[#0B192C] mt-0.5">Tenant Organization</div>
+                  </div>
+                  <span className="text-xs text-slate-500">Users, Roles, CoA &amp; Subscriptions</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pl-4 border-l-2 border-slate-200">
+                  <div className="p-3.5 rounded-xl bg-white border border-slate-200">
+                    <div className="text-xs font-bold text-[#0B192C]">Branch A (HQ)</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">Branch Bookings, Invoices &amp; Cash</div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-white border border-slate-200">
+                    <div className="text-xs font-bold text-[#0B192C]">Branch B</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">Isolated Staff &amp; Ledger Scope</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Dedicated Security & RBAC Section */}
+      <section id="security" className="scroll-mt-20 border-t border-slate-800 bg-[#0B192C] text-white py-18">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6 space-y-4">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-teal-300">
               <KeyRound className="w-4 h-4" /> Security &amp; Granular RBAC
             </div>
-            <h3
-              className="text-2xl font-bold text-white"
+            <h2
+              className="text-3xl font-bold text-white leading-tight"
               style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
             >
               Role-based permissions and immutable audit trails.
-            </h3>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              Separate Role and Permission collections control access per module and action (`view`, `create`, `edit`, `approve`, `export`, `manage`). Posted journals remain immutable with balanced reversal workflows.
+            </h2>
+            <p className="text-base text-slate-300 leading-relaxed">
+              Separate User, Role, and Permission entities enforce authorization per module and action (`view`, `create`, `edit`, `approve`, `export`, `manage`). Posted accounting entries remain immutable with balanced reversals.
             </p>
-            <ul className="space-y-2 pt-2 text-sm text-slate-200">
-              <li className="flex items-center gap-2">
+            <ul className="space-y-2.5 pt-2 text-sm text-slate-200">
+              <li className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
-                JWT Bearer authentication with instant token-version revocation
+                JWT Bearer authentication with token-version revocation on logout or password change
               </li>
-              <li className="flex items-center gap-2">
+              <li className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
-                Encrypted integration credentials &amp; sanitized audit logs
+                Privilege-escalation prevention &amp; system role protection
+              </li>
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
+                Encrypted integration credentials &amp; sanitized platform/tenant audit logs
               </li>
             </ul>
+          </div>
+
+          <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="p-5 rounded-xl bg-white/5 border border-white/10 space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-teal-300">Default Roles</div>
+              <div className="text-sm font-bold text-white">Tenant Admin, Branch Manager, Accountant, Travel Executive</div>
+              <p className="text-xs text-slate-300 leading-relaxed">Plus custom tenant roles tailored to exact module permissions.</p>
+            </div>
+            <div className="p-5 rounded-xl bg-white/5 border border-white/10 space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-teal-300">Separate Sessions</div>
+              <div className="text-sm font-bold text-white">Tenant `/` vs Super Admin `/sd`</div>
+              <p className="text-xs text-slate-300 leading-relaxed">Isolated Bearer tokens and middleware prevent cross-portal access.</p>
+            </div>
+            <div className="p-5 rounded-xl bg-white/5 border border-white/10 space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-teal-300">Ledger Integrity</div>
+              <div className="text-sm font-bold text-white">Balanced &amp; Immutable Journals</div>
+              <p className="text-xs text-slate-300 leading-relaxed">Corrections post auditable reversal journals; history is never altered.</p>
+            </div>
+            <div className="p-5 rounded-xl bg-white/5 border border-white/10 space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-teal-300">API Hardening</div>
+              <div className="text-sm font-bold text-white">Helmet, Rate Limit &amp; NoSQL Guard</div>
+              <p className="text-xs text-slate-300 leading-relaxed">Sanitized inputs, ObjectId validation, and strict CORS checks.</p>
+            </div>
           </div>
         </div>
       </section>
 
       {/* 8 Modules Grid */}
-      <section id="modules" className="border-t border-[#E7E2D8] bg-white py-16">
+      <section id="modules" className="scroll-mt-20 border-t border-[#E7E2D8] bg-white py-18">
         <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-8">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -419,8 +486,8 @@ export default function LandingPage() {
                   </a>
                 </li>
                 <li>
-                  <a href="#preview" className="hover:text-white transition-colors">
-                    Platform Preview
+                  <a href="#modules" className="hover:text-white transition-colors">
+                    Modules
                   </a>
                 </li>
               </ul>
@@ -455,7 +522,7 @@ export default function LandingPage() {
                   </a>
                 </li>
                 <li>
-                  <a href="#preview" className="hover:text-white transition-colors">
+                  <a href="#features" className="hover:text-white transition-colors">
                     Double-Entry ERP
                   </a>
                 </li>
