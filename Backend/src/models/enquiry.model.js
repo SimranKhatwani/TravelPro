@@ -64,6 +64,24 @@ const enquirySchema = createEntitySchema(
       default: 0,
       min: 0,
     },
+    estimatedBudget: {
+      type: Number,
+      default: null,
+      validate: {
+        validator(val) {
+          return val === null || val === undefined || (Number.isFinite(val) && val > 0);
+        },
+        message: 'estimatedBudget must be a positive number',
+      },
+    },
+    budgetType: {
+      type: String,
+      enum: {
+        values: ['TOTAL_TRIP', 'PER_PERSON', null],
+        message: 'budgetType must be TOTAL_TRIP or PER_PERSON',
+      },
+      default: null,
+    },
     enquiry_status: {
       type: String,
       enum: ['new', 'in_progress', 'quoted', 'converted', 'lost', 'cancelled'],
@@ -85,5 +103,6 @@ const enquirySchema = createEntitySchema(
 
 enquirySchema.index({ tenant_id: 1, enquiry_number: 1 }, { unique: true });
 enquirySchema.index({ tenant_id: 1, branch_id: 1, enquiry_status: 1 });
+enquirySchema.index({ tenant_id: 1, estimatedBudget: 1 });
 
 export const Enquiry = mongoose.models.Enquiry || mongoose.model('Enquiry', enquirySchema);

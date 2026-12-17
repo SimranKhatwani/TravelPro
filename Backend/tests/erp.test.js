@@ -568,3 +568,146 @@ test('H. Accounting: journal immutability, unbalanced rejection, opening balance
   assert.equal(revRes.status, 201);
   assert.ok(revRes.json.data.reversal_entry);
 });
+
+test('J. Enquiry Optional Estimated Budget & Budget Type lifecycle, validation, filters & persistence', async () => {
+  // 1. Create enquiry without budget -> succeeds
+  const noBudgetRes = await ctx.request('POST', '/api/v1/enquiries', {
+    token: admin.token,
+    body: {
+      party_id: customerId,
+      branch_id: jaiBranchId,
+      destination: 'Udaipur',
+      items: [{ service_type: 'Visa', description: 'Schengen Visa', quantity: 1 }],
+    },
+  });
+  assert.equal(noBudgetRes.status, 201, noBudgetRes.text);
+  assert.equal(noBudgetRes.json.data.estimatedBudget, null);
+  assert.equal(noBudgetRes.json.data.budgetType, null);
+
+  // 2. Create enquiry with ₹50,000 + TOTAL_TRIP (Flight service) -> succeeds
+  const totalTripRes = await ctx.request('POST', '/api/v1/enquiries', {
+    token: admin.token,
+    body: {
+      party_id: customerId,
+      branch_id: jaiBranchId,
+      destination: 'Singapore',
+      estimatedBudget: 50000,
+      budgetType: 'TOTAL_TRIP',
+      items: [{ service_type: 'Flight', description: 'DEL-SIN Return', quantity: 2 }],
+    },
+  });
+  assert.equal(totalTripRes.status, 201, totalTripRes.text);
+  assert.equal(totalTripRes.json.data.estimatedBudget, 50000);
+  assert.equal(totalTripRes.json.data.budgetType, 'TOTAL_TRIP');
+
+  // 3. Create enquiry with ₹25,000 + PER_PERSON (Hotel service) -> succeeds
+  const perPersonRes = await ctx.request('POST', '/api/v1/enquiries', {
+    token: admin.token,
+    body: {
+      party_id: customerId,
+      branch_id: jaiBranchId,
+      destination: 'Bali',
+      estimatedBudget: 25000,
+      budgetType: 'PER_PERSON',
+      items: [{ service_type: 'Hotel', description: 'Ubud Resort 4N', quantity: 1 }],
+    },
+  });
+  assert.equal(perPersonRes.status, 201, perPersonRes.text);
+  assert.equal(perPersonRes.json.data.estimatedBudget, 25000);
+  assert.equal(perPersonRes.json.data.budgetType, 'PER_PERSON');
+
+  // 4. Budget provided without budgetType -> rejected (400)
+  const missingTypeRes = await ctx.request('POST', '/api/v1/enquiries', {
+    token: admin.token,
+    body: {
+      party_id: customerId,
+      branch_id: jaiBranchId,
+      destination: 'Thailand',
+      estimatedBudget: 40000,
+      items: [{ service_type: 'Holiday Package', description: 'Phuket 5N', quantity: 1 }],
+    },
+  });
+  assert.equal(missingTypeRes.status, 400);
+
+  // 5. Negative, zero, or invalid amounts & invalid budgetType -> rejected (400)
+  for (const badBody of [
+    { estimatedBudget: -5000, budgetType: 'TOTAL_TRIP' },
+    { estimatedBudget: 0, budgetType: 'TOTAL_TRIP' },
+    { estimatedBudget: 'abc', budgetType: 'TOTAL_TRIP' },
+    { estimatedBudget: 10000, budgetType: 'PER_DAY' },
+  ]) {
+    const badRes = await ctx.request('POST', '/api/v1/enquiries', {
+      token: admin.token,
+      body: {
+        party_id: customerId,
+        branch_id: jaiBranchId,
+        destination: 'Maldives',
+        ...badBody,
+        items: [{ service_type: 'Transfer', description: 'Speedboat', quantity: 1 }],
+      },
+    });
+    assert.equal(badRes.status, 400, `Expected 400 for ${JSON.stringify(badBody)}`);
+  }
+
+  // 6. Edit enquiry budget -> updates & persists in detail GET
+  const enqId = totalTripRes.json.data.enquiry_id;
+  const updRes = await ctx.request('PUT', `/api/v1/enquiries/${enqId}`, {
+    token: admin.token,
+    body: { estimatedBudget: 75000, budgetType: 'PER_PERSON' },
+  });
+  assert.equal(updRes.status, 200, updRes.text);
+  assert.equal(updRes.json.data.estimatedBudget, 75000);
+  assert.equal(updRes.json.data.budgetType, 'PER_PERSON');
+
+  const detailRes = await ctx.request('GET', `/api/v1/enquiries/${enqId}`, { token: admin.token });
+  assert.equal(detailRes.status, 200);
+  assert.equal(detailRes.json.data.estimatedBudget, 75000);
+  assert.equal(detailRes.json.data.budgetType, 'PER_PERSON');
+
+  // 7. Filter listing by min_budget / max_budget & budget_type
+  const rangeRes = await ctx.request(
+    'GET',
+    '/api/v1/enquiries?min_budget=20000&max_budget=30000&budget_type=PER_PERSON',
+    { token: admin.token }
+  );
+  assert.equal(rangeRes.status, 200);
+  assert.ok(rangeRes.json.data.some((r) => r.enquiry_id === perPersonRes.json.data.enquiry_id));
+  assert.ok(!rangeRes.json.data.some((r) => r.enquiry_id === enqId));
+
+  // 8. Clear/remove existing budget -> clears both amount & type cleanly
+  const clearRes = await ctx.request('PUT', `/api/v1/enquiries/${enqId}`, {
+    token: admin.token,
+    body: { estimatedBudget: null, budgetType: null },
+  });
+  assert.equal(clearRes.status, 200, clearRes.text);
+  assert.equal(clearRes.json.data.estimatedBudget, null);
+  assert.equal(clearRes.json.data.budgetType, null);
+
+  const clearedDetail = await ctx.request('GET', `/api/v1/enquiries/${enqId}`, { token: admin.token });
+  assert.equal(clearedDetail.status, 200);
+  assert.equal(clearedDetail.json.data.estimatedBudget, null);
+  assert.equal(clearedDetail.json.data.budgetType, null);
+
+  // 9. Verify enquiry budget is never copied into quotation pricing on conversion
+  const quoteFromBudgetEnq = await ctx.request('POST', '/api/v1/quotations', {
+    token: admin.token,
+    body: {
+      enquiry_id: perPersonRes.json.data.enquiry_id,
+      party_id: customerId,
+      branch_id: jaiBranchId,
+      items: [
+        {
+          service_type: 'Hotel',
+          description: 'Ubud Villa 4N',
+          quantity: 1,
+          cost_price: 15000,
+          selling_price: 18000,
+          tax_rate: 5,
+        },
+      ],
+    },
+  });
+  assert.equal(quoteFromBudgetEnq.status, 201);
+  assert.equal(quoteFromBudgetEnq.json.data.estimatedBudget, undefined);
+  assert.equal(quoteFromBudgetEnq.json.data.subtotal, 18000);
+});

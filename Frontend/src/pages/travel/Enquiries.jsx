@@ -11,6 +11,34 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
 import { TRAVEL_SERVICE_TYPES, formatDate, toISODate } from '../../utils/formatters.js';
 
+const BUDGET_TYPE_OPTIONS = [
+  { value: 'TOTAL_TRIP', label: 'Total Trip' },
+  { value: 'PER_PERSON', label: 'Per Person' },
+];
+
+function formatBudgetDisplay(estimatedBudget, budgetType) {
+  if (estimatedBudget === null || estimatedBudget === undefined || estimatedBudget === '') {
+    return null;
+  }
+  const num = Number(estimatedBudget);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const formattedAmount = new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: Number.isInteger(num) ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(num);
+  const typeLabel =
+    budgetType === 'PER_PERSON'
+      ? 'Per Person'
+      : budgetType === 'TOTAL_TRIP'
+      ? 'Total Trip'
+      : '';
+  return typeLabel ? `${formattedAmount} · ${typeLabel}` : formattedAmount;
+}
+
+const EMPTY_BUDGET_FILTER = { budget_type: '', min_budget: '', max_budget: '' };
+
 const STATUS_TRANSITIONS = {
   new: ['in_progress', 'quoted', 'lost', 'cancelled'],
   in_progress: ['quoted', 'converted', 'lost', 'cancelled'],
@@ -40,6 +68,8 @@ export default function Enquiries() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [budgetError, setBudgetError] = useState('');
+  const [budgetFilter, setBudgetFilter] = useState(EMPTY_BUDGET_FILTER);
   const [form, setForm] = useState({
     party_id: '',
     branch_id: '',
@@ -50,6 +80,8 @@ export default function Enquiries() {
     adult_count: 2,
     child_count: 0,
     infant_count: 0,
+    estimatedBudget: '',
+    budgetType: '',
     notes: '',
     items: [{ service_type: 'Flight', description: '', origin: '', destination: '', quantity: 1 }],
   });
@@ -71,12 +103,19 @@ export default function Enquiries() {
   const defaultBranchId =
     activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
 
-  const loadEnquiries = async (targetPage = page) => {
+  const loadEnquiries = async (targetPage = page, activeFilter = budgetFilter) => {
     setLoading(true);
     setError('');
     try {
+      const enqQuery = scopeQuery({
+        page: targetPage,
+        limit: 10,
+        ...(activeFilter.budget_type ? { budget_type: activeFilter.budget_type } : {}),
+        ...(activeFilter.min_budget !== '' ? { min_budget: activeFilter.min_budget } : {}),
+        ...(activeFilter.max_budget !== '' ? { max_budget: activeFilter.max_budget } : {}),
+      });
       const [enqRes, partyRes, empRes] = await Promise.all([
-        api.get('/enquiries', scopeQuery({ page: targetPage, limit: 10 })),
+        api.get('/enquiries', enqQuery),
         api.get('/parties', { limit: 100 }).catch(() => ({ data: [] })),
         api.get('/staff/employees', { limit: 100, include_staff: 'true' }).catch(() => ({ data: [] })),
       ]);
@@ -100,6 +139,7 @@ export default function Enquiries() {
   }, [activeBranchId]);
 
   const openCreateModal = () => {
+    setBudgetError('');
     setForm({
       party_id: customers[0]?.party_id || '',
       branch_id: defaultBranchId,
@@ -110,6 +150,8 @@ export default function Enquiries() {
       adult_count: 2,
       child_count: 0,
       infant_count: 0,
+      estimatedBudget: '',
+      budgetType: '',
       notes: '',
       items: [{ service_type: 'Holiday Package', description: '', origin: '', destination: '', quantity: 1 }],
     });
@@ -134,6 +176,29 @@ export default function Enquiries() {
 
   const handleSaveEnquiry = async (e) => {
     e.preventDefault();
+    const rawBudget = String(form.estimatedBudget ?? '').trim();
+    let normalizedBudget = null;
+    let normalizedBudgetType = null;
+
+    if (rawBudget !== '') {
+      const amount = Number(rawBudget);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        const msg = 'Estimated budget must be a positive amount greater than ₹0';
+        setBudgetError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+      if (!['TOTAL_TRIP', 'PER_PERSON'].includes(form.budgetType)) {
+        const msg = 'Please select a Budget Type (Total Trip or Per Person)';
+        setBudgetError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+      normalizedBudget = amount;
+      normalizedBudgetType = form.budgetType;
+    }
+
+    setBudgetError('');
     setSaving(true);
     try {
       if (form.enquiry_id) {
@@ -145,6 +210,8 @@ export default function Enquiries() {
           adult_count: Number(form.adult_count || 1),
           child_count: Number(form.child_count || 0),
           infant_count: Number(form.infant_count || 0),
+          estimatedBudget: normalizedBudget,
+          budgetType: normalizedBudgetType,
           notes: form.notes,
         });
         showToast('Enquiry updated');
@@ -159,6 +226,8 @@ export default function Enquiries() {
           adult_count: Number(form.adult_count || 1),
           child_count: Number(form.child_count || 0),
           infant_count: Number(form.infant_count || 0),
+          estimatedBudget: normalizedBudget,
+          budgetType: normalizedBudgetType,
           notes: form.notes,
           items: form.items.filter((i) => i.description?.trim() || i.service_type),
         });
@@ -301,6 +370,19 @@ export default function Enquiries() {
       render: (r) => `${r.adult_count || 0}A · ${r.child_count || 0}C · ${r.infant_count || 0}I`,
     },
     {
+      key: 'estimatedBudget',
+      header: 'Estimated Budget',
+      sortable: true,
+      render: (r) => {
+        const formatted = formatBudgetDisplay(r.estimatedBudget, r.budgetType);
+        return formatted ? (
+          <span className="font-mono-num font-medium text-slate-900 whitespace-nowrap">{formatted}</span>
+        ) : (
+          <span className="text-slate-400">Not specified</span>
+        );
+      },
+    },
+    {
       key: 'enquiry_status',
       header: 'Status',
       render: (r) => <StatusLabel status={r.enquiry_status} />,
@@ -322,6 +404,7 @@ export default function Enquiries() {
             <button
               type="button"
               onClick={() => {
+                setBudgetError('');
                 setForm({
                   enquiry_id: r.enquiry_id,
                   enquiry_number: r.enquiry_number,
@@ -335,6 +418,11 @@ export default function Enquiries() {
                   adult_count: r.adult_count ?? 2,
                   child_count: r.child_count ?? 0,
                   infant_count: r.infant_count ?? 0,
+                  estimatedBudget:
+                    r.estimatedBudget !== null && r.estimatedBudget !== undefined
+                      ? String(r.estimatedBudget)
+                      : '',
+                  budgetType: r.budgetType || '',
                   notes: r.notes || '',
                   items: [],
                 });
@@ -398,6 +486,89 @@ export default function Enquiries() {
         loading={loading}
         searchPlaceholder="Search enquiry #, destination..."
         searchKeys={['enquiry_number', 'destination', 'notes']}
+        toolbarExtra={
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter by budget type"
+              value={budgetFilter.budget_type}
+              onChange={(e) => {
+                const next = {
+                  ...budgetFilter,
+                  budget_type: e.target.value,
+                  ...(e.target.value === 'UNSPECIFIED' ? { min_budget: '', max_budget: '' } : {}),
+                };
+                setBudgetFilter(next);
+                setPage(1);
+                loadEnquiries(1, next);
+              }}
+              className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white text-slate-700"
+            >
+              <option value="">All Budgets</option>
+              <option value="TOTAL_TRIP">Total Trip</option>
+              <option value="PER_PERSON">Per Person</option>
+              <option value="UNSPECIFIED">Not Specified</option>
+            </select>
+            <input
+              type="number"
+              min="0"
+              placeholder="Min ₹"
+              value={budgetFilter.min_budget}
+              onKeyDown={(e) => {
+                if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault();
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  setPage(1);
+                  loadEnquiries(1, budgetFilter);
+                }
+              }}
+              onChange={(e) => {
+                const next = { ...budgetFilter, min_budget: e.target.value.replace(/[-+eE]/g, '') };
+                setBudgetFilter(next);
+              }}
+              onBlur={() => {
+                setPage(1);
+                loadEnquiries(1, budgetFilter);
+              }}
+              className="w-24 px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white font-mono-num"
+            />
+            <input
+              type="number"
+              min="0"
+              placeholder="Max ₹"
+              value={budgetFilter.max_budget}
+              onKeyDown={(e) => {
+                if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault();
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  setPage(1);
+                  loadEnquiries(1, budgetFilter);
+                }
+              }}
+              onChange={(e) => {
+                const next = { ...budgetFilter, max_budget: e.target.value.replace(/[-+eE]/g, '') };
+                setBudgetFilter(next);
+              }}
+              onBlur={() => {
+                setPage(1);
+                loadEnquiries(1, budgetFilter);
+              }}
+              className="w-24 px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white font-mono-num"
+            />
+            {(budgetFilter.budget_type || budgetFilter.min_budget || budgetFilter.max_budget) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBudgetFilter(EMPTY_BUDGET_FILTER);
+                  setPage(1);
+                  loadEnquiries(1, EMPTY_BUDGET_FILTER);
+                }}
+                className="px-2.5 py-2 text-xs text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg bg-white"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        }
         serverPagination={
           pagination
             ? {
@@ -528,6 +699,72 @@ export default function Enquiries() {
                 onChange={(e) => setForm({ ...form, infant_count: e.target.value })}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num"
               />
+            </div>
+            <div className="sm:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Estimated Budget (₹ INR) <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-sm font-medium text-slate-500">
+                    ₹
+                  </span>
+                  <input
+                    type="number"
+                    min="1"
+                    step="any"
+                    inputMode="decimal"
+                    placeholder="Enter estimated budget"
+                    value={form.estimatedBudget}
+                    onKeyDown={(e) => {
+                      if (['-', '+', 'e', 'E'].includes(e.key)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    onChange={(e) => {
+                      const cleaned = e.target.value.replace(/[-+eE]/g, '');
+                      setBudgetError('');
+                      setForm((prev) => ({
+                        ...prev,
+                        estimatedBudget: cleaned,
+                        ...(cleaned === '' ? { budgetType: '' } : {}),
+                      }));
+                    }}
+                    className={`w-full pl-7 pr-3 py-2 text-sm border rounded-md font-mono-num ${
+                      budgetError ? 'border-rose-400' : 'border-slate-300'
+                    }`}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Budget Type{' '}
+                  <span className="text-slate-400 font-normal">
+                    {String(form.estimatedBudget || '').trim() ? '*' : '(Optional)'}
+                  </span>
+                </label>
+                <select
+                  required={Boolean(String(form.estimatedBudget || '').trim())}
+                  value={form.budgetType}
+                  onChange={(e) => {
+                    setBudgetError('');
+                    setForm({ ...form, budgetType: e.target.value });
+                  }}
+                  className={`w-full px-3 py-2 text-sm border rounded-md bg-white ${
+                    budgetError ? 'border-rose-400' : 'border-slate-300'
+                  }`}
+                >
+                  <option value="">Select budget type</option>
+                  {BUDGET_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {budgetError && (
+                <p className="sm:col-span-2 text-xs text-rose-600">{budgetError}</p>
+              )}
             </div>
           </div>
 
@@ -662,6 +899,40 @@ export default function Enquiries() {
                       {nextStatus.replace('_', ' ')}
                     </button>
                   ))}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded border border-slate-200">
+              <div>
+                <div className="text-slate-500">Estimated Budget</div>
+                <div className="font-semibold font-mono-num text-slate-900 mt-0.5">
+                  {formatBudgetDisplay(viewEnq.estimatedBudget, viewEnq.budgetType) || 'Not specified'}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Travel Dates</div>
+                <div className="font-medium text-slate-900 font-mono-num mt-0.5">
+                  {viewEnq.travel_start_date
+                    ? `${formatDate(viewEnq.travel_start_date)} → ${formatDate(viewEnq.travel_end_date)}`
+                    : '-'}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Passengers</div>
+                <div className="font-medium text-slate-900 mt-0.5">
+                  {viewEnq.adult_count || 0}A · {viewEnq.child_count || 0}C · {viewEnq.infant_count || 0}I
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Assigned Staff</div>
+                <div className="font-medium text-slate-900 mt-0.5">
+                  {viewEnq.assigned_employee_id?.employee_name || 'Unassigned'}
+                </div>
+              </div>
+              {viewEnq.notes && (
+                <div className="col-span-2 sm:col-span-4 pt-2 border-t border-slate-200 text-slate-700">
+                  <span className="text-slate-500">Notes:</span> {viewEnq.notes}
                 </div>
               )}
             </div>

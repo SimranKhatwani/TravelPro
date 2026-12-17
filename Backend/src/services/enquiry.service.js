@@ -26,6 +26,52 @@ const ALLOWED_TRANSITIONS = {
   cancelled: [],
 };
 
+const ALLOWED_BUDGET_TYPES = ['TOTAL_TRIP', 'PER_PERSON'];
+
+function normalizeAndValidateBudget(estimatedBudgetInput, budgetTypeInput) {
+  const hasBudget =
+    estimatedBudgetInput !== undefined &&
+    estimatedBudgetInput !== null &&
+    String(estimatedBudgetInput).trim() !== '';
+
+  const rawType =
+    budgetTypeInput === undefined || budgetTypeInput === null
+      ? ''
+      : String(budgetTypeInput).trim().toUpperCase();
+
+  if (!hasBudget) {
+    if (rawType && !ALLOWED_BUDGET_TYPES.includes(rawType)) {
+      throw new AppError('budgetType must be TOTAL_TRIP or PER_PERSON', 400, 'VALIDATION_ERROR');
+    }
+    return { estimatedBudget: null, budgetType: null };
+  }
+
+  const amount = Number(estimatedBudgetInput);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new AppError(
+      'Estimated budget must be a valid positive number greater than 0',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+
+  if (!rawType) {
+    throw new AppError(
+      'Budget type (TOTAL_TRIP or PER_PERSON) is required when estimated budget is provided',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+  if (!ALLOWED_BUDGET_TYPES.includes(rawType)) {
+    throw new AppError('budgetType must be TOTAL_TRIP or PER_PERSON', 400, 'VALIDATION_ERROR');
+  }
+
+  return {
+    estimatedBudget: Math.round(amount * 100) / 100,
+    budgetType: rawType,
+  };
+}
+
 export async function createEnquiry({
   tenantId,
   branchScope,
@@ -53,6 +99,10 @@ export async function createEnquiry({
     const branch = await validateBranchRef(tenantId, branch_id, branchScope, session);
     const employee = await validateEmployeeRef(tenantId, assigned_employee_id, session);
     const settings = await getOrCreateTenantSettings(tenantId);
+    const { estimatedBudget, budgetType } = normalizeAndValidateBudget(
+      payload.estimatedBudget,
+      payload.budgetType
+    );
     const prefix = settings.number_prefixes?.enquiry || 'ENQ-';
     const enquiryNumber = await generateDocumentNumber(tenantId, 'enquiry', prefix, session);
 
@@ -72,6 +122,8 @@ export async function createEnquiry({
           adult_count: Number(payload.adult_count ?? 1),
           child_count: Number(payload.child_count ?? 0),
           infant_count: Number(payload.infant_count ?? 0),
+          estimatedBudget,
+          budgetType,
           enquiry_status: 'new',
           notes: payload.notes || '',
           created_by: toObjectId(actorUserId),
@@ -123,6 +175,36 @@ export async function listEnquiries({ tenantId, branchScope, queryParams = {} })
 
   if (queryParams.enquiry_status) filter.enquiry_status = queryParams.enquiry_status;
   if (queryParams.party_id) filter.party_id = toObjectId(queryParams.party_id);
+
+  if (queryParams.budget_type) {
+    const bt = String(queryParams.budget_type).trim().toUpperCase();
+    if (bt === 'UNSPECIFIED') {
+      filter.estimatedBudget = null;
+    } else if (ALLOWED_BUDGET_TYPES.includes(bt)) {
+      filter.budgetType = bt;
+    }
+  }
+
+  const hasMinBudget =
+    queryParams.min_budget !== undefined &&
+    queryParams.min_budget !== null &&
+    String(queryParams.min_budget).trim() !== '';
+  const hasMaxBudget =
+    queryParams.max_budget !== undefined &&
+    queryParams.max_budget !== null &&
+    String(queryParams.max_budget).trim() !== '';
+  if (hasMinBudget || hasMaxBudget) {
+    const range = {};
+    if (hasMinBudget && Number.isFinite(Number(queryParams.min_budget))) {
+      range.$gte = Number(queryParams.min_budget);
+    }
+    if (hasMaxBudget && Number.isFinite(Number(queryParams.max_budget))) {
+      range.$lte = Number(queryParams.max_budget);
+    }
+    if (Object.keys(range).length > 0) {
+      filter.estimatedBudget = range;
+    }
+  }
 
   const dateRange = buildDateRangeFilter(queryParams);
   if (dateRange) filter.enquiry_date = dateRange;
@@ -220,6 +302,29 @@ export async function updateEnquiry({ tenantId, enquiryId, branchScope, actorUse
   ];
   for (const field of allowed) {
     if (payload[field] !== undefined) enquiry[field] = payload[field];
+  }
+
+  const hasBudgetProp = Object.prototype.hasOwnProperty.call(payload, 'estimatedBudget');
+  const hasTypeProp = Object.prototype.hasOwnProperty.call(payload, 'budgetType');
+  if (hasBudgetProp || hasTypeProp) {
+    const budgetEmptyInPayload =
+      hasBudgetProp &&
+      (payload.estimatedBudget === null ||
+        payload.estimatedBudget === undefined ||
+        String(payload.estimatedBudget).trim() === '');
+
+    const nextBudget = hasBudgetProp ? payload.estimatedBudget : enquiry.estimatedBudget;
+    const nextType = budgetEmptyInPayload
+      ? hasTypeProp && payload.budgetType
+        ? payload.budgetType
+        : null
+      : hasTypeProp
+      ? payload.budgetType
+      : enquiry.budgetType;
+
+    const { estimatedBudget, budgetType } = normalizeAndValidateBudget(nextBudget, nextType);
+    enquiry.estimatedBudget = estimatedBudget;
+    enquiry.budgetType = budgetType;
   }
 
   await enquiry.save();
