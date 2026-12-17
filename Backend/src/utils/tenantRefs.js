@@ -1,8 +1,11 @@
 import { Branch } from '../models/branch.model.js';
 import { Employee } from '../models/employee.model.js';
 import { Party } from '../models/party.model.js';
+import { Role } from '../models/role.model.js';
+import { User } from '../models/user.model.js';
 import { AppError } from './AppError.js';
 import { isValidObjectId, sameObjectId, toObjectId } from './objectId.js';
+import { generateDocumentNumber } from './sequence.js';
 
 export async function validatePartyRef(tenantId, partyId, allowedTypes = null, session = null) {
   if (!isValidObjectId(partyId)) {
@@ -64,14 +67,54 @@ export async function validateEmployeeRef(tenantId, employeeId, session = null) 
   if (!isValidObjectId(employeeId)) {
     throw new AppError('Invalid employee_id format', 400, 'INVALID_OBJECT_ID');
   }
-  const query = Employee.findOne({
-    _id: toObjectId(employeeId),
-    tenant_id: toObjectId(tenantId),
-  });
+  const tid = toObjectId(tenantId);
+  const oid = toObjectId(employeeId);
+
+  const query = Employee.findOne({ _id: oid, tenant_id: tid });
   if (session) query.session(session);
-  const employee = await query;
-  if (!employee) {
+  let employee = await query;
+  if (employee) return employee;
+
+  // Allow assigning directly to a Tenant staff User by user_id; materialize/link an Employee row transparently.
+  const userQuery = User.findOne({ _id: oid, tenant_id: tid }).populate({
+    path: 'role_id',
+    model: Role,
+    select: 'role_name',
+  });
+  if (session) userQuery.session(session);
+  const staffUser = await userQuery;
+  if (!staffUser) {
     throw new AppError('Employee not found in this tenant', 400, 'INVALID_EMPLOYEE_REFERENCE');
   }
-  return employee;
+
+  const existingByUserQuery = Employee.findOne({
+    tenant_id: tid,
+    $or: [
+      { user_id: staffUser._id },
+      ...(staffUser.email ? [{ email: String(staffUser.email).trim().toLowerCase() }] : []),
+    ],
+  });
+  if (session) existingByUserQuery.session(session);
+  employee = await existingByUserQuery;
+  if (employee) return employee;
+
+  const code = await generateDocumentNumber(tid, 'employee', 'EMP-');
+  const [created] = await Employee.create(
+    [
+      {
+        tenant_id: tid,
+        branch_id: staffUser.branch_id || null,
+        user_id: staffUser._id,
+        employee_code: code,
+        employee_name: staffUser.full_name,
+        designation: staffUser.role_id?.role_name || 'Staff',
+        department: 'Operations',
+        phone: staffUser.phone || '',
+        email: staffUser.email || '',
+        employment_status: staffUser.status === 'active' ? 'active' : 'resigned',
+      },
+    ],
+    session ? { session } : {}
+  );
+  return created;
 }

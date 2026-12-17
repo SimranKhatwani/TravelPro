@@ -59,12 +59,24 @@ after(async () => {
 });
 
 test('E. Travel Operations: enquiry item edit/delete, draft deletions, quotation PDF, revise, approve, convert & booking ops', async () => {
-  // 1. Draft enquiry item edit/delete & draft enquiry delete
+  // 0. Unified staff assignee listing includes non-Employee active users and auto-links on enquiry assignment
+  const staffAssignees = await ctx.request('GET', '/api/v1/staff/employees?include_staff=true&limit=100', {
+    token: admin.token,
+  });
+  assert.equal(staffAssignees.status, 200, staffAssignees.text);
+  const assigneeNames = new Set(staffAssignees.json.data.map((e) => e.employee_name));
+  assert.ok(assigneeNames.has('Aarav Mehta'));
+  assert.ok(assigneeNames.has('Riya Sharma'));
+  assert.ok(assigneeNames.has('Neha Joshi'));
+  assert.ok(assigneeNames.has('Siddharth Sales'));
+
+  // 1. Draft enquiry item edit/delete & draft enquiry delete (assigned directly to admin's user_id)
   const draftEnq = await ctx.request('POST', '/api/v1/enquiries', {
     token: admin.token,
     body: {
       party_id: customerId,
       branch_id: jaiBranchId,
+      assigned_employee_id: admin.user.user_id,
       destination: 'Goa',
       items: [
         { service_type: 'Flight', description: 'BOM-GOI Roundtrip', quantity: 2 },
@@ -72,7 +84,13 @@ test('E. Travel Operations: enquiry item edit/delete, draft deletions, quotation
       ],
     },
   });
-  assert.equal(draftEnq.status, 201);
+  assert.equal(draftEnq.status, 201, draftEnq.text);
+  assert.ok(draftEnq.json.data.assigned_employee_id);
+  const fetchedDraftEnq = await ctx.request('GET', `/api/v1/enquiries/${draftEnq.json.data.enquiry_id}`, {
+    token: admin.token,
+  });
+  assert.equal(fetchedDraftEnq.status, 200);
+  assert.equal(fetchedDraftEnq.json.data.assigned_employee_id?.employee_name, 'Aarav Mehta');
   const draftEnqId = draftEnq.json.data.enquiry_id;
   const item1Id = draftEnq.json.data.items[0].enquiry_item_id;
   const item2Id = draftEnq.json.data.items[1].enquiry_item_id;

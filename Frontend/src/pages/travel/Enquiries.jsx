@@ -78,7 +78,7 @@ export default function Enquiries() {
       const [enqRes, partyRes, empRes] = await Promise.all([
         api.get('/enquiries', scopeQuery({ page: targetPage, limit: 10 })),
         api.get('/parties', { limit: 100 }).catch(() => ({ data: [] })),
-        api.get('/staff/employees', { limit: 100 }).catch(() => ({ data: [] })),
+        api.get('/staff/employees', { limit: 100, include_staff: 'true' }).catch(() => ({ data: [] })),
       ]);
       setRows(Array.isArray(enqRes?.data) ? enqRes.data : []);
       setPagination(enqRes?.pagination || null);
@@ -466,6 +466,7 @@ export default function Enquiries() {
                 {employees.map((emp) => (
                   <option key={emp.employee_id} value={emp.employee_id}>
                     {emp.employee_name}
+                    {emp.role_name ? ` (${emp.role_name})` : emp.designation ? ` (${emp.designation})` : ''}
                   </option>
                 ))}
               </select>

@@ -4,6 +4,7 @@ import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { generateDocumentNumber } from '../utils/sequence.js';
 import { recordAuditLog } from './auditLog.service.js';
 import { Branch } from '../models/branch.model.js';
+import { Role } from '../models/role.model.js';
 import { User } from '../models/user.model.js';
 import { Employee } from '../models/employee.model.js';
 import { Enquiry } from '../models/enquiry.model.js';
@@ -96,15 +97,79 @@ export async function listEmployees({ tenantId, branchScope, queryParams = {} })
   const [items, total] = await Promise.all([
     Employee.find(filter)
       .populate({ path: 'branch_id', select: 'branch_code branch_name' })
-      .populate({ path: 'user_id', select: 'full_name email status' })
+      .populate({
+        path: 'user_id',
+        select: 'full_name email status role_id',
+        populate: { path: 'role_id', model: Role, select: 'role_name' },
+      })
       .sort(sort)
       .skip(skip)
       .limit(limit),
     Employee.countDocuments(filter),
   ]);
 
+  const formattedEmployees = items.map((e) => {
+    const obj = e.toJSON();
+    return {
+      ...obj,
+      role_name: obj.user_id?.role_id?.role_name || obj.designation || '',
+      has_employee: true,
+    };
+  });
+
+  if (queryParams.include_staff === 'true') {
+    const linkedUserIds = new Set();
+    const linkedEmails = new Set();
+    for (const emp of formattedEmployees) {
+      const uid = emp.user_id?.user_id || emp.user_id?._id || emp.user_id;
+      if (uid) linkedUserIds.add(String(uid));
+      if (emp.email) linkedEmails.add(String(emp.email).trim().toLowerCase());
+    }
+
+    const userFilter = { tenant_id: toObjectId(tenantId), status: 'active' };
+    const effectiveBranch = branchScope || (isValidObjectId(queryParams.branch_id) ? queryParams.branch_id : null);
+    if (effectiveBranch) {
+      userFilter.$or = [{ branch_id: toObjectId(effectiveBranch) }, { branch_id: null }];
+    }
+
+    const staffUsers = await User.find(userFilter)
+      .populate({ path: 'branch_id', select: 'branch_code branch_name' })
+      .populate({ path: 'role_id', model: Role, select: 'role_name' })
+      .sort({ full_name: 1 });
+
+    for (const u of staffUsers) {
+      const uid = String(u._id);
+      const email = String(u.email || '').trim().toLowerCase();
+      if (linkedUserIds.has(uid) || (email && linkedEmails.has(email))) continue;
+      formattedEmployees.push({
+        employee_id: uid,
+        user_id: uid,
+        tenant_id: String(u.tenant_id),
+        branch_id: u.branch_id || null,
+        employee_code: '',
+        employee_name: u.full_name,
+        designation: u.role_id?.role_name || 'Staff',
+        role_name: u.role_id?.role_name || 'Staff',
+        department: 'Operations',
+        phone: u.phone || '',
+        email: u.email || '',
+        employment_status: 'active',
+        has_employee: false,
+      });
+    }
+
+    formattedEmployees.sort((a, b) =>
+      String(a.employee_name || '').localeCompare(String(b.employee_name || ''))
+    );
+
+    return {
+      items: formattedEmployees,
+      pagination: buildPaginationMeta(formattedEmployees.length, page, limit),
+    };
+  }
+
   return {
-    items: items.map((e) => e.toJSON()),
+    items: formattedEmployees,
     pagination: buildPaginationMeta(total, page, limit),
   };
 }

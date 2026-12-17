@@ -70,7 +70,7 @@ export default function Bookings() {
       const [bRes, pRes, eRes] = await Promise.all([
         api.get('/bookings', scopeQuery({ page: targetPage, limit: 10 })),
         api.get('/parties', { limit: 100 }).catch(() => ({ data: [] })),
-        api.get('/staff/employees', { limit: 100 }).catch(() => ({ data: [] })),
+        api.get('/staff/employees', { limit: 100, include_staff: 'true' }).catch(() => ({ data: [] })),
       ]);
       setRows(Array.isArray(bRes?.data) ? bRes.data : []);
       setPagination(bRes?.pagination || null);
@@ -429,7 +429,12 @@ export default function Bookings() {
               <label className="block font-medium text-slate-700 mb-1">Assigned Staff</label>
               <select value={form.assigned_employee_id} onChange={(e) => setForm({ ...form, assigned_employee_id: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
                 <option value="">Unassigned</option>
-                {employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.employee_name}</option>)}
+                {employees.map((e) => (
+                  <option key={e.employee_id} value={e.employee_id}>
+                    {e.employee_name}
+                    {e.role_name ? ` (${e.role_name})` : e.designation ? ` (${e.designation})` : ''}
+                  </option>
+                ))}
               </select>
             </div>
           </div>

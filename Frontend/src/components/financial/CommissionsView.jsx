@@ -41,7 +41,7 @@ export default function CommissionsView() {
         api.get('/commissions', scopeQuery()),
         api.get('/commissions/rules').catch(() => ({ data: [] })),
         api.get('/bookings', { limit: 100 }).catch(() => ({ data: [] })),
-        api.get('/staff/employees', { limit: 100 }).catch(() => ({ data: [] })),
+        api.get('/staff/employees', { limit: 100, include_staff: 'true' }).catch(() => ({ data: [] })),
         api.get('/parties', { limit: 100 }).catch(() => ({ data: [] })),
       ]);
       setCommissions(Array.isArray(cRes?.data) ? cRes.data : []);
@@ -298,7 +298,12 @@ export default function CommissionsView() {
               {comForm.beneficiaryMode === 'employee' ? (
                 <select required value={comForm.employee_id} onChange={(e) => setComForm({ ...comForm, employee_id: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
                   <option value="">Select Employee</option>
-                  {employees.map((em) => <option key={em.employee_id} value={em.employee_id}>{em.employee_name}</option>)}
+                  {employees.map((em) => (
+                    <option key={em.employee_id} value={em.employee_id}>
+                      {em.employee_name}
+                      {em.role_name ? ` (${em.role_name})` : em.designation ? ` (${em.designation})` : ''}
+                    </option>
+                  ))}
                 </select>
               ) : (
                 <select required value={comForm.party_id} onChange={(e) => setComForm({ ...comForm, party_id: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md">
