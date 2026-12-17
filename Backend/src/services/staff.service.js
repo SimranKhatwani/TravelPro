@@ -298,7 +298,11 @@ export async function updateStaffMemberPermissions({
   const usersSharingRole = await User.countDocuments({ tenant_id: tid, role_id: currentRole._id });
 
   let targetRoleId = currentRole._id;
-  if (!currentRole.is_system_role && usersSharingRole <= 1) {
+  const canUpdateInPlace =
+    usersSharingRole <= 1 &&
+    (!currentRole.is_system_role || actingUserRoleName === DEFAULT_ROLE_NAMES.TENANT_ADMIN);
+
+  if (canUpdateInPlace) {
     await updateRolePermissions({
       tenantId,
       roleId: currentRole._id,

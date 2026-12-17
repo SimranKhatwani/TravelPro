@@ -535,7 +535,7 @@ export default function StaffDirectory() {
       sortable: true,
       render: (r) => (
         <span
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full border ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full border whitespace-nowrap ${
             r.has_login
               ? 'bg-teal-50 text-teal-800 border-teal-200'
               : 'bg-slate-100 text-slate-600 border-slate-200'
