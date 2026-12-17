@@ -236,6 +236,18 @@ export default function Login() {
               {!submitting && <ArrowRight className="w-4 h-4" />}
             </button>
           </form>
+
+          <div className="pt-4 mt-2 border-t border-slate-100 text-center text-sm font-medium text-slate-600">
+            Designed &amp; Developed by <span className="text-rose-500">♥</span>{' '}
+            <a
+              href="https://www.requingroup.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#0B192C] underline underline-offset-4 hover:text-teal-700"
+            >
+              Requin Solutions Pvt. Ltd.
+            </a>
+          </div>
         </div>
       </div>
     </div>

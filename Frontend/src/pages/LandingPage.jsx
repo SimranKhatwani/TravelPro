@@ -55,7 +55,7 @@ export default function LandingPage() {
     <div className="min-h-screen bg-[#FAF8F5] text-slate-900 selection:bg-teal-200 selection:text-slate-900">
       {/* Top Navbar */}
       <header className="sticky top-0 z-40 bg-[#FAF8F5]/90 backdrop-blur-md border-b border-[#E7E2D8]">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 h-18 py-3 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 py-3 flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-3 shrink-0">
             <div className="w-10 h-10 rounded-xl bg-[#0B192C] flex items-center justify-center text-teal-400 shadow-sm">
               <Compass className="w-5 h-5" />
@@ -124,20 +124,33 @@ export default function LandingPage() {
               A unified multi-tenant travel agency ERP built to simplify operations. Manage enquiries, quotations, bookings, GST/TCS invoices, payments, double-entry accounting, and multiple branches in one workspace.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <Link
-                to="/login"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-sm shadow-teal-600/20 transition-all"
-              >
-                <span>Go to Admin Login</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <a
-                href="#modules"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full text-sm font-semibold bg-white hover:bg-slate-50 text-[#0B192C] border border-[#DFD9CE] transition-colors"
-              >
-                Explore 8 Modules
-              </a>
+            <div className="space-y-5 pt-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <Link
+                  to="/login"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-sm shadow-teal-600/20 transition-all"
+                >
+                  <span>Sign Up</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                <a
+                  href="#modules"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full text-sm font-semibold bg-white hover:bg-slate-50 text-[#0B192C] border border-[#DFD9CE] transition-colors"
+                >
+                  Explore 8 Modules
+                </a>
+              </div>
+              <div className="pt-1 text-sm font-medium text-slate-600">
+                Designed &amp; Developed by <span className="text-rose-500">♥</span>{' '}
+                <a
+                  href="https://www.requingroup.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#0B192C] underline underline-offset-4 hover:text-teal-700 transition-colors"
+                >
+                  Requin Solutions Pvt. Ltd.
+                </a>
+              </div>
             </div>
           </div>
 
@@ -346,7 +359,7 @@ export default function LandingPage() {
               to="/login"
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold bg-[#0B192C] hover:bg-teal-700 text-white transition-colors"
             >
-              <span>Sign Up / Admin Login</span>
+              <span>Sign Up</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
@@ -372,13 +385,112 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t border-[#E7E2D8] py-8">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
-          <span>TravelPro · Multi-Tenant Travel Operations &amp; Double-Entry Accounting ERP</span>
-          <Link to="/login" className="font-semibold text-[#0B192C] hover:text-teal-700">
-            Admin Login →
-          </Link>
+      {/* Dark Multi-Column Footer (TravelPro Theme) */}
+      <footer className="bg-[#081322] text-slate-300 border-t border-slate-800">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 pt-14 pb-10">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-10 pb-12 border-b border-slate-800/80">
+            <div className="md:col-span-4 space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-teal-600/20 border border-teal-400/30 flex items-center justify-center text-teal-400">
+                  <Compass className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-base font-bold tracking-tight text-white leading-none">
+                    TRAVELPRO
+                  </div>
+                  <div className="text-[10px] font-semibold tracking-widest text-teal-300/90 uppercase mt-1">
+                    Travel Operations &amp; ERP Cloud
+                  </div>
+                </div>
+              </div>
+              <p className="text-sm text-slate-400 leading-relaxed max-w-xs">
+                One unified multi-tenant workspace for travel agencies, branches, billing, and double-entry ledgers.
+              </p>
+            </div>
+
+            <div className="md:col-span-2 space-y-3">
+              <div className="text-xs font-semibold uppercase tracking-widest text-slate-400">
+                Platform
+              </div>
+              <ul className="space-y-2.5 text-sm">
+                <li>
+                  <a href="#features" className="hover:text-white transition-colors">
+                    Key Features
+                  </a>
+                </li>
+                <li>
+                  <a href="#preview" className="hover:text-white transition-colors">
+                    Platform Preview
+                  </a>
+                </li>
+              </ul>
+            </div>
+
+            <div className="md:col-span-2 space-y-3">
+              <div className="text-xs font-semibold uppercase tracking-widest text-slate-400">
+                Operations
+              </div>
+              <ul className="space-y-2.5 text-sm">
+                <li>
+                  <a href="#multi-branch" className="hover:text-white transition-colors">
+                    Multi-Branch
+                  </a>
+                </li>
+                <li>
+                  <a href="#security" className="hover:text-white transition-colors">
+                    Security &amp; RBAC
+                  </a>
+                </li>
+              </ul>
+            </div>
+
+            <div className="md:col-span-2 space-y-3">
+              <div className="text-xs font-semibold uppercase tracking-widest text-slate-400">
+                Architecture
+              </div>
+              <ul className="space-y-2.5 text-sm">
+                <li>
+                  <a href="#modules" className="hover:text-white transition-colors">
+                    Eight Modules
+                  </a>
+                </li>
+                <li>
+                  <a href="#preview" className="hover:text-white transition-colors">
+                    Double-Entry ERP
+                  </a>
+                </li>
+              </ul>
+            </div>
+
+            <div className="md:col-span-2 space-y-3">
+              <div className="text-xs font-semibold uppercase tracking-widest text-slate-400">
+                Access
+              </div>
+              <ul className="space-y-2.5 text-sm">
+                <li>
+                  <Link to="/login" className="hover:text-teal-300 transition-colors">
+                    Sign Up
+                  </Link>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
+            <div>© 2026 TravelPro Travel Operations &amp; ERP Cloud. All rights reserved.</div>
+            <div className="text-slate-500">Built for multi-branch travel agencies &amp; accounting teams.</div>
+            <div>
+              Designed &amp; Developed by <span className="text-rose-400">♥</span>{' '}
+              <a
+                href="https://www.requingroup.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-slate-200 underline underline-offset-4 hover:text-teal-300 transition-colors"
+              >
+                Requin Solutions Pvt. Ltd.
+              </a>
+            </div>
+          </div>
         </div>
       </footer>
     </div>

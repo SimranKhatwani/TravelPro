@@ -211,6 +211,18 @@ export default function SuperAdminLogin() {
               {!submitting && <ArrowRight className="w-4 h-4" />}
             </button>
           </form>
+
+          <div className="pt-4 mt-2 border-t border-slate-100 text-center text-sm font-medium text-slate-600">
+            Designed &amp; Developed by <span className="text-rose-500">♥</span>{' '}
+            <a
+              href="https://www.requingroup.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-indigo-950 underline underline-offset-4 hover:text-indigo-700"
+            >
+              Requin Solutions Pvt. Ltd.
+            </a>
+          </div>
         </div>
       </div>
     </div>
