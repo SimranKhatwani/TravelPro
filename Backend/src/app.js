@@ -38,6 +38,7 @@ import reportRoutes from './routes/reports.routes.js';
 import roleRoutes from './routes/role.routes.js';
 import salesInvoiceRoutes from './routes/salesInvoice.routes.js';
 import settingRoutes from './routes/setting.routes.js';
+import staffRoutes from './routes/staff.routes.js';
 import subscriptionRoutes from './routes/subscription.routes.js';
 import tenantRoutes from './routes/tenant.routes.js';
 import transactionAllocationRoutes from './routes/transactionAllocation.routes.js';
@@ -126,6 +127,7 @@ export function createApp() {
   app.use('/api/v1/auth', createAuthRateLimiter(), authRoutes);
   app.use('/api/v1/roles', roleRoutes);
   app.use('/api/v1/users', createUserRouter({ enforceQuota: true }));
+  app.use('/api/v1/staff', staffRoutes);
   app.use('/api/v1/tenants', tenantRoutes);
   app.use('/api/v1/branches', createBranchRouter({ enforceQuota: true }));
   app.use('/api/v1/plans', planRoutes);

@@ -1,0 +1,115 @@
+import { Router } from 'express';
+import { ACTIONS, MODULES } from '../constants/permissions.js';
+import { authenticate } from '../middlewares/authenticate.js';
+import {
+  authorizeAnyPermission,
+  authorizePermission,
+} from '../middlewares/authorizePermission.js';
+import { enforceBranchAccess } from '../middlewares/branchAccess.js';
+import { enforceUserQuota, requireActiveSubscription } from '../middlewares/subscription.js';
+import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
+import { validateObjectId } from '../middlewares/validateObjectId.js';
+import {
+  createStaffMember,
+  getStaffDirectoryOverview,
+  getStaffMemberPermissions,
+  updateStaffMember,
+  updateStaffMemberPermissions,
+} from '../services/staff.service.js';
+
+const router = Router();
+
+router.use(authenticate, enforceTenantAccess, enforceBranchAccess());
+
+const canReadStaff = authorizeAnyPermission([
+  [MODULES.ADMINISTRATION, ACTIONS.VIEW],
+  [MODULES.ADMINISTRATION, ACTIONS.MANAGE_USERS],
+  [MODULES.ADMINISTRATION, ACTIONS.MANAGE_ROLES],
+  [MODULES.TRAVEL_OPERATIONS, ACTIONS.VIEW],
+]);
+
+const canManageUsers = authorizePermission(MODULES.ADMINISTRATION, ACTIONS.MANAGE_USERS);
+const canReadRoles = authorizeAnyPermission([
+  [MODULES.ADMINISTRATION, ACTIONS.VIEW],
+  [MODULES.ADMINISTRATION, ACTIONS.MANAGE_ROLES],
+]);
+const canManageRoles = authorizePermission(MODULES.ADMINISTRATION, ACTIONS.MANAGE_ROLES);
+
+router.get('/', canReadStaff, async (req, res, next) => {
+  try {
+    const overview = await getStaffDirectoryOverview({
+      tenantId: req.user.tenant_id,
+      branchScope: req.branchScope || null,
+    });
+    res.status(200).json({ success: true, data: overview });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/',
+  canManageUsers,
+  requireActiveSubscription,
+  enforceUserQuota,
+  async (req, res, next) => {
+    try {
+      const result = await createStaffMember({
+        tenantId: req.user.tenant_id,
+        branchScope: req.branchScope || null,
+        actingPermissionSet: req.permissionSet,
+        actorUserId: req.user.user_id,
+        payload: req.body,
+      });
+      res.status(201).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.put('/:id', validateObjectId('id'), canManageUsers, async (req, res, next) => {
+  try {
+    const result = await updateStaffMember({
+      tenantId: req.user.tenant_id,
+      branchScope: req.branchScope || null,
+      actingPermissionSet: req.permissionSet,
+      actorUserId: req.user.user_id,
+      userId: req.params.id,
+      payload: req.body,
+    });
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/:id/permissions', validateObjectId('id'), canReadRoles, async (req, res, next) => {
+  try {
+    const result = await getStaffMemberPermissions({
+      tenantId: req.user.tenant_id,
+      userId: req.params.id,
+    });
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/:id/permissions', validateObjectId('id'), canManageRoles, async (req, res, next) => {
+  try {
+    const result = await updateStaffMemberPermissions({
+      tenantId: req.user.tenant_id,
+      actorUserId: req.user.user_id,
+      actingUserRoleName: req.user.role_name,
+      actingPermissionSet: req.permissionSet,
+      userId: req.params.id,
+      permissions: req.body?.permissions || [],
+    });
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

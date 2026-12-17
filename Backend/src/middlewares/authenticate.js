@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { expandEffectivePermissions } from '../constants/permissions.js';
 import { Branch } from '../models/branch.model.js';
 import { Permission } from '../models/permission.model.js';
 import { Role } from '../models/role.model.js';
@@ -88,7 +89,8 @@ export async function authenticate(req, res, next) {
     }
 
     const permissionDocs = await Permission.find({ role_id: role._id }).sort({ permission_key: 1 });
-    const permissionKeys = permissionDocs.map((p) => p.permission_key);
+    const rawPermissionKeys = permissionDocs.map((p) => p.permission_key);
+    const permissionKeys = expandEffectivePermissions(rawPermissionKeys, role.role_name);
 
     req.user = {
       user_id: user._id,
@@ -106,6 +108,8 @@ export async function authenticate(req, res, next) {
     req.tenant = tenant.toJSON();
     req.branch = branch ? branch.toJSON() : null;
     req.role = role.toJSON();
+    req.rawPermissions = rawPermissionKeys;
+    req.rawPermissionSet = new Set(rawPermissionKeys);
     req.permissions = permissionKeys;
     req.permissionSet = new Set(permissionKeys);
 

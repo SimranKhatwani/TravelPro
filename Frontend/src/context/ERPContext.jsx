@@ -102,15 +102,92 @@ export function ERPProvider({ children }) {
 
   const permissionSet = useMemo(() => new Set(permissions || []), [permissions]);
 
+  const hasSubmoduleConfig = useCallback(
+    (mod) => {
+      const prefix = `${mod}.`;
+      for (const k of permissionSet) {
+        if (k.startsWith(prefix) && k.split('.').length === 3) return true;
+      }
+      return false;
+    },
+    [permissionSet]
+  );
+
+  const resolveCurrentSubmodule = useCallback((mod) => {
+    const path = typeof window !== 'undefined' ? window.location.pathname : '';
+    const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    if (mod === 'dashboard' && path === '/') return 'executive_dashboard';
+    if (mod === 'travel_operations') {
+      if (path.startsWith('/enquiries')) return 'enquiries';
+      if (path.startsWith('/quotations')) return 'quotations';
+      if (path.startsWith('/bookings')) return 'bookings';
+      if (path.startsWith('/documents')) return 'travel_documents';
+    }
+    if (mod === 'sales_purchases') {
+      if (path.startsWith('/invoices')) return 'sales_invoices';
+      if (path.startsWith('/bills')) return 'purchase_bills';
+      if (path.startsWith('/adjustment-notes')) return 'adjustment_notes';
+    }
+    if (mod === 'financial_management' && path.startsWith('/financial')) {
+      const tab = search?.get('tab') || 'receipts';
+      const map = {
+        receipts: 'customer_receipts',
+        payments: 'vendor_payments',
+        expenses: 'expenses',
+        refunds: 'refunds',
+        commissions: 'commissions',
+      };
+      return map[tab] || 'customer_receipts';
+    }
+    if (mod === 'accounting_taxation') {
+      if (path.startsWith('/accounting/chart-of-accounts')) return 'chart_of_accounts';
+      if (path.startsWith('/accounting/journal-entries')) return 'journal_entries';
+      if (path.startsWith('/accounting/books')) return 'ledgers_books';
+    }
+    if (mod === 'booking_integrations') {
+      if (path.startsWith('/integrations')) return 'provider_integrations';
+      if (path.startsWith('/providers')) return 'booking_providers';
+    }
+    if (mod === 'administration') {
+      if (path.startsWith('/tenant-profile')) return 'tenant_profile';
+      if (path.startsWith('/admin/branches')) return 'branches';
+      if (path.startsWith('/admin/staff')) return 'staff_directory';
+      if (path.startsWith('/admin/contacts')) return 'contacts';
+      if (path.startsWith('/admin/subscriptions')) return 'subscriptions';
+      if (path.startsWith('/settings') || path.startsWith('/admin/audit-logs')) return 'audit_settings';
+    }
+    return null;
+  }, []);
+
   const hasPermission = useCallback(
     (perm) => {
       if (!perm || perm === 'authenticated') return Boolean(user);
+      const checkOne = (key) => {
+        const parts = String(key || '').split('.');
+        if (parts.length === 3) {
+          const [mod, , act] = parts;
+          if (hasSubmoduleConfig(mod)) return permissionSet.has(key);
+          return permissionSet.has(`${mod}.${act === 'write' ? 'create' : act}`);
+        }
+        if (!permissionSet.has(key)) return false;
+        if (parts.length === 2) {
+          const [mod, act] = parts;
+          if (hasSubmoduleConfig(mod)) {
+            const curSub = resolveCurrentSubmodule(mod);
+            if (curSub) {
+              const subAction = act === 'view' ? 'view' : 'write';
+              return permissionSet.has(`${mod}.${curSub}.${subAction}`);
+            }
+          }
+        }
+        return true;
+      };
       if (Array.isArray(perm)) {
-        return perm.some((p) => permissionSet.has(p));
+        return perm.some(checkOne);
       }
-      return permissionSet.has(perm);
+      return checkOne(perm);
     },
-    [permissionSet, user]
+    [hasSubmoduleConfig, permissionSet, resolveCurrentSubmodule, user]
   );
 
   const loadWorkspaceBootstrap = useCallback(async (meData) => {

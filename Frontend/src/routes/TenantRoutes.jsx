@@ -28,8 +28,7 @@ import TenantProfile from '../pages/admin/TenantProfile.jsx';
 import Branches from '../pages/admin/Branches.jsx';
 import Subscriptions from '../pages/admin/Subscriptions.jsx';
 import ContactsDirectory from '../pages/admin/ContactsDirectory.jsx';
-import Employees from '../pages/admin/Employees.jsx';
-import { UserManagement, RolesPermissions } from '../pages/admin/UsersRoles.jsx';
+import StaffDirectory from '../pages/admin/StaffDirectory.jsx';
 import { NotificationsPage, AuditLogsPage } from '../pages/admin/NotificationsLogs.jsx';
 import SettingsPage from '../pages/admin/SettingsPage.jsx';
 
@@ -75,45 +74,75 @@ function TenantShell() {
     <AppLayout>
       <Routes>
         {/* 1. Dashboard */}
-        <Route path="/" element={<PermissionRoute permission="dashboard.view"><Dashboard /></PermissionRoute>} />
+        <Route path="/" element={<PermissionRoute permission={['dashboard.executive_dashboard.view', 'dashboard.view']}><Dashboard /></PermissionRoute>} />
 
         {/* 2. Travel Operations */}
-        <Route path="/enquiries" element={<PermissionRoute permission="travel_operations.view"><Enquiries /></PermissionRoute>} />
-        <Route path="/quotations" element={<PermissionRoute permission="travel_operations.view"><Quotations /></PermissionRoute>} />
-        <Route path="/bookings" element={<PermissionRoute permission="travel_operations.view"><Bookings /></PermissionRoute>} />
-        <Route path="/documents" element={<PermissionRoute permission="travel_operations.view"><TravelDocuments /></PermissionRoute>} />
+        <Route path="/enquiries" element={<PermissionRoute permission="travel_operations.enquiries.view"><Enquiries /></PermissionRoute>} />
+        <Route path="/quotations" element={<PermissionRoute permission="travel_operations.quotations.view"><Quotations /></PermissionRoute>} />
+        <Route path="/bookings" element={<PermissionRoute permission="travel_operations.bookings.view"><Bookings /></PermissionRoute>} />
+        <Route path="/documents" element={<PermissionRoute permission="travel_operations.travel_documents.view"><TravelDocuments /></PermissionRoute>} />
 
         {/* 3. Booking Integrations */}
-        <Route path="/providers" element={<PermissionRoute permission="booking_integrations.view"><BookingProviders /></PermissionRoute>} />
-        <Route path="/integrations" element={<PermissionRoute permission="booking_integrations.view"><Integrations /></PermissionRoute>} />
+        <Route path="/providers" element={<PermissionRoute permission="booking_integrations.booking_providers.view"><BookingProviders /></PermissionRoute>} />
+        <Route path="/integrations" element={<PermissionRoute permission="booking_integrations.provider_integrations.view"><Integrations /></PermissionRoute>} />
 
         {/* 4. Sales & Purchases */}
-        <Route path="/invoices" element={<PermissionRoute permission="sales_purchases.view"><SalesInvoices /></PermissionRoute>} />
-        <Route path="/bills" element={<PermissionRoute permission="sales_purchases.view"><PurchaseBills /></PermissionRoute>} />
-        <Route path="/adjustment-notes" element={<PermissionRoute permission="sales_purchases.view"><AdjustmentNotes /></PermissionRoute>} />
+        <Route path="/invoices" element={<PermissionRoute permission="sales_purchases.sales_invoices.view"><SalesInvoices /></PermissionRoute>} />
+        <Route path="/bills" element={<PermissionRoute permission="sales_purchases.purchase_bills.view"><PurchaseBills /></PermissionRoute>} />
+        <Route path="/adjustment-notes" element={<PermissionRoute permission="sales_purchases.adjustment_notes.view"><AdjustmentNotes /></PermissionRoute>} />
 
         {/* 5. Financial Management */}
-        <Route path="/financial" element={<PermissionRoute permission="financial_management.view"><FinancialManagement /></PermissionRoute>} />
+        <Route
+          path="/financial"
+          element={
+            <PermissionRoute
+              permission={[
+                'financial_management.customer_receipts.view',
+                'financial_management.vendor_payments.view',
+                'financial_management.expenses.view',
+                'financial_management.refunds.view',
+                'financial_management.commissions.view',
+              ]}
+            >
+              <FinancialManagement />
+            </PermissionRoute>
+          }
+        />
 
         {/* 6. Accounting & Taxation */}
-        <Route path="/accounting/chart-of-accounts" element={<PermissionRoute permission="accounting_taxation.view"><ChartOfAccounts /></PermissionRoute>} />
-        <Route path="/accounting/journal-entries" element={<PermissionRoute permission="accounting_taxation.view"><JournalEntries /></PermissionRoute>} />
-        <Route path="/accounting/books" element={<PermissionRoute permission="accounting_taxation.view"><AccountingBooks /></PermissionRoute>} />
+        <Route path="/accounting/chart-of-accounts" element={<PermissionRoute permission="accounting_taxation.chart_of_accounts.view"><ChartOfAccounts /></PermissionRoute>} />
+        <Route path="/accounting/journal-entries" element={<PermissionRoute permission="accounting_taxation.journal_entries.view"><JournalEntries /></PermissionRoute>} />
+        <Route path="/accounting/books" element={<PermissionRoute permission="accounting_taxation.ledgers_books.view"><AccountingBooks /></PermissionRoute>} />
 
         {/* 7. Reports */}
-        <Route path="/reports" element={<PermissionRoute permission="reports.view"><Reports /></PermissionRoute>} />
+        <Route path="/reports" element={<PermissionRoute permission={['reports.financial_statements.view', 'reports.tax_operational_exports.view']}><Reports /></PermissionRoute>} />
 
         {/* 8. Administration */}
-        <Route path="/tenant-profile" element={<PermissionRoute permission="administration.view"><TenantProfile /></PermissionRoute>} />
-        <Route path="/admin/branches" element={<PermissionRoute permission="authenticated"><Branches /></PermissionRoute>} />
-        <Route path="/admin/subscriptions" element={<PermissionRoute permission="administration.view"><Subscriptions /></PermissionRoute>} />
-        <Route path="/admin/contacts" element={<PermissionRoute permission={['sales_purchases.view', 'travel_operations.view', 'administration.view']}><ContactsDirectory /></PermissionRoute>} />
-        <Route path="/admin/employees" element={<PermissionRoute permission={['administration.view', 'travel_operations.view']}><Employees /></PermissionRoute>} />
-        <Route path="/admin/users" element={<PermissionRoute permission={['administration.manage_users', 'administration.view']}><UserManagement /></PermissionRoute>} />
-        <Route path="/admin/roles" element={<PermissionRoute permission={['administration.manage_roles', 'administration.view']}><RolesPermissions /></PermissionRoute>} />
+        <Route path="/tenant-profile" element={<PermissionRoute permission="administration.tenant_profile.view"><TenantProfile /></PermissionRoute>} />
+        <Route path="/admin/branches" element={<PermissionRoute permission="administration.branches.view"><Branches /></PermissionRoute>} />
+        <Route path="/admin/subscriptions" element={<PermissionRoute permission="administration.subscriptions.view"><Subscriptions /></PermissionRoute>} />
+        <Route path="/admin/contacts" element={<PermissionRoute permission={['administration.contacts.view', 'sales_purchases.sales_invoices.view', 'travel_operations.bookings.view']}><ContactsDirectory /></PermissionRoute>} />
+        <Route
+          path="/admin/staff"
+          element={
+            <PermissionRoute
+              permission={[
+                'administration.staff_directory.view',
+                'administration.manage_users',
+                'administration.manage_roles',
+                'travel_operations.view',
+              ]}
+            >
+              <StaffDirectory />
+            </PermissionRoute>
+          }
+        />
+        <Route path="/admin/employees" element={<Navigate to="/admin/staff?tab=staff" replace />} />
+        <Route path="/admin/users" element={<Navigate to="/admin/staff?tab=staff" replace />} />
+        <Route path="/admin/roles" element={<Navigate to="/admin/staff?tab=permissions" replace />} />
         <Route path="/admin/notifications" element={<PermissionRoute permission="authenticated"><NotificationsPage /></PermissionRoute>} />
-        <Route path="/admin/audit-logs" element={<PermissionRoute permission={['administration.view', 'administration.manage']}><AuditLogsPage /></PermissionRoute>} />
-        <Route path="/settings" element={<PermissionRoute permission="administration.view"><SettingsPage /></PermissionRoute>} />
+        <Route path="/admin/audit-logs" element={<PermissionRoute permission="administration.audit_settings.view"><AuditLogsPage /></PermissionRoute>} />
+        <Route path="/settings" element={<PermissionRoute permission="administration.audit_settings.view"><SettingsPage /></PermissionRoute>} />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

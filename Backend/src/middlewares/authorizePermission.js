@@ -1,10 +1,84 @@
-import { isValidPermission } from '../constants/permissions.js';
+import { ACTIONS, isValidPermission, MODULES } from '../constants/permissions.js';
 import { AppError } from '../utils/AppError.js';
+
+const TX_TYPE_TO_SUBMODULE = {
+  receipt: 'customer_receipts',
+  payment: 'vendor_payments',
+  expense: 'expenses',
+  refund: 'refunds',
+};
+
+function resolveRequestSubmodule(req, moduleName) {
+  const base = String(req.baseUrl || '').toLowerCase();
+
+  if (moduleName === MODULES.DASHBOARD) return 'executive_dashboard';
+  if (moduleName === MODULES.TRAVEL_OPERATIONS) {
+    if (base.endsWith('/enquiries')) return 'enquiries';
+    if (base.endsWith('/quotations')) return 'quotations';
+    if (base.endsWith('/bookings')) return 'bookings';
+    if (base.endsWith('/travel-documents')) return 'travel_documents';
+  }
+  if (moduleName === MODULES.SALES_PURCHASES) {
+    if (base.endsWith('/sales-invoices')) return 'sales_invoices';
+    if (base.endsWith('/purchase-bills')) return 'purchase_bills';
+    if (base.endsWith('/adjustment-notes')) return 'adjustment_notes';
+  }
+  if (moduleName === MODULES.FINANCIAL_MANAGEMENT) {
+    if (base.endsWith('/commissions')) return 'commissions';
+    if (base.endsWith('/transactions')) {
+      const txType = String(req.body?.transaction_type || req.query?.transaction_type || '').toLowerCase();
+      return TX_TYPE_TO_SUBMODULE[txType] || null;
+    }
+    if (base.endsWith('/payments')) return 'customer_receipts';
+  }
+  if (moduleName === MODULES.ACCOUNTING_TAXATION) {
+    if (base.endsWith('/accounts')) return 'chart_of_accounts';
+    if (base.endsWith('/journal-entries')) return 'journal_entries';
+    if (base.endsWith('/bank-reconciliations')) return 'ledgers_books';
+  }
+  if (moduleName === MODULES.BOOKING_INTEGRATIONS) {
+    if (base.endsWith('/providers')) return 'booking_providers';
+    if (base.endsWith('/integrations') || base.endsWith('/provider-bookings')) return 'provider_integrations';
+  }
+  if (moduleName === MODULES.ADMINISTRATION) {
+    if (base.endsWith('/tenants')) return 'tenant_profile';
+    if (base.endsWith('/branches')) return 'branches';
+    if (
+      base.endsWith('/staff') ||
+      base.endsWith('/users') ||
+      base.endsWith('/roles') ||
+      base.endsWith('/employees')
+    )
+      return 'staff_directory';
+    if (base.endsWith('/parties')) return 'contacts';
+    if (base.endsWith('/subscriptions')) return 'subscriptions';
+    if (base.endsWith('/settings') || base.endsWith('/audit-logs')) return 'audit_settings';
+  }
+  return null;
+}
+
+function hasSubmoduleAccess(req, moduleName, actionName) {
+  const rawSet = req.rawPermissionSet || req.permissionSet;
+  const subPrefix = `${moduleName}.`;
+  let hasExplicitSubConfig = false;
+  for (const k of rawSet) {
+    if (k.startsWith(subPrefix) && k.split('.').length === 3) {
+      hasExplicitSubConfig = true;
+      break;
+    }
+  }
+  if (!hasExplicitSubConfig) return true;
+
+  const submod = resolveRequestSubmodule(req, moduleName);
+  if (!submod) return true;
+
+  const requiredAction = actionName === ACTIONS.VIEW ? ACTIONS.VIEW : ACTIONS.WRITE;
+  return req.permissionSet.has(`${moduleName}.${submod}.${requiredAction}`);
+}
 
 /**
  * Require the authenticated user's role to hold a specific module + action permission.
- * @param {string} moduleName
- * @param {string} actionName
+ * When submodule-level permissions are configured on the role, also enforces submodule access.
  */
 export function authorizePermission(moduleName, actionName) {
   if (!isValidPermission(moduleName, actionName)) {
@@ -18,7 +92,7 @@ export function authorizePermission(moduleName, actionName) {
       return next(new AppError('Authentication required', 401, 'UNAUTHORIZED'));
     }
 
-    if (!req.permissionSet.has(requiredKey)) {
+    if (!req.permissionSet.has(requiredKey) || !hasSubmoduleAccess(req, moduleName, actionName)) {
       return next(
         new AppError(
           `Forbidden: missing required permission (${requiredKey})`,
@@ -34,14 +108,13 @@ export function authorizePermission(moduleName, actionName) {
 
 /**
  * Require the authenticated user's role to hold at least one of the listed [module, action] pairs.
- * @param {Array<[string, string]>} pairs
  */
 export function authorizeAnyPermission(pairs) {
-  const keys = pairs.map(([mod, act]) => {
+  const normalizedPairs = pairs.map(([mod, act]) => {
     if (!isValidPermission(mod, act)) {
       throw new Error(`Invalid permission configured in route: ${mod}.${act}`);
     }
-    return `${mod}.${act}`;
+    return { mod, act, key: `${mod}.${act}` };
   });
 
   return function anyPermissionGuard(req, res, next) {
@@ -49,11 +122,13 @@ export function authorizeAnyPermission(pairs) {
       return next(new AppError('Authentication required', 401, 'UNAUTHORIZED'));
     }
 
-    const allowed = keys.some((key) => req.permissionSet.has(key));
+    const allowed = normalizedPairs.some(
+      ({ mod, act, key }) => req.permissionSet.has(key) && hasSubmoduleAccess(req, mod, act)
+    );
     if (!allowed) {
       return next(
         new AppError(
-          `Forbidden: requires one of [${keys.join(', ')}]`,
+          `Forbidden: requires one of [${normalizedPairs.map((p) => p.key).join(', ')}]`,
           403,
           'FORBIDDEN'
         )

@@ -20,6 +20,7 @@ export const ACTIONS = Object.freeze({
   REJECT: 'reject',
   EXPORT: 'export',
   MANAGE: 'manage',
+  WRITE: 'write',
   MANAGE_USERS: 'manage_users',
   MANAGE_ROLES: 'manage_roles',
   MANAGE_BRANCHES: 'manage_branches',
@@ -36,6 +37,9 @@ export const PERMISSION_MODULES = Object.freeze({
     module: MODULES.DASHBOARD,
     label: 'Dashboard',
     description: 'Executive and branch operational KPIs and financial overview',
+    submodules: [
+      { submodule: 'executive_dashboard', label: 'Executive Dashboard & KPIs' },
+    ],
     actions: {
       [ACTIONS.VIEW]: 'View dashboards and KPI summaries',
       [ACTIONS.EXPORT]: 'Export dashboard snapshots and summaries',
@@ -45,6 +49,12 @@ export const PERMISSION_MODULES = Object.freeze({
     module: MODULES.TRAVEL_OPERATIONS,
     label: 'Travel Operations',
     description: 'Enquiries, quotations, bookings, passengers, and travel documents',
+    submodules: [
+      { submodule: 'enquiries', label: 'Enquiries' },
+      { submodule: 'quotations', label: 'Quotations' },
+      { submodule: 'bookings', label: 'Bookings' },
+      { submodule: 'travel_documents', label: 'Travel Documents' },
+    ],
     actions: {
       [ACTIONS.VIEW]: 'View enquiries, quotations, bookings, passengers, and travel documents',
       [ACTIONS.CREATE]: 'Create enquiries, quotations, bookings, and travel documents',
@@ -58,6 +68,10 @@ export const PERMISSION_MODULES = Object.freeze({
     module: MODULES.BOOKING_INTEGRATIONS,
     label: 'Booking Integrations',
     description: 'GDS, airline, hotel, and supplier API integrations',
+    submodules: [
+      { submodule: 'provider_integrations', label: 'Provider Integrations' },
+      { submodule: 'booking_providers', label: 'Booking Providers Catalog' },
+    ],
     actions: {
       [ACTIONS.VIEW]: 'View booking integration settings and synchronization logs',
       [ACTIONS.CREATE]: 'Configure new booking integration connectors',
@@ -69,6 +83,11 @@ export const PERMISSION_MODULES = Object.freeze({
     module: MODULES.SALES_PURCHASES,
     label: 'Sales & Purchases',
     description: 'Sales invoices, purchase bills, credit notes, debit notes, customers, and vendors',
+    submodules: [
+      { submodule: 'sales_invoices', label: 'Sales Invoices' },
+      { submodule: 'purchase_bills', label: 'Purchase Bills' },
+      { submodule: 'adjustment_notes', label: 'Adjustment Notes' },
+    ],
     actions: {
       [ACTIONS.VIEW]: 'View sales invoices, purchase bills, credit notes, and debit notes',
       [ACTIONS.CREATE]: 'Create sales invoices, purchase bills, credit notes, and debit notes',
@@ -82,6 +101,13 @@ export const PERMISSION_MODULES = Object.freeze({
     module: MODULES.FINANCIAL_MANAGEMENT,
     label: 'Financial Management',
     description: 'Customer receipts, vendor payments, expenses, refunds, and commissions',
+    submodules: [
+      { submodule: 'customer_receipts', label: 'Customer Receipts' },
+      { submodule: 'vendor_payments', label: 'Vendor Payments' },
+      { submodule: 'expenses', label: 'Expenses' },
+      { submodule: 'refunds', label: 'Refunds' },
+      { submodule: 'commissions', label: 'Commissions' },
+    ],
     actions: {
       [ACTIONS.VIEW]: 'View customer receipts, vendor payments, expenses, refunds, and commissions',
       [ACTIONS.CREATE]: 'Record customer receipts, vendor payments, expenses, refunds, and commissions',
@@ -96,6 +122,11 @@ export const PERMISSION_MODULES = Object.freeze({
     module: MODULES.ACCOUNTING_TAXATION,
     label: 'Accounting & Taxation',
     description: 'Chart of accounts, ledgers, journal entries, cash/bank books, GST, and TCS',
+    submodules: [
+      { submodule: 'chart_of_accounts', label: 'Chart of Accounts' },
+      { submodule: 'journal_entries', label: 'Journal Entries' },
+      { submodule: 'ledgers_books', label: 'Ledgers & Books (Cash, Bank, Day Book)' },
+    ],
     actions: {
       [ACTIONS.VIEW]: 'View general/party ledgers, journals, cash/bank books, GST, and TCS data',
       [ACTIONS.CREATE]: 'Create journal entries and tax adjustment vouchers',
@@ -109,6 +140,10 @@ export const PERMISSION_MODULES = Object.freeze({
     module: MODULES.REPORTS,
     label: 'Reports',
     description: 'Financial statements, operational analytics, and statutory tax reports',
+    submodules: [
+      { submodule: 'financial_statements', label: 'Financial Statements (P&L, Balance Sheet, Trial Balance)' },
+      { submodule: 'tax_operational_exports', label: 'Operational & Tax Reports (GST / TCS)' },
+    ],
     actions: {
       [ACTIONS.VIEW]: 'View P&L, balance sheet, trial balance, cash flow, booking, and tax reports',
       [ACTIONS.EXPORT]: 'Export reports to PDF, CSV, or Excel',
@@ -118,6 +153,14 @@ export const PERMISSION_MODULES = Object.freeze({
     module: MODULES.ADMINISTRATION,
     label: 'Administration',
     description: 'Tenant users, roles, permissions, branches, audit logs, and settings',
+    submodules: [
+      { submodule: 'tenant_profile', label: 'Tenant Profile' },
+      { submodule: 'branches', label: 'Branches' },
+      { submodule: 'staff_directory', label: 'Staff Directory (Users, Roles & Employees)' },
+      { submodule: 'contacts', label: 'Customers & Suppliers' },
+      { submodule: 'subscriptions', label: 'Subscriptions' },
+      { submodule: 'audit_settings', label: 'Notifications, Audit Logs & Settings' },
+    ],
     actions: {
       [ACTIONS.VIEW]: 'View tenant profile, branches, users, roles, notifications, and audit logs',
       [ACTIONS.MANAGE_USERS]: 'Create, edit, activate/deactivate, and assign roles to users',
@@ -138,8 +181,34 @@ for (const modConfig of Object.values(PERMISSION_MODULES)) {
       Object.freeze({
         permission_key,
         module: modConfig.module,
+        submodule: '',
         action,
         description,
+      })
+    );
+  }
+
+  for (const sub of modConfig.submodules || []) {
+    const viewKey = `${modConfig.module}.${sub.submodule}.view`;
+    const writeKey = `${modConfig.module}.${sub.submodule}.write`;
+    registry.set(
+      viewKey,
+      Object.freeze({
+        permission_key: viewKey,
+        module: modConfig.module,
+        submodule: sub.submodule,
+        action: ACTIONS.VIEW,
+        description: `Read-only access to ${sub.label}`,
+      })
+    );
+    registry.set(
+      writeKey,
+      Object.freeze({
+        permission_key: writeKey,
+        module: modConfig.module,
+        submodule: sub.submodule,
+        action: ACTIONS.WRITE,
+        description: `Read and write access to ${sub.label}`,
       })
     );
   }
@@ -154,9 +223,10 @@ export const ALL_PERMISSION_KEYS = Object.freeze([...registry.keys()]);
  * @param {string} actionName
  * @returns {boolean}
  */
-export function isValidPermission(moduleName, actionName) {
+export function isValidPermission(moduleName, actionName, submoduleName = '') {
   if (!moduleName || !actionName) return false;
-  return registry.has(`${moduleName}.${actionName}`);
+  const key = submoduleName ? `${moduleName}.${submoduleName}.${actionName}` : `${moduleName}.${actionName}`;
+  return registry.has(key);
 }
 
 /**
@@ -187,6 +257,12 @@ export function getModulePermissionsMatrix() {
     module: mod.module,
     label: mod.label,
     description: mod.description,
+    submodules: (mod.submodules || []).map((sub) => ({
+      submodule: sub.submodule,
+      label: sub.label,
+      view_key: `${mod.module}.${sub.submodule}.${ACTIONS.VIEW}`,
+      write_key: `${mod.module}.${sub.submodule}.${ACTIONS.WRITE}`,
+    })),
     permissions: Object.entries(mod.actions).map(([action, description]) => ({
       permission_key: `${mod.module}.${action}`,
       module: mod.module,
@@ -194,6 +270,40 @@ export function getModulePermissionsMatrix() {
       description,
     })),
   }));
+}
+
+/**
+ * Expand effective permissions for Tenant Admin and legacy roles that only have module-level keys.
+ */
+export function expandEffectivePermissions(rawKeys = [], roleName = '') {
+  if (roleName === DEFAULT_ROLE_NAMES.TENANT_ADMIN) {
+    return [...ALL_PERMISSION_KEYS];
+  }
+
+  const rawSet = new Set(rawKeys || []);
+  const expanded = new Set(rawSet);
+
+  for (const mod of Object.values(PERMISSION_MODULES)) {
+    const subs = mod.submodules || [];
+    const hasExplicitSub = subs.some(
+      (s) =>
+        rawSet.has(`${mod.module}.${s.submodule}.${ACTIONS.VIEW}`) ||
+        rawSet.has(`${mod.module}.${s.submodule}.${ACTIONS.WRITE}`)
+    );
+
+    if (!hasExplicitSub) {
+      const hasModView = rawSet.has(`${mod.module}.${ACTIONS.VIEW}`);
+      const hasModWrite = Object.keys(mod.actions).some(
+        (act) => act !== ACTIONS.VIEW && rawSet.has(`${mod.module}.${act}`)
+      );
+      for (const s of subs) {
+        if (hasModView) expanded.add(`${mod.module}.${s.submodule}.${ACTIONS.VIEW}`);
+        if (hasModWrite) expanded.add(`${mod.module}.${s.submodule}.${ACTIONS.WRITE}`);
+      }
+    }
+  }
+
+  return Array.from(expanded).sort();
 }
 
 /**
@@ -217,77 +327,83 @@ export const DEFAULT_ROLE_DEFINITIONS = Object.freeze([
     role_name: DEFAULT_ROLE_NAMES.BRANCH_MANAGER,
     description: 'Manages assigned branch travel operations, sales, financial approvals, and reports',
     is_system_role: true,
-    permission_keys: [
-      'dashboard.view',
-      'dashboard.export',
-      'travel_operations.view',
-      'travel_operations.create',
-      'travel_operations.edit',
-      'travel_operations.delete',
-      'travel_operations.approve',
-      'travel_operations.export',
-      'booking_integrations.view',
-      'sales_purchases.view',
-      'sales_purchases.create',
-      'sales_purchases.edit',
-      'sales_purchases.approve',
-      'sales_purchases.export',
-      'financial_management.view',
-      'financial_management.create',
-      'financial_management.edit',
-      'financial_management.approve',
-      'financial_management.reject',
-      'financial_management.export',
-      'accounting_taxation.view',
-      'accounting_taxation.export',
-      'reports.view',
-      'reports.export',
-      'administration.view',
-    ],
+    permission_keys: Object.freeze(
+      expandEffectivePermissions([
+        'dashboard.view',
+        'dashboard.export',
+        'travel_operations.view',
+        'travel_operations.create',
+        'travel_operations.edit',
+        'travel_operations.delete',
+        'travel_operations.approve',
+        'travel_operations.export',
+        'booking_integrations.view',
+        'sales_purchases.view',
+        'sales_purchases.create',
+        'sales_purchases.edit',
+        'sales_purchases.approve',
+        'sales_purchases.export',
+        'financial_management.view',
+        'financial_management.create',
+        'financial_management.edit',
+        'financial_management.approve',
+        'financial_management.reject',
+        'financial_management.export',
+        'accounting_taxation.view',
+        'accounting_taxation.export',
+        'reports.view',
+        'reports.export',
+        'administration.view',
+      ])
+    ),
   },
   {
     role_name: DEFAULT_ROLE_NAMES.ACCOUNTANT,
     description: 'Manages accounting books, taxation, invoices, receipts, payments, and financial reports',
     is_system_role: true,
-    permission_keys: [
-      'dashboard.view',
-      'dashboard.export',
-      'travel_operations.view',
-      'sales_purchases.view',
-      'sales_purchases.create',
-      'sales_purchases.edit',
-      'sales_purchases.approve',
-      'sales_purchases.export',
-      'financial_management.view',
-      'financial_management.create',
-      'financial_management.edit',
-      'financial_management.approve',
-      'financial_management.reject',
-      'financial_management.export',
-      'accounting_taxation.view',
-      'accounting_taxation.create',
-      'accounting_taxation.edit',
-      'accounting_taxation.approve',
-      'accounting_taxation.export',
-      'accounting_taxation.manage',
-      'reports.view',
-      'reports.export',
-    ],
+    permission_keys: Object.freeze(
+      expandEffectivePermissions([
+        'dashboard.view',
+        'dashboard.export',
+        'travel_operations.view',
+        'sales_purchases.view',
+        'sales_purchases.create',
+        'sales_purchases.edit',
+        'sales_purchases.approve',
+        'sales_purchases.export',
+        'financial_management.view',
+        'financial_management.create',
+        'financial_management.edit',
+        'financial_management.approve',
+        'financial_management.reject',
+        'financial_management.export',
+        'accounting_taxation.view',
+        'accounting_taxation.create',
+        'accounting_taxation.edit',
+        'accounting_taxation.approve',
+        'accounting_taxation.export',
+        'accounting_taxation.manage',
+        'reports.view',
+        'reports.export',
+      ])
+    ),
   },
   {
     role_name: DEFAULT_ROLE_NAMES.TRAVEL_EXECUTIVE,
     description: 'Handles enquiries, quotations, bookings, passengers, and travel documents',
     is_system_role: true,
-    permission_keys: [
-      'dashboard.view',
-      'travel_operations.view',
-      'travel_operations.create',
-      'travel_operations.edit',
-      'travel_operations.export',
-      'booking_integrations.view',
-      'sales_purchases.view',
-      'sales_purchases.create',
-      'reports.view',
-    ],
+    permission_keys: Object.freeze(
+      expandEffectivePermissions([
+        'dashboard.view',
+        'travel_operations.view',
+        'travel_operations.create',
+        'travel_operations.edit',
+        'travel_operations.export',
+        'booking_integrations.view',
+        'sales_purchases.view',
+        'sales_purchases.create',
+        'reports.view',
+      ])
+    ),
   },
 ]);

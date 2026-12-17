@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { expandEffectivePermissions } from '../constants/permissions.js';
 import { AppError } from '../utils/AppError.js';
 import { sameObjectId } from '../utils/objectId.js';
 import { Branch } from '../models/branch.model.js';
@@ -100,7 +101,8 @@ export async function loginUser({ tenant_code, email, password }) {
   }
 
   const permissionDocs = await Permission.find({ role_id: role._id }).sort({ permission_key: 1 });
-  const permissions = permissionDocs.map((p) => p.permission_key);
+  const rawPermissions = permissionDocs.map((p) => p.permission_key);
+  const permissions = expandEffectivePermissions(rawPermissions, role.role_name);
 
   user.last_login = new Date();
   await user.save();

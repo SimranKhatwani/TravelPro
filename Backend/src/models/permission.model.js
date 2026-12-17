@@ -32,6 +32,12 @@ const permissionSchema = new Schema(
       required: [true, 'module is required'],
       enum: MODULE_LIST,
     },
+    submodule: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: '',
+    },
     action: {
       type: String,
       required: [true, 'action is required'],
@@ -61,10 +67,11 @@ const permissionSchema = new Schema(
 permissionSchema.index({ role_id: 1, permission_key: 1 }, { unique: true });
 
 permissionSchema.pre('validate', function validatePermissionFields() {
-  if (!this.module && !this.action && this.permission_key) {
+  if ((!this.module || !this.action) && this.permission_key) {
     const descriptor = getPermissionDescriptor(this.permission_key);
     if (descriptor) {
       this.module = descriptor.module;
+      this.submodule = descriptor.submodule || '';
       this.action = descriptor.action;
       if (!this.description) {
         this.description = descriptor.description;
@@ -72,21 +79,22 @@ permissionSchema.pre('validate', function validatePermissionFields() {
     }
   }
 
-  if (!isValidPermission(this.module, this.action)) {
+  const submod = this.submodule ? String(this.submodule).trim().toLowerCase() : '';
+  if (!isValidPermission(this.module, this.action, submod)) {
     this.invalidate(
       'permission_key',
-      `Invalid permission combination: ${this.module}.${this.action}`
+      `Invalid permission combination: ${this.module}${submod ? `.${submod}` : ''}.${this.action}`
     );
     return;
   }
 
-  const expectedKey = `${this.module}.${this.action}`;
+  const expectedKey = submod ? `${this.module}.${submod}.${this.action}` : `${this.module}.${this.action}`;
   if (!this.permission_key) {
     this.permission_key = expectedKey;
   } else if (this.permission_key !== expectedKey) {
     this.invalidate(
       'permission_key',
-      `permission_key (${this.permission_key}) must match module.action (${expectedKey})`
+      `permission_key (${this.permission_key}) must match module${submod ? '.submodule' : ''}.action (${expectedKey})`
     );
   }
 });
