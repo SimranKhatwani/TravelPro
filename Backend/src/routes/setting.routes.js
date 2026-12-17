@@ -6,11 +6,24 @@ import {
   authorizePermission,
 } from '../middlewares/authorizePermission.js';
 import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
-import { getOrCreateTenantSettings, updateTenantSettings } from '../services/setting.service.js';
+import {
+  getAvailableFinancialYears,
+  getOrCreateTenantSettings,
+  updateTenantSettings,
+} from '../services/setting.service.js';
 
 const router = Router();
 
 router.use(authenticate, enforceTenantAccess);
+
+router.get('/financial-years', async (req, res, next) => {
+  try {
+    const years = await getAvailableFinancialYears(req.user.tenant_id);
+    res.status(200).json({ success: true, data: years });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get(
   '/',

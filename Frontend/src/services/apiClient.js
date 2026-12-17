@@ -26,9 +26,14 @@ export class ApiError extends Error {
 
 let tenantUnauthorizedHandler = null;
 let platformUnauthorizedHandler = null;
+let tenantMutationListener = null;
 
 export function setTenantUnauthorizedHandler(fn) {
   tenantUnauthorizedHandler = fn;
+}
+
+export function setTenantMutationListener(fn) {
+  tenantMutationListener = fn;
 }
 
 export function setPlatformUnauthorizedHandler(fn) {
@@ -128,6 +133,14 @@ async function request(method, path, { params, body, token, usePlatformToken = f
       payload?.code || 'REQUEST_FAILED',
       payload
     );
+  }
+
+  if (!usePlatformToken && tenantMutationListener && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !cleanPath.startsWith('/auth/')) {
+    try {
+      tenantMutationListener(cleanPath);
+    } catch {
+      // Ignore listener errors
+    }
   }
 
   return payload;

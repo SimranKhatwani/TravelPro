@@ -3,9 +3,10 @@ import {
   api,
   getStoredToken,
   setStoredToken,
+  setTenantMutationListener,
   setTenantUnauthorizedHandler,
 } from '../services/apiClient.js';
-import { generateId } from '../utils/formatters.js';
+import { generateId, getCurrentFinancialYear, isPastFinancialYear } from '../utils/formatters.js';
 
 const ERPContext = createContext(null);
 
@@ -24,7 +25,8 @@ export function ERPProvider({ children }) {
   const [settings, setSettings] = useState(null);
   const [notifications, setNotifications] = useState([]);
   const [activeBranchId, setActiveBranchId] = useState('ALL');
-  const [activeFinancialYear, setActiveFinancialYear] = useState('2026-27');
+  const [activeFinancialYear, setActiveFinancialYear] = useState(() => getCurrentFinancialYear());
+  const [availableFinancialYears, setAvailableFinancialYears] = useState(() => [getCurrentFinancialYear()]);
   const [toasts, setToasts] = useState([]);
 
   const showToast = useCallback((message, type = 'success') => {
@@ -51,6 +53,26 @@ export function ERPProvider({ children }) {
     setSettings(null);
     setNotifications([]);
     setActiveBranchId('ALL');
+    const curFy = getCurrentFinancialYear();
+    setActiveFinancialYear(curFy);
+    setAvailableFinancialYears([curFy]);
+  }, []);
+
+  const refreshFinancialYears = useCallback(async () => {
+    const currentFy = getCurrentFinancialYear();
+    try {
+      const res = await api.get('/settings/financial-years');
+      const rawYears = Array.isArray(res?.data) ? res.data : [];
+      const merged = Array.from(new Set([currentFy, ...rawYears])).sort(
+        (a, b) => Number(a.split('-')[0]) - Number(b.split('-')[0])
+      );
+      setAvailableFinancialYears(merged);
+      setActiveFinancialYear((prev) => (merged.includes(prev) ? prev : currentFy));
+      return merged;
+    } catch {
+      setAvailableFinancialYears((prev) => (prev.length ? prev : [currentFy]));
+      return [currentFy];
+    }
   }, []);
 
   useEffect(() => {
@@ -66,7 +88,17 @@ export function ERPProvider({ children }) {
       clearSessionState();
       if (msg) showToast(msg, 'error');
     });
-  }, [clearSessionState, showToast]);
+
+    setTenantMutationListener(() => {
+      if (getStoredToken(false)) {
+        refreshFinancialYears();
+      }
+    });
+
+    return () => {
+      setTenantMutationListener(null);
+    };
+  }, [clearSessionState, refreshFinancialYears, showToast]);
 
   const permissionSet = useMemo(() => new Set(permissions || []), [permissions]);
 
@@ -86,6 +118,7 @@ export function ERPProvider({ children }) {
     const calls = [
       api.get('/branches').catch(() => ({ data: [] })),
       api.get('/notifications', { limit: 20 }).catch(() => ({ data: [] })),
+      api.get('/settings/financial-years').catch(() => ({ data: [getCurrentFinancialYear()] })),
     ];
 
     if (perms.has('administration.view') || perms.has('administration.manage')) {
@@ -93,13 +126,19 @@ export function ERPProvider({ children }) {
       calls.push(api.get('/settings').catch(() => ({ data: null })));
     }
 
-    const [brRes, notifRes, subRes, setRes] = await Promise.all(calls);
+    const [brRes, notifRes, fyRes, subRes, setRes] = await Promise.all(calls);
     setBranches(Array.isArray(brRes?.data) ? brRes.data : []);
     setNotifications(Array.isArray(notifRes?.data) ? notifRes.data : []);
+    const currentFy = getCurrentFinancialYear();
+    const rawYears = Array.isArray(fyRes?.data) ? fyRes.data : [];
+    const mergedYears = Array.from(new Set([currentFy, ...rawYears])).sort(
+      (a, b) => Number(a.split('-')[0]) - Number(b.split('-')[0])
+    );
+    setAvailableFinancialYears(mergedYears);
     if (subRes !== undefined) setSubscription(subRes?.data || null);
     if (setRes !== undefined) {
       setSettings(setRes?.data || null);
-      if (setRes?.data?.financial_year) {
+      if (setRes?.data?.financial_year && !isPastFinancialYear(setRes.data.financial_year)) {
         setActiveFinancialYear(setRes.data.financial_year);
       }
     }
@@ -262,6 +301,8 @@ export function ERPProvider({ children }) {
     isBranchRestricted,
     activeFinancialYear,
     setActiveFinancialYear,
+    availableFinancialYears,
+    refreshFinancialYears,
     scopeQuery,
     toasts,
     showToast,

@@ -254,3 +254,31 @@ export function numberToWordsINR(amount) {
 
   return `Rupees ${parts.join(' ')} Only`;
 }
+
+export function getCurrentFinancialYear(date = new Date()) {
+  const d = new Date(date);
+  const year = d.getFullYear();
+  const month = d.getMonth() + 1;
+  const startYear = month >= 4 ? year : year - 1;
+  const endShort = String((startYear + 1) % 100).padStart(2, '0');
+  return `${startYear}-${endShort}`;
+}
+
+export function getFinancialYearOptions(count = 3, baseDate = new Date()) {
+  const current = getCurrentFinancialYear(baseDate);
+  const startYear = Number(current.split('-')[0]);
+  return Array.from({ length: count }, (_, idx) => {
+    const sy = startYear + idx;
+    const ey = String((sy + 1) % 100).padStart(2, '0');
+    return `${sy}-${ey}`;
+  });
+}
+
+export function isPastFinancialYear(fy, baseDate = new Date()) {
+  if (!fy || typeof fy !== 'string') return false;
+  const match = fy.trim().match(/^(\d{4})-(\d{2})$/);
+  if (!match) return false;
+  const fyStartYear = Number(match[1]);
+  const currentStartYear = Number(getCurrentFinancialYear(baseDate).split('-')[0]);
+  return fyStartYear < currentStartYear;
+}

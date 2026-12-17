@@ -4,17 +4,26 @@ import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
-import { INDIAN_STATES } from '../../utils/formatters.js';
+import {
+  getCurrentFinancialYear,
+  getFinancialYearOptions,
+  INDIAN_STATES,
+  isPastFinancialYear,
+} from '../../utils/formatters.js';
 
 export default function SettingsPage() {
-  const { hasPermission, refreshBootstrap, showToast } = useERP();
+  const { availableFinancialYears, hasPermission, refreshBootstrap, showToast } = useERP();
   const canEdit = hasPermission('administration.manage');
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const currentFy = getCurrentFinancialYear();
+  const fyOptions = Array.from(
+    new Set([...(availableFinancialYears || []), ...getFinancialYearOptions(2)])
+  ).sort((a, b) => Number(a.split('-')[0]) - Number(b.split('-')[0]));
   const [form, setForm] = useState({
-    financial_year: '2026-27',
+    financial_year: currentFy,
     company_state: 'Rajasthan',
     company_state_code: '08',
     currency: 'INR',
@@ -39,8 +48,9 @@ export default function SettingsPage() {
     try {
       const res = await api.get('/settings');
       if (res?.data) {
+        const savedFy = res.data.financial_year;
         setForm({
-          financial_year: res.data.financial_year || '2026-27',
+          financial_year: savedFy && !isPastFinancialYear(savedFy) ? savedFy : currentFy,
           company_state: res.data.company_state || 'Rajasthan',
           company_state_code: res.data.company_state_code || '08',
           currency: res.data.currency || 'INR',
@@ -108,8 +118,11 @@ export default function SettingsPage() {
                   onChange={(e) => setForm({ ...form, financial_year: e.target.value })}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md disabled:bg-slate-50"
                 >
-                  <option value="2026-27">2026-27</option>
-                  <option value="2025-26">2025-26</option>
+                  {fyOptions.map((fy) => (
+                    <option key={fy} value={fy}>
+                      FY {fy}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>

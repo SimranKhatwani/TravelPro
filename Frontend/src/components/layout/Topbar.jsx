@@ -14,6 +14,7 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.jsx';
+import { getCurrentFinancialYear } from '../../utils/formatters.js';
 import { ALL_NAV_ITEMS } from './navigation.js';
 import Modal from '../ui/Modal.jsx';
 
@@ -43,6 +44,7 @@ export default function Topbar({ onOpenMobile }) {
     isBranchRestricted,
     activeFinancialYear,
     setActiveFinancialYear,
+    availableFinancialYears,
     markNotificationRead,
     markAllNotificationsRead,
     logout,
@@ -71,6 +73,14 @@ export default function Topbar({ onOpenMobile }) {
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
+
+  const fyOptions = useMemo(() => {
+    const currentFy = getCurrentFinancialYear();
+    const list = Array.isArray(availableFinancialYears) && availableFinancialYears.length
+      ? availableFinancialYears
+      : [currentFy];
+    return Array.from(new Set(list)).sort((a, b) => Number(a.split('-')[0]) - Number(b.split('-')[0]));
+  }, [availableFinancialYears]);
 
   const visibleQuickLinks = useMemo(
     () => QUICK_CREATE_LINKS.filter((l) => hasPermission(l.permission)),
@@ -167,8 +177,11 @@ export default function Topbar({ onOpenMobile }) {
               className="bg-transparent text-[13px] font-semibold focus:outline-none cursor-pointer"
               aria-label="Financial Year"
             >
-              <option value="2026-27">FY 2026-27</option>
-              <option value="2025-26">FY 2025-26</option>
+              {fyOptions.map((fy) => (
+                <option key={fy} value={fy}>
+                  FY {fy}
+                </option>
+              ))}
             </select>
           </div>
 
