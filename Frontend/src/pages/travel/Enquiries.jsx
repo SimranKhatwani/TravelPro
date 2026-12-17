@@ -324,6 +324,8 @@ export default function Enquiries() {
               onClick={() => {
                 setForm({
                   enquiry_id: r.enquiry_id,
+                  enquiry_number: r.enquiry_number,
+                  enquiry_status: r.enquiry_status,
                   party_id: r.party_id?.party_id || r.party_id || '',
                   branch_id: r.branch_id?.branch_id || r.branch_id || '',
                   assigned_employee_id: r.assigned_employee_id?.employee_id || '',
@@ -600,17 +602,33 @@ export default function Enquiries() {
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md">
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700 disabled:opacity-60"
-            >
-              {saving ? 'Saving...' : 'Save Enquiry'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+            <div>
+              {form.enquiry_id && canDelete && ['new', 'in_progress'].includes(form.enquiry_status) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormOpen(false);
+                    setDeleteTarget(form);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-md hover:bg-rose-100 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete Enquiry
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-4 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700 disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save Enquiry'}
+              </button>
+            </div>
           </div>
         </form>
       </Modal>

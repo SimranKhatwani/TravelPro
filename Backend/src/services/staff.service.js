@@ -9,14 +9,14 @@ import { Employee } from '../models/employee.model.js';
 import { Permission } from '../models/permission.model.js';
 import { Role } from '../models/role.model.js';
 import { User } from '../models/user.model.js';
-import { createEmployee, listEmployees, updateEmployee } from './employee.service.js';
+import { createEmployee, deleteEmployee, listEmployees, updateEmployee } from './employee.service.js';
 import {
   createRole,
   getRolePermissions,
   listRoles,
   updateRolePermissions,
 } from './role.service.js';
-import { assignUserRole, createUser, listUsers, updateUser } from './user.service.js';
+import { assignUserRole, createUser, deleteUser, listUsers, updateUser } from './user.service.js';
 
 function mergeStaffRecords(users = [], employees = []) {
   const matchedEmpIds = new Set();
@@ -344,4 +344,28 @@ export async function updateStaffMemberPermissions({
     role: roleObj ? roleObj.toJSON() : null,
     permissions: permDocs.map((p) => p.permission_key),
   };
+}
+
+export async function deleteStaffMember({ tenantId, userId, branchScope, actorUserId }) {
+  const tid = toObjectId(tenantId);
+  const uid = toObjectId(userId);
+
+  const user = await User.findOne({ _id: uid, tenant_id: tid });
+  if (!user) {
+    throw new AppError('Staff member not found', 404, 'USER_NOT_FOUND');
+  }
+
+  const linkedEmployees = await Employee.find({ tenant_id: tid, user_id: uid });
+  for (const emp of linkedEmployees) {
+    await deleteEmployee({
+      tenantId,
+      employeeId: emp._id,
+      branchScope,
+      actorUserId,
+    });
+  }
+
+  const result = await deleteUser({ tenantId, userId, actorUserId, branchScope });
+  await cleanupUnusedCustomRoles(tenantId);
+  return { ...result, deleted_employees: linkedEmployees.length };
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Eye, Pencil, FileDown, CheckCircle2, XCircle, FileMinus2 } from 'lucide-react';
+import { Plus, Eye, Pencil, FileDown, CheckCircle2, XCircle, FileMinus2, Trash2 } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
@@ -17,6 +17,7 @@ export default function SalesInvoices() {
 
   const canCreate = hasPermission('sales_purchases.create');
   const canEdit = hasPermission('sales_purchases.edit');
+  const canDelete = hasPermission('sales_purchases.delete');
   const canApprove = hasPermission('sales_purchases.approve');
 
   const [rows, setRows] = useState([]);
@@ -45,6 +46,7 @@ export default function SalesInvoices() {
 
   const [viewInv, setViewInv] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [deleteDraftTarget, setDeleteDraftTarget] = useState(null);
   const [cnModal, setCnModal] = useState(null);
   const [cnForm, setCnForm] = useState({ subtotal: 0, tax_rate: 5, reason: '' });
 
@@ -278,6 +280,11 @@ export default function SalesInvoices() {
               <Pencil className="w-3.5 h-3.5" />
             </button>
           )}
+          {canDelete && r.invoice_status === 'draft' && Number(r.amount_paid || 0) === 0 && (
+            <button type="button" onClick={() => setDeleteDraftTarget(r)} className="p-1.5 rounded text-rose-600 hover:bg-rose-50" title="Delete Draft Invoice">
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
           {canApprove && r.invoice_status === 'draft' && (
             <button type="button" onClick={() => handleIssueDraft(r)} className="p-1.5 rounded text-emerald-600 hover:bg-emerald-50" title="Issue & Post Journal">
               <CheckCircle2 className="w-3.5 h-3.5" />
@@ -475,11 +482,24 @@ export default function SalesInvoices() {
             ))}
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 border border-slate-300 rounded-md">Cancel</button>
-            <button type="submit" disabled={saving} className="px-4 py-2 bg-teal-600 text-white font-medium rounded-md hover:bg-teal-700 disabled:opacity-60">
-              {saving ? 'Saving...' : 'Save Sales Invoice'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+            <div>
+              {form.invoice_id && form.invoice_status === 'draft' && canDelete && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteDraftTarget(form)}
+                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-md hover:bg-rose-100 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete Draft
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 border border-slate-300 rounded-md">Cancel</button>
+              <button type="submit" disabled={saving} className="px-4 py-2 bg-teal-600 text-white font-medium rounded-md hover:bg-teal-700 disabled:opacity-60">
+                {saving ? 'Saving...' : 'Save Sales Invoice'}
+              </button>
+            </div>
           </div>
         </form>
       </Modal>
@@ -580,6 +600,25 @@ export default function SalesInvoices() {
           try {
             await api.patch(`/sales-invoices/${cancelTarget.invoice_id}/cancel`, { reason });
             showToast('Sales invoice cancelled and journal reversed');
+            await loadData(page);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteDraftTarget)}
+        onClose={() => setDeleteDraftTarget(null)}
+        title="Delete Draft Sales Invoice"
+        message={`Permanently delete draft invoice ${deleteDraftTarget?.invoice_number || ''}? Only unposted drafts can be deleted.`}
+        confirmLabel="Delete Draft"
+        onConfirm={async () => {
+          try {
+            await api.delete(`/sales-invoices/${deleteDraftTarget.invoice_id}`);
+            showToast('Draft sales invoice deleted');
+            setDeleteDraftTarget(null);
+            setFormOpen(false);
             await loadData(page);
           } catch (err) {
             showToast(err.message, 'error');

@@ -9,6 +9,7 @@ import {
   buildSalesInvoicePdf,
   cancelSalesInvoice,
   createSalesInvoice,
+  deleteDraftSalesInvoice,
   getSalesInvoiceById,
   issueDraftSalesInvoice,
   listSalesInvoices,
@@ -145,6 +146,25 @@ router.patch(
         reason: req.body?.reason || '',
       });
       res.status(200).json({ success: true, data: invoice });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete(
+  '/:id',
+  validateObjectId('id'),
+  authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.DELETE),
+  async (req, res, next) => {
+    try {
+      const result = await deleteDraftSalesInvoice({
+        tenantId: req.user.tenant_id,
+        invoiceId: req.params.id,
+        branchScope: req.branchScope || null,
+        actorUserId: req.user.user_id,
+      });
+      res.status(200).json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

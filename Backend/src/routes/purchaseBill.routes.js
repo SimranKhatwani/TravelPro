@@ -8,6 +8,7 @@ import { validateObjectId } from '../middlewares/validateObjectId.js';
 import {
   buildPurchaseBillPdf,
   createPurchaseBill,
+  deleteDraftPurchaseBill,
   getPurchaseBillById,
   issueDraftPurchaseBill,
   listPurchaseBills,
@@ -124,6 +125,25 @@ router.post(
         actorUserId: req.user.user_id,
       });
       res.status(200).json({ success: true, data: bill });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete(
+  '/:id',
+  validateObjectId('id'),
+  authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.DELETE),
+  async (req, res, next) => {
+    try {
+      const result = await deleteDraftPurchaseBill({
+        tenantId: req.user.tenant_id,
+        billId: req.params.id,
+        branchScope: req.branchScope || null,
+        actorUserId: req.user.user_id,
+      });
+      res.status(200).json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

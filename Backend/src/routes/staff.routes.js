@@ -11,11 +11,13 @@ import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
 import { validateObjectId } from '../middlewares/validateObjectId.js';
 import {
   createEmployee,
+  deleteEmployee,
   listEmployees,
   updateEmployee,
 } from '../services/employee.service.js';
 import {
   createStaffMember,
+  deleteStaffMember,
   getStaffDirectoryOverview,
   getStaffMemberPermissions,
   updateStaffMember,
@@ -130,6 +132,20 @@ router.put('/employees/:id', validateObjectId('id'), canManageEmployees, async (
   }
 });
 
+router.delete('/employees/:id', validateObjectId('id'), canManageEmployees, async (req, res, next) => {
+  try {
+    const result = await deleteEmployee({
+      tenantId: req.user.tenant_id,
+      employeeId: req.params.id,
+      branchScope: req.branchScope || null,
+      actorUserId: req.user.user_id,
+    });
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/:id', validateObjectId('id'), canReadStaff, async (req, res, next) => {
   try {
     const user = await getUserById({
@@ -169,6 +185,20 @@ router.patch('/:id/status', validateObjectId('id'), canManageUsers, async (req, 
       status: req.body?.status,
     });
     res.status(200).json({ success: true, data: user });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/:id', validateObjectId('id'), canManageUsers, async (req, res, next) => {
+  try {
+    const result = await deleteStaffMember({
+      tenantId: req.user.tenant_id,
+      userId: req.params.id,
+      branchScope: req.branchScope || null,
+      actorUserId: req.user.user_id,
+    });
+    res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);
   }

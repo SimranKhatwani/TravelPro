@@ -130,6 +130,24 @@ export async function updatePlan(planId, payload = {}) {
   return plan.toJSON();
 }
 
+export async function deletePlan(planId) {
+  const pid = toObjectId(planId);
+  const plan = await Plan.findOne({ _id: pid });
+  if (!plan) {
+    throw new AppError('Plan not found', 404, 'PLAN_NOT_FOUND');
+  }
+  const subRef = await Subscription.exists({ plan_id: pid });
+  if (subRef) {
+    throw new AppError(
+      'Cannot delete plan because existing tenant subscriptions reference it. Deactivate it instead.',
+      409,
+      'PLAN_IN_USE'
+    );
+  }
+  await Plan.deleteOne({ _id: pid });
+  return { deleted: true, plan_id: String(pid) };
+}
+
 /**
  * Retrieve the currently active and non-expired subscription for a tenant.
  */

@@ -8,6 +8,7 @@ import {
   Plus,
   Power,
   ShieldCheck,
+  Trash2,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import DataTable from '../../components/ui/DataTable.jsx';
 import Modal from '../../components/ui/Modal.jsx';
+import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate } from '../../utils/formatters.js';
@@ -132,7 +134,7 @@ export default function StaffDirectory() {
     setSearchParams({ tab }, { replace: true });
   };
 
-  const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
+  const { user, hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
   const canManageUsers = hasPermission('administration.manage_users');
   const canManageRoles = hasPermission('administration.manage_roles');
   const canManageStaff = canManageUsers || hasPermission('administration.manage');
@@ -143,6 +145,7 @@ export default function StaffDirectory() {
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
   const [modulesCatalog, setModulesCatalog] = useState([]);
+  const [deleteStaffTarget, setDeleteStaffTarget] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -310,6 +313,23 @@ export default function StaffDirectory() {
         await api.put(`/staff/employees/${row.employee_id}`, { employment_status: nextStatus });
         showToast(`${row.full_name} marked ${nextStatus}`);
       }
+      await loadAll();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleDeleteStaff = async () => {
+    if (!deleteStaffTarget) return;
+    try {
+      if (deleteStaffTarget.has_login && deleteStaffTarget.user_id) {
+        await api.delete(`/staff/${deleteStaffTarget.user_id}`);
+      } else if (deleteStaffTarget.employee_id) {
+        await api.delete(`/staff/employees/${deleteStaffTarget.employee_id}`);
+      }
+      showToast(`Removed ${deleteStaffTarget.full_name}`);
+      setDeleteStaffTarget(null);
+      setStaffModalOpen(false);
       await loadAll();
     } catch (err) {
       showToast(err.message, 'error');
@@ -596,6 +616,16 @@ export default function StaffDirectory() {
               >
                 <Power className="w-4 h-4" />
               </button>
+              {r.user_id !== user?.user_id && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteStaffTarget(r)}
+                  className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                  title="Delete Staff Member"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
             </>
           )}
         </div>
@@ -1098,24 +1128,57 @@ export default function StaffDirectory() {
             )}
           </div>
 
-          <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setStaffModalOpen(false)}
-              className="px-4 py-2 text-sm font-medium border border-slate-300 rounded-xl hover:bg-slate-50 cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={savingStaff || (!staffForm.enable_login && !staffForm.enable_employee)}
-              className="px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 disabled:opacity-60 cursor-pointer"
-            >
-              {savingStaff ? 'Saving...' : 'Save Staff Member'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-100">
+            <div>
+              {(staffForm.user_id || staffForm.employee_id) && staffForm.user_id !== user?.user_id && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDeleteStaffTarget({
+                      user_id: staffForm.user_id,
+                      employee_id: staffForm.employee_id,
+                      full_name: staffForm.full_name,
+                      has_login: Boolean(staffForm.user_id),
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl hover:bg-rose-100 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" /> Delete Staff
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setStaffModalOpen(false)}
+                className="px-4 py-2 text-sm font-medium border border-slate-300 rounded-xl hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingStaff || (!staffForm.enable_login && !staffForm.enable_employee)}
+                className="px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 disabled:opacity-60 cursor-pointer"
+              >
+                {savingStaff ? 'Saving...' : 'Save Staff Member'}
+              </button>
+            </div>
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteStaffTarget)}
+        onClose={() => setDeleteStaffTarget(null)}
+        onConfirm={handleDeleteStaff}
+        title="Delete Staff Member"
+        message={
+          deleteStaffTarget
+            ? `Permanently delete "${deleteStaffTarget.full_name}"? Staff linked to existing bookings, enquiries, or commissions cannot be deleted.`
+            : ''
+        }
+        confirmLabel="Delete Staff"
+      />
     </div>
   );
 }

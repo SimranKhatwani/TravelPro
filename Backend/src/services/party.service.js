@@ -3,6 +3,15 @@ import { toObjectId } from '../utils/objectId.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { recordAuditLog } from './auditLog.service.js';
 import { Party } from '../models/party.model.js';
+import { Enquiry } from '../models/enquiry.model.js';
+import { Quotation } from '../models/quotation.model.js';
+import { Booking } from '../models/booking.model.js';
+import { BookingService } from '../models/bookingService.model.js';
+import { SalesInvoice } from '../models/salesInvoice.model.js';
+import { PurchaseBill } from '../models/purchaseBill.model.js';
+import { AdjustmentNote } from '../models/adjustmentNote.model.js';
+import { FinancialTransaction } from '../models/financialTransaction.model.js';
+import { Commission } from '../models/commission.model.js';
 
 export async function createParty({ tenantId, actorUserId, payload }) {
   const { party_type, party_name } = payload || {};
@@ -105,4 +114,48 @@ export async function updateParty({ tenantId, partyId, actorUserId, payload = {}
   });
 
   return party.toJSON();
+}
+
+export async function deleteParty({ tenantId, partyId, actorUserId }) {
+  const tid = toObjectId(tenantId);
+  const pid = toObjectId(partyId);
+  const party = await Party.findOne({ _id: pid, tenant_id: tid });
+  if (!party) {
+    throw new AppError('Party not found', 404, 'PARTY_NOT_FOUND');
+  }
+
+  const [enqRef, quoteRef, bkgRef, svcRef, invRef, billRef, noteRef, txRef, comRef] =
+    await Promise.all([
+      Enquiry.exists({ tenant_id: tid, party_id: pid }),
+      Quotation.exists({ tenant_id: tid, party_id: pid }),
+      Booking.exists({ tenant_id: tid, party_id: pid }),
+      BookingService.exists({ tenant_id: tid, supplier_party_id: pid }),
+      SalesInvoice.exists({ tenant_id: tid, party_id: pid }),
+      PurchaseBill.exists({ tenant_id: tid, party_id: pid }),
+      AdjustmentNote.exists({ tenant_id: tid, party_id: pid }),
+      FinancialTransaction.exists({ tenant_id: tid, party_id: pid }),
+      Commission.exists({ tenant_id: tid, party_id: pid }),
+    ]);
+
+  if (enqRef || quoteRef || bkgRef || svcRef || invRef || billRef || noteRef || txRef || comRef) {
+    throw new AppError(
+      'Cannot delete contact because it is linked to enquiries, bookings, invoices, bills, or financial records. Mark it inactive instead.',
+      409,
+      'PARTY_IN_USE'
+    );
+  }
+
+  await Party.deleteOne({ _id: pid, tenant_id: tid });
+
+  await recordAuditLog({
+    tenantId,
+    userId: actorUserId,
+    module: 'sales_purchases',
+    action: 'delete_party',
+    entityType: 'Party',
+    entityId: pid,
+    summary: `Deleted ${party.party_type} party "${party.party_name}"`,
+  });
+
+  return { deleted: true, party_id: String(pid) };
 }

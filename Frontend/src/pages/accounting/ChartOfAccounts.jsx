@@ -184,6 +184,7 @@ export default function ChartOfAccounts() {
                     opening_balance: r.opening_balance || 0,
                     description: r.description || '',
                     status: r.status || 'active',
+                    is_system_account: Boolean(r.is_system_account),
                   });
                   setOpen(true);
                 }}
@@ -326,21 +327,37 @@ export default function ChartOfAccounts() {
               </div>
             )}
           </div>
-          <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="px-4 py-2 text-sm font-medium border border-slate-300 rounded-xl hover:bg-slate-50 cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 text-sm bg-teal-600 text-white font-semibold rounded-xl hover:bg-teal-700 cursor-pointer"
-            >
-              {saving ? 'Saving...' : 'Save Account'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-100">
+            <div>
+              {form.account_id && !form.is_system_account && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setDeleteTarget(form);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl hover:bg-rose-100 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" /> Delete Account
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="px-4 py-2 text-sm font-medium border border-slate-300 rounded-xl hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-4 py-2 text-sm bg-teal-600 text-white font-semibold rounded-xl hover:bg-teal-700 cursor-pointer"
+              >
+                {saving ? 'Saving...' : 'Save Account'}
+              </button>
+            </div>
           </div>
         </form>
       </Modal>

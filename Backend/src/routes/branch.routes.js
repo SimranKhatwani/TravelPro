@@ -8,6 +8,7 @@ import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
 import { validateObjectId } from '../middlewares/validateObjectId.js';
 import {
   createBranchHandler,
+  deleteBranchHandler,
   getBranchByIdHandler,
   listBranchesHandler,
   updateBranchHandler,
@@ -36,6 +37,13 @@ export function createBranchRouter({ enforceQuota = false } = {}) {
     canManageBranches,
     enforceBranchAccess({ paramName: 'id' }),
     updateBranchHandler
+  );
+  router.delete(
+    '/:id',
+    validateObjectId('id'),
+    canManageBranches,
+    enforceBranchAccess({ paramName: 'id' }),
+    deleteBranchHandler
   );
 
   return router;

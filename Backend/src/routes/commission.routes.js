@@ -8,6 +8,7 @@ import { validateObjectId } from '../middlewares/validateObjectId.js';
 import {
   calculateAndCreateCommission,
   createCommissionRule,
+  deleteCommissionRule,
   getCommissionById,
   listCommissionRules,
   listCommissions,
@@ -62,6 +63,23 @@ router.put(
         payload: req.body,
       });
       res.status(200).json({ success: true, data: rule });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete(
+  '/rules/:id',
+  validateObjectId('id'),
+  authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.DELETE),
+  async (req, res, next) => {
+    try {
+      const result = await deleteCommissionRule({
+        tenantId: req.user.tenant_id,
+        ruleId: req.params.id,
+      });
+      res.status(200).json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Layers, Pencil, Plus } from 'lucide-react';
+import { CheckCircle2, Layers, Pencil, Plus, Trash2 } from 'lucide-react';
 import { platformApi } from '../../services/apiClient.js';
 import { useSuperAdmin } from '../../context/SuperAdminContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import Modal from '../../components/ui/Modal.jsx';
+import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatINR } from '../../utils/formatters.js';
@@ -27,6 +28,7 @@ export default function Plans() {
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_PLAN);
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const loadPlans = async () => {
     setLoading(true);
@@ -83,6 +85,19 @@ export default function Plans() {
     try {
       await platformApi.patch(`/plans/${plan.plan_id}/status`, { status: next });
       showToast(`Plan ${plan.plan_name} set to ${next}`);
+      await loadPlans();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleDeletePlan = async () => {
+    if (!deleteTarget?.plan_id) return;
+    try {
+      await platformApi.delete(`/plans/${deleteTarget.plan_id}`);
+      showToast(`Plan "${deleteTarget.plan_name}" deleted`);
+      setDeleteTarget(null);
+      setModalOpen(false);
       await loadPlans();
     } catch (err) {
       showToast(err.message, 'error');
@@ -171,6 +186,14 @@ export default function Plans() {
                   className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md hover:bg-slate-50"
                 >
                   {plan.status === 'active' ? 'Deactivate' : 'Activate'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(plan)}
+                  className="p-1.5 text-rose-600 border border-rose-200 bg-rose-50 rounded-md hover:bg-rose-100 cursor-pointer"
+                  title="Delete Plan"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -268,16 +291,42 @@ export default function Plans() {
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <button type="button" onClick={() => setModalOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md">
-              Cancel
-            </button>
-            <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 cursor-pointer">
-              {saving ? 'Saving...' : 'Save Plan'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+            <div>
+              {form.plan_id && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(form)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-md hover:bg-rose-100 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete Plan
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setModalOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md">
+                Cancel
+              </button>
+              <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 cursor-pointer">
+                {saving ? 'Saving...' : 'Save Plan'}
+              </button>
+            </div>
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDeletePlan}
+        title="Delete SaaS Plan"
+        message={
+          deleteTarget
+            ? `Permanently delete plan "${deleteTarget.plan_name}"? Plans assigned to existing tenant subscriptions cannot be deleted.`
+            : ''
+        }
+        confirmLabel="Delete Plan"
+      />
     </div>
   );
 }

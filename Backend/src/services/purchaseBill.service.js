@@ -458,3 +458,38 @@ export async function buildPurchaseBillPdf({ tenantId, billId, branchScope }) {
     filename: `${bill.bill_number}.pdf`,
   };
 }
+
+export async function deleteDraftPurchaseBill({ tenantId, billId, branchScope, actorUserId }) {
+  const tid = toObjectId(tenantId);
+  const bid = toObjectId(billId);
+  const bill = await PurchaseBill.findOne({ _id: bid, tenant_id: tid });
+  if (!bill) throw new AppError('Purchase bill not found', 404, 'BILL_NOT_FOUND');
+  if (branchScope && !sameObjectId(bill.branch_id, branchScope)) {
+    throw new AppError('Forbidden: bill belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+  if (bill.status !== 'draft' || Number(bill.amount_paid || 0) > 0 || bill.journal_entry_id) {
+    throw new AppError(
+      'Only unposted draft purchase bills can be deleted.',
+      403,
+      'DRAFT_ONLY'
+    );
+  }
+
+  return withTransaction(async (session) => {
+    const opts = session ? { session } : undefined;
+    await PurchaseBillItem.deleteMany({ bill_id: bid }, opts);
+    await PurchaseBill.deleteOne({ _id: bid, tenant_id: tid }, opts);
+    await recordAuditLog({
+      tenantId,
+      branchId: bill.branch_id,
+      userId: actorUserId,
+      module: 'sales_purchases',
+      action: 'delete_draft_purchase_bill',
+      entityType: 'PurchaseBill',
+      entityId: bid,
+      summary: `Deleted draft purchase bill ${bill.bill_number}`,
+      session,
+    });
+    return { deleted: true, bill_id: String(bid) };
+  });
+}

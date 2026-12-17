@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Globe, Pencil, Plus } from 'lucide-react';
+import { Globe, Pencil, Plus, Trash2 } from 'lucide-react';
 import { platformApi } from '../../services/apiClient.js';
 import { useSuperAdmin } from '../../context/SuperAdminContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import DataTable from '../../components/ui/DataTable.jsx';
 import Modal from '../../components/ui/Modal.jsx';
+import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
 
@@ -24,6 +25,7 @@ export default function Providers() {
   const [error, setError] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_PROVIDER);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const loadProviders = async () => {
     setLoading(true);
@@ -71,6 +73,19 @@ export default function Providers() {
     try {
       await platformApi.patch(`/providers/${provider.provider_id}/status`, { status: next });
       showToast(`Provider ${provider.provider_code} set to ${next}`);
+      await loadProviders();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleDeleteProvider = async () => {
+    if (!deleteTarget?.provider_id) return;
+    try {
+      await platformApi.delete(`/providers/${deleteTarget.provider_id}`);
+      showToast(`Provider ${deleteTarget.provider_code} deleted`);
+      setDeleteTarget(null);
+      setFormOpen(false);
       await loadProviders();
     } catch (err) {
       showToast(err.message, 'error');
@@ -136,6 +151,14 @@ export default function Providers() {
             className="px-2 py-1 text-[11px] font-medium border border-slate-300 rounded hover:bg-slate-50"
           >
             {r.status === 'active' ? 'Disable' : 'Enable'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setDeleteTarget(r)}
+            className="p-1.5 rounded text-rose-600 hover:bg-rose-50 cursor-pointer"
+            title="Delete Provider"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
       ),
@@ -241,16 +264,42 @@ export default function Providers() {
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md">
-              Cancel
-            </button>
-            <button type="submit" className="px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 cursor-pointer">
-              Save Provider
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+            <div>
+              {form.provider_id && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(form)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-md hover:bg-rose-100 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete Provider
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 cursor-pointer">
+                Save Provider
+              </button>
+            </div>
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteProvider}
+        title="Delete Global Booking Provider"
+        message={
+          deleteTarget
+            ? `Permanently delete provider "${deleteTarget.provider_code} - ${deleteTarget.provider_name}"? Providers linked to tenant integrations cannot be deleted.`
+            : ''
+        }
+        confirmLabel="Delete Provider"
+      />
     </div>
   );
 }

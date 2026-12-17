@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Plus, Pencil, AlertTriangle } from 'lucide-react';
+import { Plus, Pencil, Trash2, AlertTriangle } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import DataTable from '../../components/ui/DataTable.jsx';
 import Modal from '../../components/ui/Modal.jsx';
+import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
 import { INDIAN_STATES } from '../../utils/formatters.js';
@@ -32,6 +33,7 @@ export default function Branches() {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(EMPTY_BRANCH);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -88,6 +90,20 @@ export default function Branches() {
     }
   };
 
+  const handleDeleteBranch = async () => {
+    if (!deleteTarget?.branch_id) return;
+    try {
+      await api.delete(`/branches/${deleteTarget.branch_id}`);
+      showToast(`Branch ${deleteTarget.branch_code} deleted`);
+      setDeleteTarget(null);
+      setOpen(false);
+      await loadData();
+      await refreshBootstrap();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
   const columns = [
     {
       key: 'branch_code',
@@ -127,17 +143,27 @@ export default function Branches() {
             key: 'actions',
             header: 'Actions',
             render: (r) => (
-              <button
-                type="button"
-                onClick={() => {
-                  setForm({ ...EMPTY_BRANCH, ...r });
-                  setOpen(true);
-                }}
-                className="p-1.5 rounded text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                title="Edit Branch"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm({ ...EMPTY_BRANCH, ...r });
+                    setOpen(true);
+                  }}
+                  className="p-1.5 rounded text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                  title="Edit Branch"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(r)}
+                  className="p-1.5 rounded text-rose-600 hover:bg-rose-50 cursor-pointer"
+                  title="Delete Branch"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             ),
           },
         ]
@@ -303,24 +329,50 @@ export default function Branches() {
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="px-3.5 py-2 text-xs border border-slate-300 rounded-md"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700 disabled:opacity-60"
-            >
-              {saving ? 'Saving...' : form.branch_id ? 'Update Branch' : 'Create Branch'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+            <div>
+              {form.branch_id && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(form)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-md hover:bg-rose-100 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete Branch
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="px-3.5 py-2 text-xs border border-slate-300 rounded-md"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-4 py-2 text-xs font-medium bg-teal-600 text-white rounded-md hover:bg-teal-700 disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : form.branch_id ? 'Update Branch' : 'Create Branch'}
+              </button>
+            </div>
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteBranch}
+        title="Delete Branch"
+        message={
+          deleteTarget
+            ? `Permanently delete branch "${deleteTarget.branch_code} - ${deleteTarget.branch_name}"? Branches linked to users, bookings, or accounting records cannot be deleted.`
+            : ''
+        }
+        confirmLabel="Delete Branch"
+      />
     </div>
   );
 }

@@ -78,6 +78,25 @@ export async function updateCommissionRule({ tenantId, ruleId, payload = {} }) {
   return rule.toJSON();
 }
 
+export async function deleteCommissionRule({ tenantId, ruleId }) {
+  const tid = toObjectId(tenantId);
+  const rid = toObjectId(ruleId);
+  const rule = await CommissionRule.findOne({ _id: rid, tenant_id: tid });
+  if (!rule) throw new AppError('Commission rule not found', 404, 'RULE_NOT_FOUND');
+
+  const inUse = await Commission.exists({ tenant_id: tid, commission_rule_id: rid });
+  if (inUse) {
+    throw new AppError(
+      'Cannot delete commission rule because existing commissions reference it.',
+      409,
+      'RULE_IN_USE'
+    );
+  }
+
+  await CommissionRule.deleteOne({ _id: rid, tenant_id: tid });
+  return { deleted: true, commission_rule_id: String(rid) };
+}
+
 export async function calculateAndCreateCommission({
   tenantId,
   actorUserId,

@@ -1,5 +1,6 @@
 import {
   createBranch,
+  deleteBranch,
   getBranchById,
   listBranches,
   updateBranch,
@@ -51,6 +52,19 @@ export async function updateBranchHandler(req, res, next) {
       payload: req.body,
     });
     res.status(200).json({ success: true, data: branch });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteBranchHandler(req, res, next) {
+  try {
+    const result = await deleteBranch({
+      tenantId: req.user.tenant_id,
+      branchId: req.params.id,
+      branchScope: req.branchScope || null,
+    });
+    res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);
   }

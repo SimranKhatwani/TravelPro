@@ -1,6 +1,7 @@
 import { AppError } from '../utils/AppError.js';
 import { toObjectId } from '../utils/objectId.js';
 import { BookingProvider } from '../models/bookingProvider.model.js';
+import { CompanyIntegration } from '../models/companyIntegration.model.js';
 
 export const DEFAULT_PROVIDERS = Object.freeze([
   {
@@ -90,4 +91,22 @@ export async function updateProvider(providerId, payload = {}) {
 
   await provider.save();
   return provider.toJSON();
+}
+
+export async function deleteProvider(providerId) {
+  const pid = toObjectId(providerId);
+  const provider = await BookingProvider.findOne({ _id: pid });
+  if (!provider) {
+    throw new AppError('Booking provider not found', 404, 'PROVIDER_NOT_FOUND');
+  }
+  const integRef = await CompanyIntegration.exists({ provider_id: pid });
+  if (integRef) {
+    throw new AppError(
+      'Cannot delete provider because tenants have configured integrations for it. Disable it instead.',
+      409,
+      'PROVIDER_IN_USE'
+    );
+  }
+  await BookingProvider.deleteOne({ _id: pid });
+  return { deleted: true, provider_id: String(pid) };
 }

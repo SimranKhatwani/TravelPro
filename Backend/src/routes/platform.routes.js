@@ -8,6 +8,7 @@ import { validateObjectId } from '../middlewares/validateObjectId.js';
 import { listPlatformAuditLogs, recordPlatformAuditLog } from '../services/auditLog.service.js';
 import {
   createProvider,
+  deleteProvider,
   listProviders,
   updateProvider,
 } from '../services/bookingProvider.service.js';
@@ -26,6 +27,7 @@ import {
   activateSubscriptionByPlatformAdmin,
   createPlan,
   createSubscriptionForTenant,
+  deletePlan,
   listPlans,
   updatePlan,
 } from '../services/subscription.service.js';
@@ -206,6 +208,23 @@ router.patch('/plans/:id/status', validateObjectId('id'), async (req, res, next)
   }
 });
 
+router.delete('/plans/:id', validateObjectId('id'), async (req, res, next) => {
+  try {
+    const result = await deletePlan(req.params.id);
+    await recordPlatformAuditLog({
+      actorEmail: req.platformAdmin?.email || '',
+      module: 'platform',
+      action: 'delete_plan',
+      entityType: 'Plan',
+      entityId: req.params.id,
+      summary: `Deleted SaaS plan ${req.params.id}`,
+    }).catch(() => null);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ---------- Platform Subscription Management ----------
 router.get('/subscriptions', async (req, res, next) => {
   try {
@@ -311,6 +330,23 @@ router.patch('/providers/:id/status', validateObjectId('id'), async (req, res, n
   try {
     const provider = await updateProvider(req.params.id, { status: req.body?.status });
     res.status(200).json({ success: true, data: provider });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/providers/:id', validateObjectId('id'), async (req, res, next) => {
+  try {
+    const result = await deleteProvider(req.params.id);
+    await recordPlatformAuditLog({
+      actorEmail: req.platformAdmin?.email || '',
+      module: 'platform',
+      action: 'delete_booking_provider',
+      entityType: 'BookingProvider',
+      entityId: req.params.id,
+      summary: `Deleted global provider ${req.params.id}`,
+    }).catch(() => null);
+    res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);
   }

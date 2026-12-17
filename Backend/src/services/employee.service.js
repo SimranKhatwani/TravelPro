@@ -6,6 +6,9 @@ import { recordAuditLog } from './auditLog.service.js';
 import { Branch } from '../models/branch.model.js';
 import { User } from '../models/user.model.js';
 import { Employee } from '../models/employee.model.js';
+import { Enquiry } from '../models/enquiry.model.js';
+import { Booking } from '../models/booking.model.js';
+import { Commission } from '../models/commission.model.js';
 
 async function validateBranchAndUserRefs(tenantId, branchId, userId, branchScope) {
   let resolvedBranchId = branchScope || null;
@@ -175,4 +178,46 @@ export async function updateEmployee({ tenantId, employeeId, branchScope, actorU
   });
 
   return employee.toJSON();
+}
+
+export async function deleteEmployee({ tenantId, employeeId, branchScope, actorUserId }) {
+  const tid = toObjectId(tenantId);
+  const eid = toObjectId(employeeId);
+
+  const employee = await Employee.findOne({ _id: eid, tenant_id: tid });
+  if (!employee) {
+    throw new AppError('Employee not found', 404, 'EMPLOYEE_NOT_FOUND');
+  }
+  if (branchScope && !sameObjectId(employee.branch_id, branchScope)) {
+    throw new AppError('Cannot delete employee from another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+
+  const [enqRef, bkgRef, comRef] = await Promise.all([
+    Enquiry.exists({ tenant_id: tid, assigned_employee_id: eid }),
+    Booking.exists({ tenant_id: tid, assigned_employee_id: eid }),
+    Commission.exists({ tenant_id: tid, employee_id: eid }),
+  ]);
+
+  if (enqRef || bkgRef || comRef) {
+    throw new AppError(
+      'Cannot delete employee because they are assigned to enquiries, bookings, or commissions. Update their employment status instead.',
+      409,
+      'EMPLOYEE_IN_USE'
+    );
+  }
+
+  await Employee.deleteOne({ _id: eid, tenant_id: tid });
+
+  await recordAuditLog({
+    tenantId,
+    branchId: employee.branch_id,
+    userId: actorUserId,
+    module: 'administration',
+    action: 'delete_employee',
+    entityType: 'Employee',
+    entityId: eid,
+    summary: `Deleted employee ${employee.employee_name} (${employee.employee_code})`,
+  });
+
+  return { deleted: true, employee_id: String(eid) };
 }

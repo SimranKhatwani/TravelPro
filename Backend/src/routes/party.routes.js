@@ -4,7 +4,7 @@ import { authenticate } from '../middlewares/authenticate.js';
 import { authorizeAnyPermission } from '../middlewares/authorizePermission.js';
 import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
 import { validateObjectId } from '../middlewares/validateObjectId.js';
-import { createParty, getPartyById, listParties, updateParty } from '../services/party.service.js';
+import { createParty, deleteParty, getPartyById, listParties, updateParty } from '../services/party.service.js';
 
 const router = Router();
 
@@ -64,6 +64,19 @@ router.put('/:id', validateObjectId('id'), canWriteParties, async (req, res, nex
       payload: req.body,
     });
     res.status(200).json({ success: true, data: party });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/:id', validateObjectId('id'), canWriteParties, async (req, res, next) => {
+  try {
+    const result = await deleteParty({
+      tenantId: req.user.tenant_id,
+      partyId: req.params.id,
+      actorUserId: req.user.user_id,
+    });
+    res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);
   }

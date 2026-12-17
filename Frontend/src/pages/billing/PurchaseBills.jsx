@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Eye, Pencil, FileDown, CheckCircle2 } from 'lucide-react';
+import { Plus, Eye, Pencil, FileDown, CheckCircle2, Trash2 } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import DataTable from '../../components/ui/DataTable.jsx';
 import Modal from '../../components/ui/Modal.jsx';
+import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
 import { TRAVEL_SERVICE_TYPES, formatDate, formatINR, toISODate } from '../../utils/formatters.js';
@@ -16,6 +17,7 @@ export default function PurchaseBills() {
 
   const canCreate = hasPermission('sales_purchases.create');
   const canEdit = hasPermission('sales_purchases.edit');
+  const canDelete = hasPermission('sales_purchases.delete');
   const canApprove = hasPermission('sales_purchases.approve');
 
   const [rows, setRows] = useState([]);
@@ -41,6 +43,7 @@ export default function PurchaseBills() {
     items: [{ service_type: 'Flight', description: 'Supplier Service Cost', quantity: 1, unit_price: 0, discount: 0, tax_rate: 5, itc_eligible: true }],
   });
   const [viewBill, setViewBill] = useState(null);
+  const [deleteDraftTarget, setDeleteDraftTarget] = useState(null);
 
   const defaultBranchId =
     activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
@@ -249,6 +252,11 @@ export default function PurchaseBills() {
               <Pencil className="w-3.5 h-3.5" />
             </button>
           )}
+          {canDelete && r.status === 'draft' && Number(r.amount_paid || 0) === 0 && (
+            <button type="button" onClick={() => setDeleteDraftTarget(r)} className="p-1.5 rounded text-rose-600 hover:bg-rose-50" title="Delete Draft Bill">
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
           {canApprove && r.status === 'draft' && (
             <button type="button" onClick={() => handleIssueDraft(r)} className="p-1.5 rounded text-emerald-600 hover:bg-emerald-50" title="Issue & Post Journal">
               <CheckCircle2 className="w-3.5 h-3.5" />
@@ -373,11 +381,24 @@ export default function PurchaseBills() {
             ))}
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 border border-slate-300 rounded-md">Cancel</button>
-            <button type="submit" disabled={saving} className="px-4 py-2 bg-teal-600 text-white font-medium rounded-md hover:bg-teal-700 disabled:opacity-60">
-              {saving ? 'Saving...' : 'Save Purchase Bill'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+            <div>
+              {form.bill_id && form.status === 'draft' && canDelete && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteDraftTarget(form)}
+                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-md hover:bg-rose-100 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete Draft
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 border border-slate-300 rounded-md">Cancel</button>
+              <button type="submit" disabled={saving} className="px-4 py-2 bg-teal-600 text-white font-medium rounded-md hover:bg-teal-700 disabled:opacity-60">
+                {saving ? 'Saving...' : 'Save Purchase Bill'}
+              </button>
+            </div>
           </div>
         </form>
       </Modal>
@@ -407,6 +428,25 @@ export default function PurchaseBills() {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteDraftTarget)}
+        onClose={() => setDeleteDraftTarget(null)}
+        title="Delete Draft Purchase Bill"
+        message={`Permanently delete draft purchase bill ${deleteDraftTarget?.bill_number || ''}? Only unposted drafts can be deleted.`}
+        confirmLabel="Delete Draft"
+        onConfirm={async () => {
+          try {
+            await api.delete(`/purchase-bills/${deleteDraftTarget.bill_id}`);
+            showToast('Draft purchase bill deleted');
+            setDeleteDraftTarget(null);
+            setFormOpen(false);
+            await loadData(page);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        }}
+      />
     </div>
   );
 }

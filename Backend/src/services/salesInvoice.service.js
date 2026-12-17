@@ -633,3 +633,38 @@ export async function buildSalesInvoicePdf({ tenantId, invoiceId, branchScope })
     filename: `${invoice.invoice_number}.pdf`,
   };
 }
+
+export async function deleteDraftSalesInvoice({ tenantId, invoiceId, branchScope, actorUserId }) {
+  const tid = toObjectId(tenantId);
+  const iid = toObjectId(invoiceId);
+  const invoice = await SalesInvoice.findOne({ _id: iid, tenant_id: tid });
+  if (!invoice) throw new AppError('Sales invoice not found', 404, 'INVOICE_NOT_FOUND');
+  if (branchScope && !sameObjectId(invoice.branch_id, branchScope)) {
+    throw new AppError('Forbidden: invoice belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+  if (invoice.invoice_status !== 'draft' || Number(invoice.amount_paid || 0) > 0 || invoice.journal_entry_id) {
+    throw new AppError(
+      'Only unposted draft invoices can be deleted. Issued invoices must be cancelled or credited.',
+      403,
+      'DRAFT_ONLY'
+    );
+  }
+
+  return withTransaction(async (session) => {
+    const opts = session ? { session } : undefined;
+    await SalesInvoiceItem.deleteMany({ invoice_id: iid }, opts);
+    await SalesInvoice.deleteOne({ _id: iid, tenant_id: tid }, opts);
+    await recordAuditLog({
+      tenantId,
+      branchId: invoice.branch_id,
+      userId: actorUserId,
+      module: 'sales_purchases',
+      action: 'delete_draft_sales_invoice',
+      entityType: 'SalesInvoice',
+      entityId: iid,
+      summary: `Deleted draft sales invoice ${invoice.invoice_number}`,
+      session,
+    });
+    return { deleted: true, invoice_id: String(iid) };
+  });
+}
