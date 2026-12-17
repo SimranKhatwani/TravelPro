@@ -407,8 +407,13 @@ export default function PurchaseBills() {
         {viewBill && (
           <div className="space-y-4 text-xs">
             <div className="flex flex-wrap justify-between items-center gap-2 bg-slate-50 p-3 rounded border border-slate-200">
-              <div className="min-w-0">
-                <div className="break-words">Supplier: <strong>{viewBill.party_id?.party_name}</strong></div>
+              <div className="min-w-0 space-y-0.5">
+                <div className="break-words">
+                  Supplier: <strong>{viewBill.party_id?.party_name}</strong>{' '}
+                  <span className="font-mono-num text-slate-600">
+                    ({viewBill.party_id?.GSTIN || 'No GSTIN'}{viewBill.party_id?.PAN ? ` · PAN: ${viewBill.party_id.PAN}` : ''})
+                  </span>
+                </div>
                 <div className="text-slate-500">Place of Supply: {viewBill.place_of_supply}</div>
               </div>
               <button

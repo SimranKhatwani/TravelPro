@@ -509,8 +509,13 @@ export default function SalesInvoices() {
         {viewInv && (
           <div className="space-y-4 text-xs">
             <div className="flex flex-wrap justify-between items-center gap-2 bg-slate-50 p-3 rounded border border-slate-200">
-              <div className="min-w-0">
-                <div className="break-words">Customer: <strong>{viewInv.party_id?.party_name}</strong> ({viewInv.party_id?.GSTIN || 'No GSTIN'})</div>
+              <div className="min-w-0 space-y-0.5">
+                <div className="break-words">
+                  Customer: <strong>{viewInv.party_id?.party_name}</strong>{' '}
+                  <span className="font-mono-num text-slate-600">
+                    ({viewInv.party_id?.GSTIN || 'No GSTIN'}{viewInv.party_id?.PAN ? ` · PAN: ${viewInv.party_id.PAN}` : ''})
+                  </span>
+                </div>
                 <div className="text-slate-500">Place of Supply: {viewInv.place_of_supply} · {viewInv.is_intra_state ? 'CGST + SGST' : 'IGST'}</div>
               </div>
               <button

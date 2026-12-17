@@ -47,7 +47,12 @@ function drawBusinessHeader(doc, { tenant, branch, title, subtitle = '' }) {
   doc.fontSize(9).fillColor('#475569');
   const addrParts = [tenant?.address, tenant?.city, tenant?.state, tenant?.country].filter(Boolean);
   if (addrParts.length > 0) doc.text(addrParts.join(', '));
-  if (tenant?.GSTIN) doc.text(`GSTIN: ${tenant.GSTIN}  |  Email: ${tenant.email || '-'}`);
+  const regParts = [
+    tenant?.GSTIN ? `GSTIN: ${tenant.GSTIN}` : '',
+    tenant?.PAN ? `PAN: ${tenant.PAN}` : '',
+    tenant?.email ? `Email: ${tenant.email}` : '',
+  ].filter(Boolean);
+  if (regParts.length > 0) doc.text(regParts.join('  |  '));
   if (branch) {
     doc.text(`Branch: ${branch.branch_name} (${branch.branch_code}) - ${branch.city || ''}`);
   }
@@ -76,7 +81,11 @@ export async function generateSalesInvoicePdf({ tenant, branch, invoice, items =
     doc.fontSize(10).fillColor('#0f172a').text(`Billed To: ${party?.party_name || '-'}`);
     doc.fontSize(9).fillColor('#475569');
     if (party?.billing_address) doc.text(party.billing_address);
-    if (party?.GSTIN) doc.text(`Customer GSTIN: ${party.GSTIN}`);
+    const custTaxParts = [
+      party?.GSTIN ? `Customer GSTIN: ${party.GSTIN}` : '',
+      party?.PAN ? `PAN: ${party.PAN}` : '',
+    ].filter(Boolean);
+    if (custTaxParts.length > 0) doc.text(custTaxParts.join('  |  '));
     doc.text(
       `Invoice Date: ${formatDate(invoice.invoice_date)}  |  Due Date: ${formatDate(invoice.due_date)}  |  Place of Supply: ${invoice.place_of_supply || '-'}`
     );
@@ -297,7 +306,11 @@ export async function generatePurchaseBillPdf({ tenant, branch, bill, items = []
     doc.fontSize(10).fillColor('#0f172a').text(`Supplier: ${party?.party_name || '-'}`);
     doc.fontSize(9).fillColor('#475569');
     if (party?.billing_address) doc.text(party.billing_address);
-    if (party?.GSTIN) doc.text(`Supplier GSTIN: ${party.GSTIN}`);
+    const suppTaxParts = [
+      party?.GSTIN ? `Supplier GSTIN: ${party.GSTIN}` : '',
+      party?.PAN ? `PAN: ${party.PAN}` : '',
+    ].filter(Boolean);
+    if (suppTaxParts.length > 0) doc.text(suppTaxParts.join('  |  '));
     if (bill.vendor_bill_reference) doc.text(`Vendor Bill Ref: ${bill.vendor_bill_reference}`);
     doc.text(
       `Bill Date: ${formatDate(bill.bill_date)}  |  Due Date: ${formatDate(bill.due_date)}  |  Place of Supply: ${bill.place_of_supply || '-'}`
@@ -383,6 +396,11 @@ export async function generateQuotationPdf({ tenant, branch, quotation, items = 
     if (party?.email || party?.phone) {
       doc.text([party.email, party.phone].filter(Boolean).join(' | '));
     }
+    const qTaxParts = [
+      party?.GSTIN ? `GSTIN: ${party.GSTIN}` : '',
+      party?.PAN ? `PAN: ${party.PAN}` : '',
+    ].filter(Boolean);
+    if (qTaxParts.length > 0) doc.text(qTaxParts.join('  |  '));
     doc.text(
       `Quotation Date: ${formatDate(quotation.quotation_date)}  |  Valid Until: ${formatDate(quotation.validity_date)}`
     );

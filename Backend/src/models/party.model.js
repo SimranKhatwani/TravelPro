@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 import { phoneSchemaValidator } from '../utils/phone.js';
+import { gstinSchemaValidator, panSchemaValidator } from '../utils/taxId.js';
 
 const { Schema } = mongoose;
 
@@ -47,12 +48,14 @@ const partySchema = createEntitySchema(
       trim: true,
       uppercase: true,
       default: '',
+      validate: gstinSchemaValidator,
     },
     PAN: {
       type: String,
       trim: true,
       uppercase: true,
       default: '',
+      validate: panSchemaValidator,
     },
     billing_address: {
       type: String,

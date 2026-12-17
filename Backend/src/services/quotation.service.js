@@ -190,7 +190,7 @@ export async function listQuotations({ tenantId, branchScope, queryParams = {} }
   const { page, limit, skip, sort } = parsePagination(queryParams);
   const [items, total] = await Promise.all([
     Quotation.find(filter)
-      .populate({ path: 'party_id', select: 'party_name party_type email phone' })
+      .populate({ path: 'party_id', select: 'party_name party_type GSTIN PAN email phone' })
       .populate({ path: 'enquiry_id', select: 'enquiry_number destination' })
       .sort(sort)
       .skip(skip)
@@ -209,7 +209,7 @@ export async function getQuotationById({ tenantId, quotationId, branchScope }) {
     _id: toObjectId(quotationId),
     tenant_id: toObjectId(tenantId),
   })
-    .populate({ path: 'party_id', select: 'party_name party_type email phone state state_code' })
+    .populate({ path: 'party_id', select: 'party_name party_type GSTIN PAN email phone state state_code' })
     .populate({ path: 'enquiry_id', select: 'enquiry_number destination travel_start_date travel_end_date' });
 
   if (!quotation) throw new AppError('Quotation not found', 404, 'QUOTATION_NOT_FOUND');

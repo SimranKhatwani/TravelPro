@@ -8,7 +8,18 @@ import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
-import { INDIAN_STATES, formatINR, isValidPhone, normalizeLoadedPhone, sanitizePhoneInput } from '../../utils/formatters.js';
+import {
+  formatINR,
+  getSampleGstinForState,
+  INDIAN_STATES,
+  isValidPhone,
+  normalizeLoadedPhone,
+  normalizeTaxId,
+  SAMPLE_TAX_IDS,
+  sanitizePhoneInput,
+  validateGstinInput,
+  validatePanInput,
+} from '../../utils/formatters.js';
 
 const EMPTY_CONTACT = (defaultType = 'customer') => ({
   party_type: defaultType,
@@ -76,10 +87,31 @@ export default function ContactsDirectory() {
     loadContacts(tab);
   }, [tab]);
 
+  const panError = form.PAN ? validatePanInput(form.PAN) : '';
+  const gstinError = form.GSTIN
+    ? validateGstinInput(form.GSTIN, { pan: form.PAN, stateCode: form.state_code, state: form.state })
+    : '';
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!isValidPhone(form.phone)) {
       showToast('Phone number must be a valid 10-digit number (digits only, no leading 0)', 'error');
+      return;
+    }
+    const cleanPan = normalizeTaxId(form.PAN);
+    const cleanGstin = normalizeTaxId(form.GSTIN);
+    const panErr = validatePanInput(cleanPan);
+    if (panErr) {
+      showToast(panErr, 'error');
+      return;
+    }
+    const gstinErr = validateGstinInput(cleanGstin, {
+      pan: cleanPan,
+      stateCode: form.state_code,
+      state: form.state,
+    });
+    if (gstinErr) {
+      showToast(gstinErr, 'error');
       return;
     }
     setSaving(true);
@@ -87,6 +119,8 @@ export default function ContactsDirectory() {
       const st = INDIAN_STATES.find((s) => s.code === form.state_code);
       const payload = {
         ...form,
+        GSTIN: cleanGstin,
+        PAN: cleanPan,
         state: st?.name || form.state,
         opening_balance: Number(form.opening_balance || 0),
       };
@@ -144,7 +178,16 @@ export default function ContactsDirectory() {
       ),
     },
     { key: 'state', header: 'State', render: (r) => r.state || '-' },
-    { key: 'GSTIN', header: 'GSTIN', render: (r) => <span className="font-mono-num text-[11px]">{r.GSTIN || '-'}</span> },
+    {
+      key: 'GSTIN',
+      header: 'GSTIN / PAN',
+      render: (r) => (
+        <div className="font-mono-num text-[11px]">
+          <div>{r.GSTIN || '-'}</div>
+          {r.PAN && <div className="text-[10px] text-slate-500">PAN: {r.PAN}</div>}
+        </div>
+      ),
+    },
     {
       key: 'volume_total',
       header: isCustomers ? 'Total Billed' : 'Purchases',
@@ -168,7 +211,13 @@ export default function ContactsDirectory() {
                 <button
                   type="button"
                   onClick={() => {
-                    setForm({ ...EMPTY_CONTACT(r.party_type), ...r, phone: normalizeLoadedPhone(r.phone) });
+                    setForm({
+                      ...EMPTY_CONTACT(r.party_type),
+                      ...r,
+                      GSTIN: normalizeTaxId(r.GSTIN),
+                      PAN: normalizeTaxId(r.PAN),
+                      phone: normalizeLoadedPhone(r.phone),
+                    });
                     setOpen(true);
                   }}
                   className="p-1.5 text-slate-500 hover:bg-slate-100 rounded cursor-pointer"
@@ -320,20 +369,26 @@ export default function ContactsDirectory() {
               </select>
             </div>
             <div>
-              <label className="block font-medium text-slate-700 mb-1">GSTIN</label>
+              <label className="block font-medium text-slate-700 mb-1">GSTIN (15 characters)</label>
               <input
+                maxLength={15}
+                placeholder={`e.g. ${getSampleGstinForState(form.state_code || form.state)}`}
                 value={form.GSTIN}
-                onChange={(e) => setForm({ ...form, GSTIN: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num uppercase"
+                onChange={(e) => setForm({ ...form, GSTIN: normalizeTaxId(e.target.value) })}
+                className={`w-full px-3 py-2 text-sm border rounded-md font-mono-num uppercase ${gstinError ? 'border-rose-400' : 'border-slate-300'}`}
               />
+              {gstinError && <p className="mt-1 text-xs text-rose-600">{gstinError}</p>}
             </div>
             <div>
-              <label className="block font-medium text-slate-700 mb-1">PAN</label>
+              <label className="block font-medium text-slate-700 mb-1">PAN (10 characters)</label>
               <input
+                maxLength={10}
+                placeholder={`e.g. ${SAMPLE_TAX_IDS.PAN}`}
                 value={form.PAN}
-                onChange={(e) => setForm({ ...form, PAN: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num uppercase"
+                onChange={(e) => setForm({ ...form, PAN: normalizeTaxId(e.target.value) })}
+                className={`w-full px-3 py-2 text-sm border rounded-md font-mono-num uppercase ${panError ? 'border-rose-400' : 'border-slate-300'}`}
               />
+              {panError && <p className="mt-1 text-xs text-rose-600">{panError}</p>}
             </div>
             <div>
               <label className="block font-medium text-slate-700 mb-1">Status</label>

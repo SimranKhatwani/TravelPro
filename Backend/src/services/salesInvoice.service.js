@@ -581,7 +581,7 @@ export async function listSalesInvoices({ tenantId, branchScope, queryParams = {
   const { page, limit, skip, sort } = parsePagination(queryParams, { invoice_date: -1, createdAt: -1 });
   const [items, total] = await Promise.all([
     SalesInvoice.find(filter)
-      .populate({ path: 'party_id', select: 'party_name party_type GSTIN state' })
+      .populate({ path: 'party_id', select: 'party_name party_type GSTIN PAN state' })
       .populate({ path: 'booking_id', select: 'booking_number' })
       .sort(sort)
       .skip(skip)
@@ -600,7 +600,7 @@ export async function getSalesInvoiceById({ tenantId, invoiceId, branchScope }) 
     _id: toObjectId(invoiceId),
     tenant_id: toObjectId(tenantId),
   })
-    .populate({ path: 'party_id', select: 'party_name party_type GSTIN state billing_address email phone' })
+    .populate({ path: 'party_id', select: 'party_name party_type GSTIN PAN state billing_address email phone' })
     .populate({ path: 'booking_id', select: 'booking_number' });
 
   if (!invoice) throw new AppError('Sales invoice not found', 404, 'INVOICE_NOT_FOUND');

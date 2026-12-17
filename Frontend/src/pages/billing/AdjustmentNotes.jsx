@@ -112,7 +112,18 @@ export default function AdjustmentNotes() {
     {
       key: 'party',
       header: isCredit ? 'Customer' : 'Supplier',
-      render: (r) => r.party_id?.party_name || '-',
+      render: (r) => (
+        <div>
+          <div>{r.party_id?.party_name || '-'}</div>
+          {(r.party_id?.GSTIN || r.party_id?.PAN) && (
+            <div className="text-[11px] font-mono-num text-slate-500">
+              {r.party_id?.GSTIN || ''}
+              {r.party_id?.GSTIN && r.party_id?.PAN ? ' · ' : ''}
+              {r.party_id?.PAN ? `PAN: ${r.party_id.PAN}` : ''}
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       key: 'target',

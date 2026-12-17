@@ -5,7 +5,17 @@ import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
-import { INDIAN_STATES, isValidPhone, normalizeLoadedPhone, sanitizePhoneInput } from '../../utils/formatters.js';
+import {
+  getSampleGstinForState,
+  INDIAN_STATES,
+  isValidPhone,
+  normalizeLoadedPhone,
+  normalizeTaxId,
+  SAMPLE_TAX_IDS,
+  sanitizePhoneInput,
+  validateGstinInput,
+  validatePanInput,
+} from '../../utils/formatters.js';
 
 export default function TenantProfile() {
   const { hasPermission, refreshBootstrap, showToast } = useERP();
@@ -43,8 +53,8 @@ export default function TenantProfile() {
           email: res.data.email || '',
           phone: normalizeLoadedPhone(res.data.phone),
           business_type: res.data.business_type || 'Travel Agency',
-          GSTIN: res.data.GSTIN || '',
-          PAN: res.data.PAN || '',
+          GSTIN: normalizeTaxId(res.data.GSTIN),
+          PAN: normalizeTaxId(res.data.PAN),
           address: res.data.address || '',
           city: res.data.city || '',
           state: res.data.state || '',
@@ -63,10 +73,25 @@ export default function TenantProfile() {
     loadProfile();
   }, []);
 
+  const panError = form.PAN ? validatePanInput(form.PAN) : '';
+  const gstinError = form.GSTIN ? validateGstinInput(form.GSTIN, { pan: form.PAN, state: form.state }) : '';
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!isValidPhone(form.phone)) {
       showToast('Phone number must be a valid 10-digit number (digits only, no leading 0)', 'error');
+      return;
+    }
+    const cleanPan = normalizeTaxId(form.PAN);
+    const cleanGstin = normalizeTaxId(form.GSTIN);
+    const panErr = validatePanInput(cleanPan);
+    if (panErr) {
+      showToast(panErr, 'error');
+      return;
+    }
+    const gstinErr = validateGstinInput(cleanGstin, { pan: cleanPan, state: form.state });
+    if (gstinErr) {
+      showToast(gstinErr, 'error');
       return;
     }
     setSaving(true);
@@ -77,8 +102,8 @@ export default function TenantProfile() {
         email: form.email,
         phone: form.phone,
         business_type: form.business_type,
-        GSTIN: form.GSTIN,
-        PAN: form.PAN,
+        GSTIN: cleanGstin,
+        PAN: cleanPan,
         address: form.address,
         city: form.city,
         state: form.state,
@@ -148,22 +173,28 @@ export default function TenantProfile() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">GSTIN</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">GSTIN (15 characters)</label>
               <input
                 disabled={!canEdit}
+                maxLength={15}
+                placeholder={`e.g. ${getSampleGstinForState(form.state)}`}
                 value={form.GSTIN}
-                onChange={(e) => setForm({ ...form, GSTIN: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num disabled:bg-slate-50"
+                onChange={(e) => setForm({ ...form, GSTIN: normalizeTaxId(e.target.value) })}
+                className={`w-full px-3 py-2 text-sm border rounded-md font-mono-num uppercase disabled:bg-slate-50 ${gstinError ? 'border-rose-400 focus:ring-rose-500' : 'border-slate-300'}`}
               />
+              {gstinError && <p className="mt-1 text-xs text-rose-600">{gstinError}</p>}
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">PAN</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">PAN (10 characters)</label>
               <input
                 disabled={!canEdit}
+                maxLength={10}
+                placeholder={`e.g. ${SAMPLE_TAX_IDS.PAN}`}
                 value={form.PAN}
-                onChange={(e) => setForm({ ...form, PAN: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num disabled:bg-slate-50"
+                onChange={(e) => setForm({ ...form, PAN: normalizeTaxId(e.target.value) })}
+                className={`w-full px-3 py-2 text-sm border rounded-md font-mono-num uppercase disabled:bg-slate-50 ${panError ? 'border-rose-400 focus:ring-rose-500' : 'border-slate-300'}`}
               />
+              {panError && <p className="mt-1 text-xs text-rose-600">{panError}</p>}
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Official Email</label>

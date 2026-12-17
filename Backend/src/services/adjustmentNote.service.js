@@ -315,7 +315,7 @@ export async function listAdjustmentNotes({ tenantId, branchScope, queryParams =
   if (queryParams.note_type) filter.note_type = queryParams.note_type;
 
   const notes = await AdjustmentNote.find(filter)
-    .populate({ path: 'party_id', select: 'party_name party_type' })
+    .populate({ path: 'party_id', select: 'party_name party_type GSTIN PAN state' })
     .populate({ path: 'target_invoice_id', select: 'invoice_number grand_total' })
     .populate({ path: 'target_bill_id', select: 'bill_number grand_total' })
     .sort({ note_date: -1, createdAt: -1 });

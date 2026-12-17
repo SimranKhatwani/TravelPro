@@ -7,7 +7,17 @@ import PageHeader from '../../components/ui/PageHeader.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
-import { formatDate, isValidPhone, sanitizePhoneInput } from '../../utils/formatters.js';
+import {
+  formatDate,
+  getSampleGstinForState,
+  INDIAN_STATES,
+  isValidPhone,
+  normalizeTaxId,
+  SAMPLE_TAX_IDS,
+  sanitizePhoneInput,
+  validateGstinInput,
+  validatePanInput,
+} from '../../utils/formatters.js';
 
 const EMPTY_ONBOARD = {
   tenant_code: '',
@@ -17,6 +27,8 @@ const EMPTY_ONBOARD = {
   phone: '',
   city: '',
   state: 'Rajasthan',
+  GSTIN: '',
+  PAN: '',
   branch_code: 'HQ',
   branch_name: 'Head Office',
   admin_password: 'Password@123',
@@ -75,16 +87,33 @@ export default function Tenants() {
     }
   };
 
+  const panError = form.PAN ? validatePanInput(form.PAN) : '';
+  const gstinError = form.GSTIN ? validateGstinInput(form.GSTIN, { pan: form.PAN, state: form.state }) : '';
+
   const handleOnboard = async (e) => {
     e.preventDefault();
     if (!isValidPhone(form.phone)) {
       showToast('Phone number must be a valid 10-digit number (digits only, no leading 0)', 'error');
       return;
     }
+    const cleanPan = normalizeTaxId(form.PAN);
+    const cleanGstin = normalizeTaxId(form.GSTIN);
+    const panErr = validatePanInput(cleanPan);
+    if (panErr) {
+      showToast(panErr, 'error');
+      return;
+    }
+    const gstinErr = validateGstinInput(cleanGstin, { pan: cleanPan, state: form.state });
+    if (gstinErr) {
+      showToast(gstinErr, 'error');
+      return;
+    }
     setSaving(true);
     try {
       await platformApi.post('/tenants', {
         ...form,
+        GSTIN: cleanGstin,
+        PAN: cleanPan,
         plan_id: form.plan_id || null,
       });
       showToast(`Tenant ${form.tenant_code.toUpperCase()} onboarded successfully`);
@@ -401,11 +430,39 @@ export default function Tenants() {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">State</label>
-              <input
+              <select
                 value={form.state}
                 onChange={(e) => setForm({ ...form, state: e.target.value })}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              >
+                {INDIAN_STATES.map((s) => (
+                  <option key={s.code} value={s.name}>
+                    {s.code} - {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">GSTIN (Optional, 15 chars)</label>
+              <input
+                maxLength={15}
+                placeholder={`e.g. ${getSampleGstinForState(form.state)}`}
+                value={form.GSTIN}
+                onChange={(e) => setForm({ ...form, GSTIN: normalizeTaxId(e.target.value) })}
+                className={`w-full px-3 py-2 text-sm border rounded-md font-mono-num uppercase ${gstinError ? 'border-rose-400' : 'border-slate-300'}`}
               />
+              {gstinError && <p className="mt-1 text-xs text-rose-600">{gstinError}</p>}
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">PAN (Optional, 10 chars)</label>
+              <input
+                maxLength={10}
+                placeholder={`e.g. ${SAMPLE_TAX_IDS.PAN}`}
+                value={form.PAN}
+                onChange={(e) => setForm({ ...form, PAN: normalizeTaxId(e.target.value) })}
+                className={`w-full px-3 py-2 text-sm border rounded-md font-mono-num uppercase ${panError ? 'border-rose-400' : 'border-slate-300'}`}
+              />
+              {panError && <p className="mt-1 text-xs text-rose-600">{panError}</p>}
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-slate-700 mb-1">Assign Initial SaaS Plan (Optional)</label>

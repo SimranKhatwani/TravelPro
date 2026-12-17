@@ -1,5 +1,6 @@
 import { AppError } from '../utils/AppError.js';
 import { toObjectId } from '../utils/objectId.js';
+import { validateAndNormalizeTaxIds } from '../utils/taxId.js';
 import { Tenant } from '../models/tenant.model.js';
 
 export async function getTenantProfile(tenantId) {
@@ -35,6 +36,14 @@ export async function updateTenantProfile(tenantId, payload = {}) {
       tenant[field] = typeof payload[field] === 'string' ? payload[field].trim() : payload[field];
     }
   }
+
+  const normalizedTax = validateAndNormalizeTaxIds({
+    PAN: tenant.PAN,
+    GSTIN: tenant.GSTIN,
+    state: tenant.state,
+  });
+  tenant.PAN = normalizedTax.PAN;
+  tenant.GSTIN = normalizedTax.GSTIN;
 
   await tenant.save();
   return tenant.toJSON();

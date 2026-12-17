@@ -1,6 +1,7 @@
 import { AppError } from '../utils/AppError.js';
 import { toObjectId } from '../utils/objectId.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
+import { validateAndNormalizeTaxIds } from '../utils/taxId.js';
 import { recordAuditLog } from './auditLog.service.js';
 import { Party } from '../models/party.model.js';
 import { Enquiry } from '../models/enquiry.model.js';
@@ -19,8 +20,17 @@ export async function createParty({ tenantId, actorUserId, payload }) {
     throw new AppError('party_type and party_name are required', 400, 'VALIDATION_ERROR');
   }
 
+  const normalizedTax = validateAndNormalizeTaxIds({
+    PAN: payload?.PAN,
+    GSTIN: payload?.GSTIN,
+    state: payload?.state,
+    state_code: payload?.state_code,
+  });
+
   const party = await Party.create({
     ...payload,
+    PAN: normalizedTax.PAN,
+    GSTIN: normalizedTax.GSTIN,
     tenant_id: toObjectId(tenantId),
     party_type: String(party_type).trim().toLowerCase(),
     party_name: String(party_name).trim(),
@@ -100,6 +110,15 @@ export async function updateParty({ tenantId, partyId, actorUserId, payload = {}
       party[field] = payload[field];
     }
   }
+
+  const normalizedTax = validateAndNormalizeTaxIds({
+    PAN: party.PAN,
+    GSTIN: party.GSTIN,
+    state: party.state,
+    state_code: party.state_code,
+  });
+  party.PAN = normalizedTax.PAN;
+  party.GSTIN = normalizedTax.GSTIN;
 
   await party.save();
 

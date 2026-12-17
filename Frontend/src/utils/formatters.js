@@ -2,19 +2,41 @@ export const INDIAN_STATES = [
   { code: '08', name: 'Rajasthan' },
   { code: '07', name: 'Delhi' },
   { code: '27', name: 'Maharashtra' },
-  { code: '29', name: 'Karnataka' },
   { code: '24', name: 'Gujarat' },
+  { code: '29', name: 'Karnataka' },
   { code: '33', name: 'Tamil Nadu' },
   { code: '09', name: 'Uttar Pradesh' },
   { code: '19', name: 'West Bengal' },
   { code: '36', name: 'Telangana' },
+  { code: '37', name: 'Andhra Pradesh' },
   { code: '06', name: 'Haryana' },
   { code: '30', name: 'Goa' },
   { code: '32', name: 'Kerala' },
   { code: '01', name: 'Jammu & Kashmir' },
   { code: '02', name: 'Himachal Pradesh' },
+  { code: '03', name: 'Punjab' },
+  { code: '04', name: 'Chandigarh' },
   { code: '05', name: 'Uttarakhand' },
+  { code: '10', name: 'Bihar' },
+  { code: '11', name: 'Sikkim' },
+  { code: '12', name: 'Arunachal Pradesh' },
+  { code: '13', name: 'Nagaland' },
+  { code: '14', name: 'Manipur' },
+  { code: '15', name: 'Mizoram' },
+  { code: '16', name: 'Tripura' },
+  { code: '17', name: 'Meghalaya' },
+  { code: '18', name: 'Assam' },
+  { code: '20', name: 'Jharkhand' },
+  { code: '21', name: 'Odisha' },
+  { code: '22', name: 'Chhattisgarh' },
   { code: '23', name: 'Madhya Pradesh' },
+  { code: '25', name: 'Daman & Diu' },
+  { code: '26', name: 'Dadra & Nagar Haveli and Daman & Diu' },
+  { code: '31', name: 'Lakshadweep' },
+  { code: '34', name: 'Puducherry' },
+  { code: '35', name: 'Andaman & Nicobar Islands' },
+  { code: '38', name: 'Ladakh' },
+  { code: '97', name: 'Other Territory' },
 ];
 
 export const TRAVEL_CATEGORIES = [
@@ -299,4 +321,102 @@ export function isValidPhone(value, { required = false } = {}) {
   if (!/^[1-9]\d{9}$/.test(trimmed)) return false;
   if (/^(\d)\1{9}$/.test(trimmed)) return false;
   return true;
+}
+
+export const SAMPLE_TAX_IDS = Object.freeze({
+  PAN: 'AABCR1234F',
+  GSTIN_BY_STATE: {
+    '08': '08AABCR1234F1ZS',
+    '07': '07AABCR1234F1ZU',
+    '27': '27AABCR1234F1ZS',
+    '24': '24AABCR1234F1ZY',
+  },
+  DEFAULT_GSTIN: '08AABCR1234F1ZS',
+});
+
+export const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+export const GSTIN_STRUCTURE_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const GSTIN_CHARSET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const VALID_STATE_CODES = new Set([...INDIAN_STATES.map((s) => s.code), '28']);
+
+export function normalizeTaxId(value) {
+  return String(value || '').replace(/\s+/g, '').toUpperCase();
+}
+
+export function resolveIndianStateCode(stateNameOrCode) {
+  const raw = String(stateNameOrCode || '').trim();
+  if (!raw) return '';
+  if (/^[0-9]{2}$/.test(raw) && VALID_STATE_CODES.has(raw)) return raw;
+  const match = INDIAN_STATES.find((s) => s.name.toLowerCase() === raw.toLowerCase());
+  if (match) return match.code;
+  const aliases = {
+    'andhra pradesh (pre-2014)': '28',
+    'jammu and kashmir': '01',
+    'andaman and nicobar islands': '35',
+    'dadra and nagar haveli and daman and diu': '26',
+    'nct of delhi': '07',
+    'new delhi': '07',
+    orissa: '21',
+    pondicherry: '34',
+  };
+  return aliases[raw.toLowerCase()] || '';
+}
+
+export function computeGstinCheckChar(gstinFirst14) {
+  const str = normalizeTaxId(gstinFirst14);
+  if (str.length !== 14) return '';
+  let factor = 1;
+  let sum = 0;
+  for (let i = 0; i < 14; i += 1) {
+    const codePoint = GSTIN_CHARSET.indexOf(str[i]);
+    if (codePoint < 0) return '';
+    let product = codePoint * factor;
+    factor = factor === 2 ? 1 : 2;
+    product = Math.floor(product / 36) + (product % 36);
+    sum += product;
+  }
+  const checkCodePoint = (36 - (sum % 36)) % 36;
+  return GSTIN_CHARSET[checkCodePoint];
+}
+
+export function validatePanInput(value, { required = false } = {}) {
+  const pan = normalizeTaxId(value);
+  if (!pan) return required ? 'PAN is required (e.g. AABCR1234F)' : '';
+  if (!PAN_REGEX.test(pan)) {
+    return 'Invalid PAN format. Must be 10 characters: 5 letters, 4 digits, 1 letter (e.g. AABCR1234F)';
+  }
+  return '';
+}
+
+export function validateGstinInput(value, { pan = '', state = '', stateCode = '', required = false } = {}) {
+  const gstin = normalizeTaxId(value);
+  if (!gstin) return required ? 'GSTIN is required (e.g. 08AABCR1234F1ZS)' : '';
+  if (gstin.length !== 15) {
+    return 'Invalid GSTIN length. GSTIN must be exactly 15 characters (e.g. 08AABCR1234F1ZS)';
+  }
+  if (!GSTIN_STRUCTURE_REGEX.test(gstin)) {
+    return 'Invalid GSTIN format. Expected 2-digit state code + 10-char PAN + entity code + Z + checksum';
+  }
+  const gstStateCode = gstin.slice(0, 2);
+  if (!VALID_STATE_CODES.has(gstStateCode)) {
+    return `Invalid GSTIN state code "${gstStateCode}"`;
+  }
+  const expectedCheck = computeGstinCheckChar(gstin.slice(0, 14));
+  if (!expectedCheck || gstin[14] !== expectedCheck) {
+    return `Invalid GSTIN checksum character (expected "${expectedCheck}" for entered prefix)`;
+  }
+  const normalizedPan = normalizeTaxId(pan);
+  if (normalizedPan && PAN_REGEX.test(normalizedPan) && gstin.slice(2, 12) !== normalizedPan) {
+    return `GSTIN embedded PAN (${gstin.slice(2, 12)}) does not match entered PAN (${normalizedPan})`;
+  }
+  const expectedStateCode = resolveIndianStateCode(stateCode || state);
+  if (expectedStateCode && gstStateCode !== expectedStateCode) {
+    return `GSTIN state code (${gstStateCode}) does not match selected state (${expectedStateCode})`;
+  }
+  return '';
+}
+
+export function getSampleGstinForState(stateNameOrCode) {
+  const code = resolveIndianStateCode(stateNameOrCode) || '08';
+  return SAMPLE_TAX_IDS.GSTIN_BY_STATE[code] || SAMPLE_TAX_IDS.DEFAULT_GSTIN;
 }

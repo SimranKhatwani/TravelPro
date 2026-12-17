@@ -1,6 +1,7 @@
 import { AppError } from '../utils/AppError.js';
 import { isValidObjectId, toObjectId } from '../utils/objectId.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
+import { validateAndNormalizeTaxIds } from '../utils/taxId.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { DEFAULT_ROLE_NAMES } from '../constants/permissions.js';
 import { seedDefaultChartOfAccounts } from './account.service.js';
@@ -247,6 +248,7 @@ export async function onboardPlatformTenant({ payload = {}, actorEmail = '' }) {
   }
 
   const normCode = String(tenant_code).trim().toUpperCase();
+  const normalizedTax = validateAndNormalizeTaxIds({ PAN, GSTIN, state });
   const existing = await Tenant.findOne({ tenant_code: normCode });
   if (existing) {
     throw new AppError(`Tenant code ${normCode} already exists`, 409, 'DUPLICATE_TENANT_CODE');
@@ -263,8 +265,8 @@ export async function onboardPlatformTenant({ payload = {}, actorEmail = '' }) {
           email: String(email).trim().toLowerCase(),
           phone,
           business_type,
-          GSTIN,
-          PAN,
+          GSTIN: normalizedTax.GSTIN,
+          PAN: normalizedTax.PAN,
           address,
           city,
           state,

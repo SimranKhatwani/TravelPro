@@ -212,7 +212,7 @@ export async function listPurchaseBills({ tenantId, branchScope, queryParams = {
   const { page, limit, skip, sort } = parsePagination(queryParams, { bill_date: -1, createdAt: -1 });
   const [items, total] = await Promise.all([
     PurchaseBill.find(filter)
-      .populate({ path: 'party_id', select: 'party_name party_type GSTIN state' })
+      .populate({ path: 'party_id', select: 'party_name party_type GSTIN PAN state' })
       .populate({ path: 'booking_id', select: 'booking_number' })
       .sort(sort)
       .skip(skip)
@@ -231,7 +231,7 @@ export async function getPurchaseBillById({ tenantId, billId, branchScope }) {
     _id: toObjectId(billId),
     tenant_id: toObjectId(tenantId),
   })
-    .populate({ path: 'party_id', select: 'party_name party_type GSTIN state billing_address' })
+    .populate({ path: 'party_id', select: 'party_name party_type GSTIN PAN state billing_address' })
     .populate({ path: 'booking_id', select: 'booking_number' });
 
   if (!bill) throw new AppError('Purchase bill not found', 404, 'BILL_NOT_FOUND');
