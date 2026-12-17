@@ -90,7 +90,7 @@ export default function Providers() {
       sortable: true,
       render: (r) => (
         <div className="flex items-center gap-2">
-          <Globe className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+          <Globe className="w-4 h-4 text-teal-600 shrink-0" />
           <span className="font-medium text-slate-900">{r.provider_name}</span>
         </div>
       ),
@@ -154,7 +154,7 @@ export default function Providers() {
               setForm(EMPTY_PROVIDER);
               setFormOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-indigo-600 text-white rounded-md hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 shadow-xs cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" /> Register Global Provider
           </button>
@@ -245,7 +245,7 @@ export default function Providers() {
             <button type="button" onClick={() => setFormOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md">
               Cancel
             </button>
-            <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-md hover:bg-indigo-700">
+            <button type="submit" className="px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 cursor-pointer">
               Save Provider
             </button>
           </div>

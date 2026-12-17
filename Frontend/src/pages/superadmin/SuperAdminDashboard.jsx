@@ -25,7 +25,7 @@ function StatCard({ title, value, subtitle, icon: Icon }) {
           <div className="text-[28px] font-bold font-mono-num text-slate-900 mt-2 leading-none">{value}</div>
         </div>
         {Icon && (
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600 shrink-0">
             <Icon className="w-5 h-5" />
           </div>
         )}
@@ -155,7 +155,7 @@ export default function SuperAdminDashboard() {
                   </div>
                   <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-indigo-600 rounded-full"
+                      className="h-full bg-teal-600 rounded-full"
                       style={{ width: `${Math.round(((item.registrations || 0) / maxGrowth) * 100)}%` }}
                     />
                   </div>
@@ -169,7 +169,7 @@ export default function SuperAdminDashboard() {
         <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900">Recent Tenant Registrations</h2>
-            <Link to="/sd/tenants" className="text-[13px] font-semibold text-indigo-700 hover:underline">
+            <Link to="/sd/tenants" className="text-[13px] font-semibold text-teal-700 hover:underline">
               View All
             </Link>
           </div>
@@ -182,7 +182,7 @@ export default function SuperAdminDashboard() {
                   <div className="min-w-0">
                     <Link
                       to={`/sd/tenants/${t.tenant_id}`}
-                      className="text-sm font-semibold text-slate-900 hover:text-indigo-700 truncate block"
+                      className="text-sm font-semibold text-slate-900 hover:text-teal-700 truncate block"
                     >
                       {t.tenant_name}{' '}
                       <span className="font-mono-num text-slate-500">({t.tenant_code})</span>
@@ -206,7 +206,7 @@ export default function SuperAdminDashboard() {
       <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between">
           <h2 className="text-base font-bold text-slate-900">Recent Platform Activity</h2>
-          <Link to="/sd/audit-logs" className="text-[13px] font-semibold text-indigo-700 hover:underline">
+          <Link to="/sd/audit-logs" className="text-[13px] font-semibold text-teal-700 hover:underline">
             Full Audit Log
           </Link>
         </div>
@@ -236,7 +236,7 @@ export default function SuperAdminDashboard() {
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase ${
                           log.scope === 'platform'
-                            ? 'bg-indigo-50 text-indigo-700'
+                            ? 'bg-teal-50 text-teal-800 border border-teal-200'
                             : 'bg-slate-100 text-slate-700'
                         }`}
                       >

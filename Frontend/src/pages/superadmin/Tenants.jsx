@@ -106,7 +106,7 @@ export default function Tenants() {
               setForm(EMPTY_ONBOARD);
               setOnboardOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-indigo-600 text-white rounded-md hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 shadow-xs cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" /> Onboard Tenant
           </button>
@@ -121,7 +121,7 @@ export default function Tenants() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by tenant code, name, owner, or email..."
-            className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500"
           />
         </div>
         <select
@@ -175,7 +175,7 @@ export default function Tenants() {
                       <td className="px-4 py-3 font-mono-num font-semibold text-slate-900">{t.tenant_code}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
-                          <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                          <Building2 className="w-4 h-4 text-teal-600 shrink-0" />
                           <div>
                             <div className="font-medium text-slate-900">{t.tenant_name}</div>
                             <div className="text-[11px] text-slate-500">
@@ -353,7 +353,7 @@ export default function Tenants() {
             <button type="button" onClick={() => setOnboardOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md">
               Cancel
             </button>
-            <button type="submit" disabled={saving} className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-60">
+            <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 disabled:opacity-60 cursor-pointer">
               {saving ? 'Onboarding...' : 'Create Tenant Workspace'}
             </button>
           </div>

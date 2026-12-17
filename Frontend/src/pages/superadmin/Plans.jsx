@@ -101,7 +101,7 @@ export default function Plans() {
               setForm(EMPTY_PLAN);
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-indigo-600 text-white rounded-md hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 shadow-xs cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" /> Create SaaS Plan
           </button>
@@ -122,7 +122,7 @@ export default function Plans() {
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-indigo-600" />
+                    <Layers className="w-4 h-4 text-teal-600" />
                     <h3 className="text-base font-semibold text-slate-900">{plan.plan_name}</h3>
                   </div>
                   <StatusLabel status={plan.status} />
@@ -134,11 +134,11 @@ export default function Plans() {
                 </div>
                 <ul className="mt-4 space-y-1.5 text-xs text-slate-700">
                   <li className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
                     Branch Quota: <strong className="font-mono-num">{plan.branch_limit}</strong>
                   </li>
                   <li className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
                     User Quota: <strong className="font-mono-num">{plan.user_limit}</strong>
                   </li>
                 </ul>
@@ -272,7 +272,7 @@ export default function Plans() {
             <button type="button" onClick={() => setModalOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md">
               Cancel
             </button>
-            <button type="submit" disabled={saving} className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-md hover:bg-indigo-700">
+            <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 cursor-pointer">
               {saving ? 'Saving...' : 'Save Plan'}
             </button>
           </div>

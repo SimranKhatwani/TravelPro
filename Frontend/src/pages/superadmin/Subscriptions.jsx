@@ -99,7 +99,7 @@ export default function Subscriptions() {
               });
               setAssignOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-indigo-600 text-white rounded-md hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 shadow-xs cursor-pointer"
           >
             <ShieldCheck className="w-3.5 h-3.5" /> Assign Plan to Tenant
           </button>
@@ -238,7 +238,7 @@ export default function Subscriptions() {
             <button type="button" onClick={() => setAssignOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md">
               Cancel
             </button>
-            <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-md hover:bg-indigo-700">
+            <button type="submit" className="px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 cursor-pointer">
               Activate Subscription
             </button>
           </div>

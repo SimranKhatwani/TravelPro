@@ -39,26 +39,26 @@ export default function SuperAdminLayout({ children }) {
   };
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#090F1E] text-slate-300 select-none border-r border-slate-800/80">
+    <div className="flex flex-col h-full bg-gradient-to-b from-[#081322] via-[#0B192C] to-[#0D2137] text-slate-300 select-none border-r border-slate-800/80">
       <div
-        className={`h-14 flex items-center border-b border-slate-800 shrink-0 ${
+        className={`h-16 flex items-center border-b border-slate-800/80 shrink-0 ${
           collapsed ? 'justify-center px-2' : 'justify-between px-4'
         }`}
       >
         <div
           onClick={collapsed ? () => setCollapsed(false) : undefined}
           title={collapsed ? 'Expand sidebar' : undefined}
-          className={`flex items-center gap-2.5 ${collapsed ? 'cursor-pointer' : 'min-w-0'}`}
+          className={`flex items-center gap-3 ${collapsed ? 'cursor-pointer' : 'min-w-0'}`}
         >
-          <div className="w-8 h-8 rounded-md bg-indigo-600 flex items-center justify-center text-white shrink-0">
-            <ShieldCheck className="w-4 h-4" />
+          <div className="w-9 h-9 rounded-lg bg-teal-600/90 border border-teal-400/30 flex items-center justify-center text-white shrink-0 shadow-sm">
+            <ShieldCheck className="w-5 h-5" />
           </div>
           {!collapsed && (
             <div className="min-w-0">
-              <div className="text-sm font-semibold text-white tracking-tight truncate">
+              <div className="text-base font-bold text-white tracking-tight truncate leading-tight">
                 TravelPro SD
               </div>
-              <div className="text-[10px] font-medium uppercase tracking-wider text-indigo-300 truncate">
+              <div className="text-xs font-medium text-teal-300/90 truncate mt-0.5">
                 Platform Console
               </div>
             </div>
@@ -113,10 +113,10 @@ export default function SuperAdminLayout({ children }) {
               to={item.path}
               onClick={() => setMobileOpen(false)}
               className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-xl text-[14px] font-medium transition-colors ${
+                `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14.5px] font-medium transition-all ${
                   isActive
-                    ? 'bg-indigo-600/25 text-indigo-100 border border-indigo-500/35'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/75'
+                    ? 'bg-gradient-to-r from-teal-600 to-teal-500 text-white shadow-sm shadow-teal-950/50'
+                    : 'text-slate-200 hover:text-white hover:bg-slate-800/75'
                 }`
               }
               title={collapsed ? item.label : undefined}
@@ -128,14 +128,14 @@ export default function SuperAdminLayout({ children }) {
         })}
       </nav>
 
-      <div className="shrink-0 p-3 border-t border-slate-800 bg-[#070C18]">
+      <div className="shrink-0 p-3 border-t border-slate-800/80 bg-[#07111E]/85">
         {!collapsed ? (
           <div className="space-y-2.5">
             <div className="px-1">
-              <div className="text-xs font-semibold text-white truncate">
+              <div className="text-sm font-semibold text-white truncate">
                 {superAdmin?.email || 'superadmin@travelpro.platform'}
               </div>
-              <div className="text-[11px] text-indigo-300 truncate mt-0.5">
+              <div className="text-xs text-teal-300 truncate mt-0.5">
                 {superAdmin?.role || 'PLATFORM_SUPER_ADMIN'}
               </div>
             </div>
@@ -194,7 +194,7 @@ export default function SuperAdminLayout({ children }) {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2.5">
-              <span className="px-2.5 py-1 text-xs font-semibold uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full">
+              <span className="px-2.5 py-1 text-xs font-semibold uppercase tracking-wider bg-teal-50 text-teal-800 border border-teal-200 rounded-full">
                 Platform Super Admin
               </span>
               <span className="hidden sm:inline text-[13px] text-slate-500 font-medium">
@@ -240,7 +240,7 @@ export default function SuperAdminLayout({ children }) {
                   ? 'border-red-200 text-red-900'
                   : isInfo
                   ? 'border-slate-200 text-slate-800'
-                  : 'border-indigo-200 text-indigo-950'
+                  : 'border-emerald-200 text-emerald-900'
               }`}
             >
               {isErr ? (
@@ -248,7 +248,7 @@ export default function SuperAdminLayout({ children }) {
               ) : isInfo ? (
                 <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
               ) : (
-                <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               )}
               <span className="flex-1">{t.message}</span>
               <button

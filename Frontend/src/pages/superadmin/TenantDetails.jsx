@@ -51,7 +51,7 @@ export default function TenantDetails() {
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-2 text-xs">
-        <Link to="/sd/tenants" className="inline-flex items-center gap-1 text-indigo-700 hover:underline font-medium">
+        <Link to="/sd/tenants" className="inline-flex items-center gap-1 text-teal-700 hover:underline font-medium">
           <ArrowLeft className="w-3.5 h-3.5" /> Back to Tenants
         </Link>
       </div>
@@ -97,7 +97,7 @@ export default function TenantDetails() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white border border-slate-200 rounded-lg p-4 md:col-span-2 space-y-2 text-xs">
           <div className="flex items-center gap-2 font-semibold text-sm text-slate-900 pb-2 border-b border-slate-100">
-            <Building2 className="w-4 h-4 text-indigo-600" /> Business Profile
+            <Building2 className="w-4 h-4 text-teal-600" /> Business Profile
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
             <div><span className="text-slate-500 block">Business Type</span><strong>{tenant.business_type || 'Travel Agency'}</strong></div>
