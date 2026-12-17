@@ -149,10 +149,12 @@ export async function dispatchChannelNotifications({
   const tenantName = tenant?.tenant_name || 'TravelPro';
   const rendered = renderTemplate(templateKey, { tenantName, data });
   const results = [];
+  const normalizedPhone = String(recipientPhone || '').replace(/\D/g, '').slice(-10);
+  const safeRecipientPhone = /^[1-9]\d{9}$/.test(normalizedPhone) ? normalizedPhone : '';
 
   for (const channel of channels) {
     if (channel === 'email' && !recipientEmail) continue;
-    if (channel === 'sms' && !recipientPhone) continue;
+    if (channel === 'sms' && !safeRecipientPhone) continue;
 
     const scopedKey = eventKey ? `${eventKey}:${channel}` : null;
     if (scopedKey) {
@@ -175,7 +177,7 @@ export async function dispatchChannelNotifications({
       channel,
       event_key: scopedKey,
       recipient_email: channel === 'email' ? recipientEmail : '',
-      recipient_phone: channel === 'sms' ? recipientPhone : '',
+      recipient_phone: channel === 'sms' ? safeRecipientPhone : '',
       title: rendered.subject,
       message: channel === 'email' ? rendered.body : rendered.sms,
       entity_type: entityType,
@@ -187,7 +189,7 @@ export async function dispatchChannelNotifications({
       () =>
         channel === 'email'
           ? deliverEmail({ to: recipientEmail, subject: rendered.subject, text: rendered.body })
-          : deliverSms({ to: recipientPhone, message: rendered.sms }),
+          : deliverSms({ to: safeRecipientPhone, message: rendered.sms }),
       2
     );
 

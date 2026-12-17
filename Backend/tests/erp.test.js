@@ -23,7 +23,7 @@ before(async () => {
       party_type: 'customer',
       party_name: 'ERP Corporate Client',
       email: 'client@corp.in',
-      phone: '+91 98111 11111',
+      phone: '9811111111',
       state: 'Rajasthan',
       state_code: '08',
     },

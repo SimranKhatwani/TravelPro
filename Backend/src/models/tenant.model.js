@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { phoneSchemaValidator } from '../utils/phone.js';
 
 const { Schema } = mongoose;
 
@@ -40,6 +41,7 @@ const tenantSchema = new Schema(
       type: String,
       trim: true,
       default: '',
+      validate: phoneSchemaValidator,
     },
     business_type: {
       type: String,

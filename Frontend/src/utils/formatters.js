@@ -282,3 +282,21 @@ export function isPastFinancialYear(fy, baseDate = new Date()) {
   const currentStartYear = Number(getCurrentFinancialYear(baseDate).split('-')[0]);
   return fyStartYear < currentStartYear;
 }
+
+export function sanitizePhoneInput(value) {
+  return String(value || '').replace(/\D/g, '').slice(0, 10);
+}
+
+export function normalizeLoadedPhone(value) {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+export function isValidPhone(value, { required = false } = {}) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return !required;
+  if (!/^[1-9]\d{9}$/.test(trimmed)) return false;
+  if (/^(\d)\1{9}$/.test(trimmed)) return false;
+  return true;
+}

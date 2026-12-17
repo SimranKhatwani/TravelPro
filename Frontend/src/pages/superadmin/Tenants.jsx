@@ -7,7 +7,7 @@ import PageHeader from '../../components/ui/PageHeader.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
-import { formatDate } from '../../utils/formatters.js';
+import { formatDate, isValidPhone, sanitizePhoneInput } from '../../utils/formatters.js';
 
 const EMPTY_ONBOARD = {
   tenant_code: '',
@@ -77,6 +77,10 @@ export default function Tenants() {
 
   const handleOnboard = async (e) => {
     e.preventDefault();
+    if (!isValidPhone(form.phone)) {
+      showToast('Phone number must be a valid 10-digit number (digits only, no leading 0)', 'error');
+      return;
+    }
     setSaving(true);
     try {
       await platformApi.post('/tenants', {
@@ -345,11 +349,17 @@ export default function Tenants() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Phone</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Phone (10 digits)</label>
               <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[1-9][0-9]{9}"
+                placeholder="10-digit phone number"
+                title="Enter a valid 10-digit phone number (no leading 0)"
                 value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                onChange={(e) => setForm({ ...form, phone: sanitizePhoneInput(e.target.value) })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num"
               />
             </div>
             <div>

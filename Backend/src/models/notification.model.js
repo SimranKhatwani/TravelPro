@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
+import { phoneSchemaValidator } from '../utils/phone.js';
 
 const { Schema } = mongoose;
 
@@ -51,6 +52,7 @@ const notificationSchema = createEntitySchema(
       type: String,
       trim: true,
       default: '',
+      validate: phoneSchemaValidator,
     },
     title: {
       type: String,

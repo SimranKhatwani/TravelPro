@@ -20,7 +20,7 @@ import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
-import { formatDate } from '../../utils/formatters.js';
+import { formatDate, isValidPhone, normalizeLoadedPhone, sanitizePhoneInput } from '../../utils/formatters.js';
 
 const MODULE_SUBMODULES = {
   dashboard: [
@@ -239,7 +239,7 @@ export default function StaffDirectory() {
       employee_id: row.employee_id || '',
       full_name: row.full_name || '',
       email: row.email === '-' ? '' : row.email || '',
-      phone: row.phone || '',
+      phone: normalizeLoadedPhone(row.phone),
       password: '',
       role_id: row.role_id || roles[0]?.role_id || '',
       originalRoleId: row.role_id || '',
@@ -255,6 +255,10 @@ export default function StaffDirectory() {
 
   const handleSaveStaff = async (e) => {
     e.preventDefault();
+    if (!isValidPhone(staffForm.phone)) {
+      showToast('Phone number must be a valid 10-digit number (digits only, no leading 0)', 'error');
+      return;
+    }
     setSavingStaff(true);
     try {
       const payload = {
@@ -1011,11 +1015,17 @@ export default function StaffDirectory() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Phone</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Phone (10 digits)</label>
               <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[1-9][0-9]{9}"
+                placeholder="10-digit phone number"
+                title="Enter a valid 10-digit phone number (no leading 0)"
                 value={staffForm.phone}
-                onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })}
-                className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl"
+                onChange={(e) => setStaffForm({ ...staffForm, phone: sanitizePhoneInput(e.target.value) })}
+                className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl font-mono-num"
               />
             </div>
             <div>

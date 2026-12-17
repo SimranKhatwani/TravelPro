@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
+import { phoneSchemaValidator } from '../utils/phone.js';
 
 const { Schema } = mongoose;
 
@@ -39,6 +40,7 @@ const partySchema = createEntitySchema(
       type: String,
       trim: true,
       default: '',
+      validate: phoneSchemaValidator,
     },
     GSTIN: {
       type: String,

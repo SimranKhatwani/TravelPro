@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
+import { phoneSchemaValidator } from '../utils/phone.js';
 
 const { Schema } = mongoose;
 
@@ -45,6 +46,7 @@ const userSchema = new Schema(
       type: String,
       trim: true,
       default: '',
+      validate: phoneSchemaValidator,
     },
     password: {
       type: String,

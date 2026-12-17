@@ -5,7 +5,7 @@ import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
-import { INDIAN_STATES } from '../../utils/formatters.js';
+import { INDIAN_STATES, isValidPhone, normalizeLoadedPhone, sanitizePhoneInput } from '../../utils/formatters.js';
 
 export default function TenantProfile() {
   const { hasPermission, refreshBootstrap, showToast } = useERP();
@@ -41,7 +41,7 @@ export default function TenantProfile() {
           tenant_name: res.data.tenant_name || '',
           owner_name: res.data.owner_name || '',
           email: res.data.email || '',
-          phone: res.data.phone || '',
+          phone: normalizeLoadedPhone(res.data.phone),
           business_type: res.data.business_type || 'Travel Agency',
           GSTIN: res.data.GSTIN || '',
           PAN: res.data.PAN || '',
@@ -65,6 +65,10 @@ export default function TenantProfile() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!isValidPhone(form.phone)) {
+      showToast('Phone number must be a valid 10-digit number (digits only, no leading 0)', 'error');
+      return;
+    }
     setSaving(true);
     try {
       await api.put('/tenants/profile', {
@@ -172,12 +176,18 @@ export default function TenantProfile() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Phone</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Phone (10 digits)</label>
               <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[1-9][0-9]{9}"
+                placeholder="10-digit phone number"
+                title="Enter a valid 10-digit phone number (no leading 0)"
                 disabled={!canEdit}
                 value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md disabled:bg-slate-50"
+                onChange={(e) => setForm({ ...form, phone: sanitizePhoneInput(e.target.value) })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num disabled:bg-slate-50"
               />
             </div>
             <div className="md:col-span-2">

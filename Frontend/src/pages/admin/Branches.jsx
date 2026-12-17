@@ -8,7 +8,7 @@ import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
-import { INDIAN_STATES } from '../../utils/formatters.js';
+import { INDIAN_STATES, isValidPhone, normalizeLoadedPhone, sanitizePhoneInput } from '../../utils/formatters.js';
 
 const EMPTY_BRANCH = {
   branch_code: '',
@@ -62,6 +62,10 @@ export default function Branches() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!isValidPhone(form.phone)) {
+      showToast('Phone number must be a valid 10-digit number (digits only, no leading 0)', 'error');
+      return;
+    }
     setSaving(true);
     try {
       if (form.branch_id) {
@@ -147,7 +151,7 @@ export default function Branches() {
                 <button
                   type="button"
                   onClick={() => {
-                    setForm({ ...EMPTY_BRANCH, ...r });
+                    setForm({ ...EMPTY_BRANCH, ...r, phone: normalizeLoadedPhone(r.phone) });
                     setOpen(true);
                   }}
                   className="p-1.5 rounded text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
@@ -268,11 +272,17 @@ export default function Branches() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Phone</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Phone (10 digits)</label>
               <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[1-9][0-9]{9}"
+                placeholder="10-digit phone number"
+                title="Enter a valid 10-digit phone number (no leading 0)"
                 value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                onChange={(e) => setForm({ ...form, phone: sanitizePhoneInput(e.target.value) })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num"
               />
             </div>
             <div>

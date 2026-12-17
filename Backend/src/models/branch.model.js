@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { phoneSchemaValidator } from '../utils/phone.js';
 
 const { Schema } = mongoose;
 
@@ -47,6 +48,7 @@ const branchSchema = new Schema(
       type: String,
       trim: true,
       default: '',
+      validate: phoneSchemaValidator,
     },
     email: {
       type: String,

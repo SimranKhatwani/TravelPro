@@ -452,7 +452,7 @@ test('E. Platform Super Admin Portal (/sd) isolation & management APIs', async (
       tenant_name: 'Horizon Holidays Pvt Ltd',
       owner_name: 'Meera Patel',
       email: 'owner@horizonholidays.in',
-      phone: '+91-9811100001',
+      phone: '9811100001',
       city: 'Ahmedabad',
       state: 'Gujarat',
       branch_code: 'AMD',
