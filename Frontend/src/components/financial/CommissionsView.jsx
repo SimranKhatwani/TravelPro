@@ -39,7 +39,7 @@ export default function CommissionsView() {
         api.get('/commissions', scopeQuery()),
         api.get('/commissions/rules').catch(() => ({ data: [] })),
         api.get('/bookings', { limit: 100 }).catch(() => ({ data: [] })),
-        api.get('/employees', { limit: 100 }).catch(() => ({ data: [] })),
+        api.get('/staff/employees', { limit: 100 }).catch(() => ({ data: [] })),
         api.get('/parties', { limit: 100 }).catch(() => ({ data: [] })),
       ]);
       setCommissions(Array.isArray(cRes?.data) ? cRes.data : []);

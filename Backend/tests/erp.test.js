@@ -42,7 +42,7 @@ before(async () => {
   });
   supplierId = suppRes.json.data.party_id;
 
-  const empRes = await ctx.request('POST', '/api/v1/employees', {
+  const empRes = await ctx.request('POST', '/api/v1/staff/employees', {
     token: admin.token,
     body: {
       employee_name: 'Siddharth Sales',

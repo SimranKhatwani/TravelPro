@@ -276,7 +276,7 @@ export default function StaffDirectory() {
           await api.post('/staff', payload);
         }
       } else if (staffForm.employee_id) {
-        await api.put(`/employees/${staffForm.employee_id}`, {
+        await api.put(`/staff/employees/${staffForm.employee_id}`, {
           employee_name: staffForm.full_name,
           designation: staffForm.designation || 'Travel Executive',
           department: staffForm.department || 'Travel Operations',
@@ -303,11 +303,11 @@ export default function StaffDirectory() {
     try {
       if (row.has_login && row.user_id) {
         const nextStatus = row.status === 'active' ? 'inactive' : 'active';
-        await api.patch(`/users/${row.user_id}/status`, { status: nextStatus });
+        await api.patch(`/staff/${row.user_id}/status`, { status: nextStatus });
         showToast(`${row.full_name} marked ${nextStatus}`);
       } else if (row.employee_id) {
         const nextStatus = row.employment_status === 'active' ? 'resigned' : 'active';
-        await api.put(`/employees/${row.employee_id}`, { employment_status: nextStatus });
+        await api.put(`/staff/employees/${row.employee_id}`, { employment_status: nextStatus });
         showToast(`${row.full_name} marked ${nextStatus}`);
       }
       await loadAll();

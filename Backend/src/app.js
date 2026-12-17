@@ -21,7 +21,6 @@ import bookingRoutes from './routes/booking.routes.js';
 import { createBranchRouter } from './routes/branch.routes.js';
 import commissionRoutes from './routes/commission.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
-import employeeRoutes from './routes/employee.routes.js';
 import enquiryRoutes from './routes/enquiry.routes.js';
 import financialTransactionRoutes from './routes/financialTransaction.routes.js';
 import integrationRoutes from './routes/integration.routes.js';
@@ -29,7 +28,6 @@ import journalEntryRoutes from './routes/journalEntry.routes.js';
 import notificationRoutes from './routes/notification.routes.js';
 import partyRoutes from './routes/party.routes.js';
 import paymentRoutes from './routes/payment.routes.js';
-import planRoutes from './routes/plan.routes.js';
 import platformRoutes from './routes/platform.routes.js';
 import providerBookingRoutes from './routes/providerBooking.routes.js';
 import purchaseBillRoutes from './routes/purchaseBill.routes.js';
@@ -41,9 +39,7 @@ import settingRoutes from './routes/setting.routes.js';
 import staffRoutes from './routes/staff.routes.js';
 import subscriptionRoutes from './routes/subscription.routes.js';
 import tenantRoutes from './routes/tenant.routes.js';
-import transactionAllocationRoutes from './routes/transactionAllocation.routes.js';
 import travelDocumentRoutes from './routes/travelDocument.routes.js';
-import { createUserRouter } from './routes/user.routes.js';
 
 export function createApp() {
   const app = express();
@@ -108,32 +104,17 @@ export function createApp() {
   app.get('/api/v1/docs.json', (req, res) => res.status(200).json(openApiSpec));
   app.use('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
 
-  const markDeprecatedApi = (req, res, next) => {
-    res.setHeader('Deprecation', 'true');
-    res.setHeader('Link', '</api/v1>; rel="successor-version"');
-    next();
-  };
-
-  // RBAC & Core routes (backward-compatible /api/* mounts with identical quota & isolation rules)
-  app.use('/api/auth', markDeprecatedApi, createAuthRateLimiter(), authRoutes);
-  app.use('/api/roles', markDeprecatedApi, roleRoutes);
-  app.use('/api/users', markDeprecatedApi, createUserRouter({ enforceQuota: true }));
-  app.use('/api/branches', markDeprecatedApi, createBranchRouter({ enforceQuota: true }));
-
-  // Platform Super Admin authentication
+  // Platform Super Admin API (/api/v1/platform/*)
   app.use('/api/v1/platform', createAuthRateLimiter(), platformRoutes);
 
   // Versioned TravelPro ERP REST API (/api/v1/*)
   app.use('/api/v1/auth', createAuthRateLimiter(), authRoutes);
   app.use('/api/v1/roles', roleRoutes);
-  app.use('/api/v1/users', createUserRouter({ enforceQuota: true }));
   app.use('/api/v1/staff', staffRoutes);
   app.use('/api/v1/tenants', tenantRoutes);
   app.use('/api/v1/branches', createBranchRouter({ enforceQuota: true }));
-  app.use('/api/v1/plans', planRoutes);
   app.use('/api/v1/subscriptions', subscriptionRoutes);
   app.use('/api/v1/parties', partyRoutes);
-  app.use('/api/v1/employees', employeeRoutes);
   app.use('/api/v1/accounts', accountRoutes);
   app.use('/api/v1/settings', settingRoutes);
   app.use('/api/v1/notifications', notificationRoutes);
@@ -150,7 +131,6 @@ export function createApp() {
   app.use('/api/v1/purchase-bills', purchaseBillRoutes);
   app.use('/api/v1/adjustment-notes', adjustmentNoteRoutes);
   app.use('/api/v1/transactions', financialTransactionRoutes);
-  app.use('/api/v1/allocations', transactionAllocationRoutes);
   app.use('/api/v1/payments', paymentRoutes);
   app.use('/api/v1/commissions', commissionRoutes);
   app.use('/api/v1/journal-entries', journalEntryRoutes);

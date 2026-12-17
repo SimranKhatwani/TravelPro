@@ -379,43 +379,62 @@ export function buildOpenApiSpec() {
           },
         })
       ),
-      '/users': mergePath(
-        ep('get', 'List tenant users (never exposes password hashes)', 'RBAC', 'administration.manage_users | administration.view', { parameters: paginationParams }),
-        ep('post', 'Create tenant user (enforces plan user_limit & branch scope)', 'RBAC', 'administration.manage_users', {
+      '/staff': mergePath(
+        ep('get', 'Get unified staff directory overview (users, employees, roles, and permission matrix)', 'RBAC', 'administration.view | administration.manage_users'),
+        ep('post', 'Create staff member (user login and/or employee profile; enforces user quota)', 'RBAC', 'administration.manage_users', {
           okCode: 201,
           requestBody: {
             type: 'object',
-            required: ['full_name', 'email', 'password', 'role_id'],
+            required: ['full_name'],
             properties: {
               full_name: { type: 'string' },
               email: { type: 'string' },
               password: { type: 'string' },
               role_id: { type: 'string' },
               branch_id: { type: 'string', nullable: true },
+              enable_login: { type: 'boolean' },
+              enable_employee: { type: 'boolean' },
             },
           },
         })
       ),
-      '/users/{id}': mergePath(
-        ep('get', 'Get user by ID', 'RBAC', 'administration.manage_users | administration.view', { parameters: [idParam()] }),
-        ep('put', 'Update user profile (self role escalation blocked)', 'RBAC', 'administration.manage_users', {
+      '/staff/employees': mergePath(
+        ep('get', 'List tenant employees and consultants', 'RBAC', 'administration.view | travel_operations.view | financial_management.view', { parameters: paginationParams }),
+        ep('post', 'Create standalone employee/consultant profile', 'RBAC', 'administration.manage_users | administration.manage', {
+          okCode: 201,
+          requestBody: {
+            type: 'object',
+            required: ['employee_name'],
+            properties: { employee_name: { type: 'string' }, branch_id: { type: 'string' }, designation: { type: 'string' } },
+          },
+        })
+      ),
+      '/staff/employees/{id}': ep('put', 'Update employee profile', 'RBAC', 'administration.manage_users | administration.manage', {
+        parameters: [idParam()],
+        requestBody: { type: 'object' },
+      }),
+      '/staff/{id}': mergePath(
+        ep('get', 'Get staff user by ID', 'RBAC', 'administration.view | administration.manage_users', { parameters: [idParam()] }),
+        ep('put', 'Update staff member profile and role/branch assignment', 'RBAC', 'administration.manage_users', {
           parameters: [idParam()],
           requestBody: { type: 'object' },
-        }),
-        ep('delete', 'Deactivate/delete user', 'RBAC', 'administration.manage_users', { parameters: [idParam()] })
+        })
       ),
-      '/users/{id}/status': ep('patch', 'Activate or deactivate user', 'RBAC', 'administration.manage_users', {
+      '/staff/{id}/status': ep('patch', 'Activate or deactivate staff login', 'RBAC', 'administration.manage_users', {
         parameters: [idParam()],
         requestBody: { type: 'object', required: ['status'], properties: { status: { type: 'string', enum: ['active', 'inactive'] } } },
       }),
-      '/users/{id}/role': ep('patch', 'Assign user role within same tenant', 'RBAC', 'administration.manage_users', {
-        parameters: [idParam()],
-        requestBody: { type: 'object', required: ['role_id'], properties: { role_id: { type: 'string' } } },
-      }),
+      '/staff/{id}/permissions': mergePath(
+        ep('get', 'Get effective permissions for staff member role', 'RBAC', 'administration.view | administration.manage_roles', { parameters: [idParam()] }),
+        ep('put', 'Update role permissions for staff member', 'RBAC', 'administration.manage_roles', {
+          parameters: [idParam()],
+          requestBody: { type: 'object', required: ['permissions'], properties: { permissions: { type: 'array', items: { type: 'string' } } } },
+        })
+      ),
 
       // ---------- SaaS Plans & Subscriptions ----------
-      '/plans': mergePath(
-        ep('get', 'List available SaaS subscription plans', 'Subscriptions', 'authenticated'),
+      '/platform/plans': mergePath(
+        ep('get', 'List SaaS subscription plans (Platform Super Admin)', 'Subscriptions', 'platform_super_admin'),
         ep('post', 'Create global SaaS plan (Platform Super Admin only)', 'Subscriptions', 'platform_super_admin', {
           okCode: 201,
           requestBody: {
@@ -432,7 +451,7 @@ export function buildOpenApiSpec() {
           },
         })
       ),
-      '/plans/{id}': ep('put', 'Update global SaaS plan (Platform Super Admin only)', 'Subscriptions', 'platform_super_admin', {
+      '/platform/plans/{id}': ep('put', 'Update global SaaS plan (Platform Super Admin only)', 'Subscriptions', 'platform_super_admin', {
         parameters: [idParam()],
         requestBody: { type: 'object' },
       }),
@@ -489,21 +508,6 @@ export function buildOpenApiSpec() {
           parameters: [idParam()],
           requestBody: { type: 'object' },
         })
-      ),
-      '/employees': mergePath(
-        ep('get', 'List tenant employees', 'Master Data', 'administration.view | travel_operations.view', { parameters: paginationParams }),
-        ep('post', 'Create employee', 'Master Data', 'administration.manage', {
-          okCode: 201,
-          requestBody: {
-            type: 'object',
-            required: ['employee_name'],
-            properties: { employee_name: { type: 'string' }, branch_id: { type: 'string' }, designation: { type: 'string' } },
-          },
-        })
-      ),
-      '/employees/{id}': mergePath(
-        ep('get', 'Get employee by ID', 'Master Data', 'administration.view | travel_operations.view', { parameters: [idParam()] }),
-        ep('put', 'Update employee', 'Master Data', 'administration.manage', { parameters: [idParam()], requestBody: { type: 'object' } })
       ),
       '/settings': mergePath(
         ep('get', 'Get tenant financial year, GST, and numbering settings', 'Administration', 'administration.view'),
@@ -797,13 +801,6 @@ export function buildOpenApiSpec() {
       '/transactions/{id}': ep('delete', 'Reject destructive deletion of posted financial transactions (403 FINANCIAL_RECORD_IMMUTABLE)', 'Financial Management', 'financial_management.delete', {
         parameters: [idParam()],
       }),
-      '/allocations': mergePath(
-        ep('get', 'List transaction allocations (including refund reversals)', 'Financial Management', 'financial_management.view', { parameters: paginationParams }),
-        ep('post', 'Allocate posted receipt/payment against invoice or purchase bill', 'Financial Management', 'financial_management.create', {
-          okCode: 201,
-          requestBody: { type: 'object', required: ['transaction_id', 'target_type', 'allocated_amount'] },
-        })
-      ),
       '/commissions/rules': mergePath(
         ep('get', 'List commission calculation rules', 'Financial Management', 'financial_management.view'),
         ep('post', 'Create commission calculation rule', 'Financial Management', 'financial_management.create', { okCode: 201, requestBody: { type: 'object' } })

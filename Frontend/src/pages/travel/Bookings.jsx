@@ -70,7 +70,7 @@ export default function Bookings() {
       const [bRes, pRes, eRes] = await Promise.all([
         api.get('/bookings', scopeQuery({ page: targetPage, limit: 10 })),
         api.get('/parties', { limit: 100 }).catch(() => ({ data: [] })),
-        api.get('/employees', { limit: 100 }).catch(() => ({ data: [] })),
+        api.get('/staff/employees', { limit: 100 }).catch(() => ({ data: [] })),
       ]);
       setRows(Array.isArray(bRes?.data) ? bRes.data : []);
       setPagination(bRes?.pagination || null);

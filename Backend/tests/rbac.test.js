@@ -41,7 +41,7 @@ test('A. Authentication: valid login omits password hash & change-password / log
   assert.equal(meRes.json.data.user.password, undefined);
 
   // Missing JWT -> 401
-  const noJwt = await ctx.request('GET', '/api/v1/users');
+  const noJwt = await ctx.request('GET', '/api/v1/staff');
   assert.equal(noJwt.status, 401);
 
   // Invalid password & missing tenant_code
@@ -57,17 +57,18 @@ test('A. Authentication: valid login omits password hash & change-password / log
 
   // Create disposable user to verify logout + change-password token invalidation
   const execRoleId = wanderExec.role.role_id;
-  const created = await ctx.request('POST', '/api/v1/users', {
+  const created = await ctx.request('POST', '/api/v1/staff', {
     token: wanderAdmin.token,
     body: {
       full_name: 'Temp Auth Tester',
       email: 'temp.auth@wandernest.in',
       password: 'Password@123',
       role_id: execRoleId,
+      enable_employee: false,
     },
   });
   assert.equal(created.status, 201);
-  assert.equal(created.json.data.password, undefined);
+  assert.equal(created.json.data.user.password, undefined);
 
   const session1 = await ctx.loginTenant('WANDERNEST', 'temp.auth@wandernest.in', 'Password@123');
   const logoutRes = await ctx.request('POST', '/api/v1/auth/logout', { token: session1.token });
@@ -89,7 +90,7 @@ test('A. Authentication: valid login omits password hash & change-password / log
   assert.ok(newSession.token);
 
   // Inactive user login rejection
-  await User.updateOne({ _id: created.json.data.user_id }, { $set: { status: 'inactive' } });
+  await User.updateOne({ _id: created.json.data.user.user_id }, { $set: { status: 'inactive' } });
   const inactiveUserLogin = await ctx.request('POST', '/api/v1/auth/login', {
     body: { tenant_code: 'WANDERNEST', email: 'temp.auth@wandernest.in', password: 'NewPassword@456' },
   });
@@ -133,13 +134,14 @@ test('A. RBAC: permission enforcement, dynamic updates, duplicate role, system p
   assert.equal(dupRole.status, 409);
 
   // Assign custom role to user & block deleting role while active user is assigned
-  const custUser = await ctx.request('POST', '/api/v1/users', {
+  const custUser = await ctx.request('POST', '/api/v1/staff', {
     token: wanderAdmin.token,
     body: {
       full_name: 'Auditor User',
       email: 'auditor@wandernest.in',
       password: 'Password@123',
       role_id: customRoleId,
+      enable_employee: false,
     },
   });
   assert.equal(custUser.status, 201);
@@ -182,7 +184,7 @@ test('B. Multi-tenant isolation: cross-tenant access and forged tenant_id blocke
   });
   assert.equal(crossBranch.status, 404);
 
-  const crossUser = await ctx.request('GET', `/api/v1/users/${skylineAdmin.user.user_id}`, {
+  const crossUser = await ctx.request('GET', `/api/v1/staff/${skylineAdmin.user.user_id}`, {
     token: wanderAdmin.token,
   });
   assert.equal(crossUser.status, 404);
@@ -193,13 +195,14 @@ test('B. Multi-tenant isolation: cross-tenant access and forged tenant_id blocke
   assert.equal(crossRole.status, 404);
 
   // Cannot assign Tenant B role to Tenant A user
-  const crossRoleAssign = await ctx.request('POST', '/api/v1/users', {
+  const crossRoleAssign = await ctx.request('POST', '/api/v1/staff', {
     token: wanderAdmin.token,
     body: {
       full_name: 'Cross Tenant Bad',
       email: 'crossbad@wandernest.in',
       password: 'Password@123',
       role_id: skylineAdmin.role.role_id,
+      enable_employee: false,
     },
   });
   assert.ok([400, 404].includes(crossRoleAssign.status));
@@ -305,7 +308,7 @@ test('D & P0. Quotas, legacy deprecation headers, and Platform Super Admin catal
   assert.equal(platformCreateProvider.status, 201);
 
   // P0: Tenant Admin CANNOT self-provision active paid subscription
-  const plansRes = await ctx.request('GET', '/api/v1/plans', { token: skylineAdmin.token });
+  const plansRes = await ctx.request('GET', '/api/v1/platform/plans', { token: platformToken });
   const entPlan = plansRes.json.data.find((p) => p.plan_name === 'Enterprise');
   const selfSub = await ctx.request('POST', '/api/v1/subscriptions', {
     token: skylineAdmin.token,
@@ -332,7 +335,7 @@ test('D & P0. Quotas, legacy deprecation headers, and Platform Super Admin catal
   assert.equal(activated.json.data.subscription_status, 'active');
 
   // Enforce branch quota strictly using a tight quota plan on Skyline
-  const tightPlan = await ctx.request('POST', '/api/v1/plans', {
+  const tightPlan = await ctx.request('POST', '/api/v1/platform/plans', {
     token: platformToken,
     body: {
       plan_name: 'TightQuotaTest',
@@ -355,35 +358,35 @@ test('D & P0. Quotas, legacy deprecation headers, and Platform Super Admin catal
   });
   assert.equal(assignTight.status, 201);
 
-  // Legacy /api/branches enforces quota & returns Deprecation header
-  const overBranch = await ctx.request('POST', '/api/branches', {
+  // Branch quota enforcement via /api/v1/branches
+  const overBranch = await ctx.request('POST', '/api/v1/branches', {
     token: skylineAdmin.token,
     body: { branch_code: 'PUN', branch_name: 'Pune Over Quota' },
   });
   assert.equal(overBranch.status, 403);
-  assert.equal(overBranch.headers.get('deprecation'), 'true');
   assert.equal(overBranch.json.code, 'BRANCH_QUOTA_EXCEEDED');
 
   // User quota: Skyline has 1 user; adding 2nd succeeds, adding 3rd blocked by user_limit=2
-  const user2 = await ctx.request('POST', '/api/users', {
+  const user2 = await ctx.request('POST', '/api/v1/staff', {
     token: skylineAdmin.token,
     body: {
       full_name: 'Skyline Second User',
       email: 'second@skylinevoyages.in',
       password: 'Password@123',
       role_id: skylineAdmin.role.role_id,
+      enable_employee: false,
     },
   });
   assert.equal(user2.status, 201);
-  assert.equal(user2.headers.get('deprecation'), 'true');
 
-  const user3Over = await ctx.request('POST', '/api/v1/users', {
+  const user3Over = await ctx.request('POST', '/api/v1/staff', {
     token: skylineAdmin.token,
     body: {
       full_name: 'Skyline Over Quota',
       email: 'third@skylinevoyages.in',
       password: 'Password@123',
       role_id: skylineAdmin.role.role_id,
+      enable_employee: false,
     },
   });
   assert.equal(user3Over.status, 403);

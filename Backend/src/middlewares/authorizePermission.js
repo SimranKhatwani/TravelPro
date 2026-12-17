@@ -45,9 +45,7 @@ function resolveRequestSubmodule(req, moduleName) {
     if (base.endsWith('/branches')) return 'branches';
     if (
       base.endsWith('/staff') ||
-      base.endsWith('/users') ||
-      base.endsWith('/roles') ||
-      base.endsWith('/employees')
+      base.endsWith('/roles')
     )
       return 'staff_directory';
     if (base.endsWith('/parties')) return 'contacts';
