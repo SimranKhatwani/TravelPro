@@ -1,7 +1,9 @@
 import 'dotenv/config';
+import http from 'node:http';
 import app from './app.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { validateEnvironment } from './config/env.js';
+import { closeSocket, initializeSocket } from './realtime/socket.js';
 
 const PORT = Number(process.env.PORT || 5000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -14,12 +16,15 @@ async function startServer() {
       `MongoDB connected successfully (host: ${conn.connection.host}, db: ${conn.connection.name})`
     );
 
-    const server = app.listen(PORT, HOST, () => {
+    const server = http.createServer(app);
+    initializeSocket(server);
+    server.listen(PORT, HOST, () => {
       console.log(`TravelPro ERP API listening on http://${HOST}:${PORT}`);
     });
 
     const shutdown = async (signal) => {
       console.log(`Received ${signal}. Shutting down gracefully...`);
+      await closeSocket();
       server.close(async () => {
         await disconnectDatabase();
         process.exit(0);

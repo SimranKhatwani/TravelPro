@@ -1,7 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { io } from 'socket.io-client';
 import {
   api,
   getStoredToken,
+  resolveSocketBaseUrl,
   setStoredToken,
   setTenantMutationListener,
   setTenantUnauthorizedHandler,
@@ -28,6 +30,7 @@ export function ERPProvider({ children }) {
   const [activeFinancialYear, setActiveFinancialYear] = useState(() => getCurrentFinancialYear());
   const [availableFinancialYears, setAvailableFinancialYears] = useState(() => [getCurrentFinancialYear()]);
   const [toasts, setToasts] = useState([]);
+  const socketRef = useRef(null);
 
   const showToast = useCallback((message, type = 'success') => {
     const id = generateId('TST');
@@ -42,6 +45,10 @@ export function ERPProvider({ children }) {
   }, []);
 
   const clearSessionState = useCallback(() => {
+    if (socketRef.current) {
+      socketRef.current.disconnect();
+      socketRef.current = null;
+    }
     setStoredToken('', false);
     setUser(null);
     setTenant(null);
@@ -154,7 +161,9 @@ export function ERPProvider({ children }) {
       if (path.startsWith('/admin/staff')) return 'staff_directory';
       if (path.startsWith('/admin/contacts')) return 'contacts';
       if (path.startsWith('/admin/subscriptions')) return 'subscriptions';
-      if (path.startsWith('/settings') || path.startsWith('/admin/audit-logs')) return 'audit_settings';
+      if (path.startsWith('/admin/notifications')) return 'notifications';
+      if (path.startsWith('/admin/audit-logs')) return 'audit_logs';
+      if (path.startsWith('/settings')) return 'settings';
     }
     return null;
   }, []);
@@ -192,18 +201,17 @@ export function ERPProvider({ children }) {
 
   const loadWorkspaceBootstrap = useCallback(async (meData) => {
     const perms = new Set(meData?.permissions || []);
-    const calls = [
+    const [brRes, notifRes, fyRes, subRes, setRes] = await Promise.all([
       api.get('/branches').catch(() => ({ data: [] })),
       api.get('/notifications', { limit: 20 }).catch(() => ({ data: [] })),
       api.get('/settings/financial-years').catch(() => ({ data: [getCurrentFinancialYear()] })),
-    ];
-
-    if (perms.has('administration.view') || perms.has('administration.manage')) {
-      calls.push(api.get('/subscriptions/current').catch(() => ({ data: null })));
-      calls.push(api.get('/settings').catch(() => ({ data: null })));
-    }
-
-    const [brRes, notifRes, fyRes, subRes, setRes] = await Promise.all(calls);
+      perms.has('administration.view') || perms.has('administration.manage')
+        ? api.get('/subscriptions/current').catch(() => ({ data: null }))
+        : Promise.resolve(undefined),
+      perms.has('administration.view') || perms.has('administration.manage')
+        ? api.get('/settings').catch(() => ({ data: null }))
+        : Promise.resolve(undefined),
+    ]);
     setBranches(Array.isArray(brRes?.data) ? brRes.data : []);
     setNotifications(Array.isArray(notifRes?.data) ? notifRes.data : []);
     const currentFy = getCurrentFinancialYear();
@@ -271,6 +279,61 @@ export function ERPProvider({ children }) {
     };
   }, [clearSessionState, loadWorkspaceBootstrap]);
 
+  useEffect(() => {
+    const token = getStoredToken(false);
+    if (!user?.user_id || !token) {
+      if (socketRef.current) {
+        socketRef.current.disconnect();
+        socketRef.current = null;
+      }
+      return undefined;
+    }
+
+    const socket = io(resolveSocketBaseUrl(), {
+      auth: { token },
+      transports: ['websocket', 'polling'],
+      reconnectionAttempts: 5,
+    });
+    socketRef.current = socket;
+
+    socket.on('notification:new', (notif) => {
+      if (!notif?.notification_id) return;
+      setNotifications((prev) => {
+        if (prev.some((n) => n.notification_id === notif.notification_id)) return prev;
+        return [notif, ...prev].slice(0, 50);
+      });
+    });
+
+    socket.on('notification:read', (payload) => {
+      const targetId = payload?.notification_id;
+      if (!targetId) return;
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.notification_id === targetId ? { ...n, is_read: true, read_at: payload.read_at || n.read_at } : n
+        )
+      );
+    });
+
+    socket.on('notification:read_all', (payload) => {
+      const allowedMods = Array.isArray(payload?.modules) ? payload.modules : null;
+      setNotifications((prev) =>
+        prev.map((n) => {
+          if (allowedMods && allowedMods.length > 0 && !allowedMods.includes(n.module)) {
+            return n;
+          }
+          return { ...n, is_read: true };
+        })
+      );
+    });
+
+    return () => {
+      socket.disconnect();
+      if (socketRef.current === socket) {
+        socketRef.current = null;
+      }
+    };
+  }, [user?.user_id, user?.branch_id, role?.role_id, permissions]);
+
   const loginTenant = useCallback(
     async ({ tenant_code, email, password }) => {
       const res = await api.post('/auth/login', { tenant_code, email, password });
@@ -314,7 +377,10 @@ export function ERPProvider({ children }) {
   );
 
   const refreshNotifications = useCallback(async () => {
-    if (!getStoredToken(false)) return;
+    if (!getStoredToken(false)) {
+      setNotifications([]);
+      return;
+    }
     try {
       const res = await api.get('/notifications', { limit: 20 });
       setNotifications(Array.isArray(res?.data) ? res.data : []);

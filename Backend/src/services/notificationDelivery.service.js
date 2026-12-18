@@ -2,6 +2,7 @@ import nodemailer from 'nodemailer';
 import { toObjectId } from '../utils/objectId.js';
 import { Tenant } from '../models/tenant.model.js';
 import { Notification } from '../models/notification.model.js';
+import { emitNotificationNew } from '../realtime/socket.js';
 
 function renderTemplate(templateKey, { tenantName, data = {} }) {
   switch (templateKey) {
@@ -204,7 +205,9 @@ export async function dispatchChannelNotifications({
     }
 
     await notif.save();
-    results.push(notif.toJSON());
+    const json = notif.toJSON();
+    emitNotificationNew(json);
+    results.push(json);
   }
 
   return results;

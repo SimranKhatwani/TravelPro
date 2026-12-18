@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { ACTIONS, MODULES } from '../constants/permissions.js';
+import { ACTIONS, MODULES, resolveAllowedNotificationModules } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
 import { authorizePermission } from '../middlewares/authorizePermission.js';
 import { enforceBranchAccess } from '../middlewares/branchAccess.js';
@@ -23,6 +23,7 @@ router.get('/', async (req, res, next) => {
       tenantId: req.user.tenant_id,
       userId: req.user.user_id,
       branchScope: req.branchScope || null,
+      allowedModules: resolveAllowedNotificationModules(req.permissionSet),
       queryParams: req.query,
     });
     res.status(200).json({ success: true, data: result.items, pagination: result.pagination });
@@ -64,6 +65,8 @@ router.patch('/read-all', async (req, res, next) => {
     const result = await markAllNotificationsRead({
       tenantId: req.user.tenant_id,
       userId: req.user.user_id,
+      branchScope: req.branchScope || null,
+      allowedModules: resolveAllowedNotificationModules(req.permissionSet),
     });
     res.status(200).json({ success: true, data: result });
   } catch (err) {
@@ -76,6 +79,8 @@ router.patch('/:id/read', validateObjectId('id'), async (req, res, next) => {
     const notif = await markNotificationRead({
       tenantId: req.user.tenant_id,
       notificationId: req.params.id,
+      branchScope: req.branchScope || null,
+      allowedModules: resolveAllowedNotificationModules(req.permissionSet),
     });
     res.status(200).json({ success: true, data: notif });
   } catch (err) {

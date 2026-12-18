@@ -159,7 +159,9 @@ export const PERMISSION_MODULES = Object.freeze({
       { submodule: 'staff_directory', label: 'Staff Directory (Users, Roles & Employees)' },
       { submodule: 'contacts', label: 'Customers & Suppliers' },
       { submodule: 'subscriptions', label: 'Subscriptions' },
-      { submodule: 'audit_settings', label: 'Notifications, Audit Logs & Settings' },
+      { submodule: 'notifications', label: 'Notifications' },
+      { submodule: 'audit_logs', label: 'Audit Logs' },
+      { submodule: 'settings', label: 'Settings' },
     ],
     actions: {
       [ACTIONS.VIEW]: 'View tenant profile, branches, users, roles, notifications, and audit logs',
@@ -250,6 +252,31 @@ export function getPermissionDescriptor(permissionKey) {
 }
 
 /**
+ * Resolve the list of module keys for which a permissionSet has view (or submodule view) access.
+ */
+export function resolveAllowedNotificationModules(permissionSet) {
+  const perms = permissionSet || new Set();
+  const allowed = [];
+
+  for (const modConfig of Object.values(PERMISSION_MODULES)) {
+    const mod = modConfig.module;
+    const subs = modConfig.submodules || [];
+    const hasSubConfig = subs.some(
+      (s) => perms.has(`${mod}.${s.submodule}.view`) || perms.has(`${mod}.${s.submodule}.write`)
+    );
+    if (hasSubConfig) {
+      if (subs.some((s) => perms.has(`${mod}.${s.submodule}.view`))) {
+        allowed.push(mod);
+      }
+    } else if (perms.has(`${mod}.${ACTIONS.VIEW}`)) {
+      allowed.push(mod);
+    }
+  }
+
+  return allowed;
+}
+
+/**
  * Return the module/action matrix for API discovery and UI rendering.
  */
 export function getModulePermissionsMatrix() {
@@ -282,6 +309,17 @@ export function expandEffectivePermissions(rawKeys = [], roleName = '') {
 
   const rawSet = new Set(rawKeys || []);
   const expanded = new Set(rawSet);
+
+  if (rawSet.has('administration.audit_settings.view')) {
+    expanded.add('administration.notifications.view');
+    expanded.add('administration.audit_logs.view');
+    expanded.add('administration.settings.view');
+  }
+  if (rawSet.has('administration.audit_settings.write')) {
+    expanded.add('administration.notifications.write');
+    expanded.add('administration.audit_logs.write');
+    expanded.add('administration.settings.write');
+  }
 
   for (const mod of Object.values(PERMISSION_MODULES)) {
     const subs = mod.submodules || [];

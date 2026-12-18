@@ -140,9 +140,9 @@ function TenantShell() {
         <Route path="/admin/employees" element={<Navigate to="/admin/staff?tab=staff" replace />} />
         <Route path="/admin/users" element={<Navigate to="/admin/staff?tab=staff" replace />} />
         <Route path="/admin/roles" element={<Navigate to="/admin/staff?tab=permissions" replace />} />
-        <Route path="/admin/notifications" element={<PermissionRoute permission="authenticated"><NotificationsPage /></PermissionRoute>} />
-        <Route path="/admin/audit-logs" element={<PermissionRoute permission="administration.audit_settings.view"><AuditLogsPage /></PermissionRoute>} />
-        <Route path="/settings" element={<PermissionRoute permission="administration.audit_settings.view"><SettingsPage /></PermissionRoute>} />
+        <Route path="/admin/notifications" element={<PermissionRoute permission="administration.notifications.view"><NotificationsPage /></PermissionRoute>} />
+        <Route path="/admin/audit-logs" element={<PermissionRoute permission="administration.audit_logs.view"><AuditLogsPage /></PermissionRoute>} />
+        <Route path="/settings" element={<PermissionRoute permission="administration.settings.view"><SettingsPage /></PermissionRoute>} />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

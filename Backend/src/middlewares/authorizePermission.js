@@ -50,7 +50,9 @@ function resolveRequestSubmodule(req, moduleName) {
       return 'staff_directory';
     if (base.endsWith('/parties')) return 'contacts';
     if (base.endsWith('/subscriptions')) return 'subscriptions';
-    if (base.endsWith('/settings') || base.endsWith('/audit-logs')) return 'audit_settings';
+    if (base.endsWith('/notifications')) return 'notifications';
+    if (base.endsWith('/audit-logs')) return 'audit_logs';
+    if (base.endsWith('/settings')) return 'settings';
   }
   return null;
 }

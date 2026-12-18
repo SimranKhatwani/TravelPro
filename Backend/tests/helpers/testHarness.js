@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { connectDatabase, disconnectDatabase } from '../../src/config/database.js';
 import { createApp } from '../../src/app.js';
+import { closeSocket, initializeSocket } from '../../src/realtime/socket.js';
 import { seedSampleData } from '../../src/seed/seedRbac.js';
 import mongoose from 'mongoose';
 
@@ -49,6 +50,7 @@ export async function startTestContext(suiteName) {
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
+  initializeSocket(server);
   const addr = server.address();
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
@@ -107,6 +109,7 @@ export async function startTestContext(suiteName) {
   }
 
   async function close() {
+    await closeSocket();
     await new Promise((resolve) => server.close(resolve));
     await mongoose.connection.dropDatabase();
     await disconnectDatabase();

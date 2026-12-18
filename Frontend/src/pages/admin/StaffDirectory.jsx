@@ -65,7 +65,9 @@ const MODULE_SUBMODULES = {
     { key: 'staff_directory', label: 'Staff Directory (Users, Roles & Employees)' },
     { key: 'contacts', label: 'Customers & Suppliers' },
     { key: 'subscriptions', label: 'Subscriptions' },
-    { key: 'audit_settings', label: 'Notifications, Audit Logs & Settings' },
+    { key: 'notifications', label: 'Notifications' },
+    { key: 'audit_logs', label: 'Audit Logs' },
+    { key: 'settings', label: 'Settings' },
   ],
 };
 

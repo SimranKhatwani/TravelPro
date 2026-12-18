@@ -9,7 +9,7 @@ import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate } from '../../utils/formatters.js';
 
 export function NotificationsPage() {
-  const { notifications, refreshNotifications, markNotificationRead, markAllNotificationsRead } = useERP();
+  const { notifications, unreadCount, refreshNotifications, markNotificationRead, markAllNotificationsRead } = useERP();
   const [loading, setLoading] = useState(false);
 
   const handleRefresh = async () => {
@@ -34,8 +34,9 @@ export function NotificationsPage() {
             </button>
             <button
               type="button"
+              disabled={unreadCount === 0}
               onClick={markAllNotificationsRead}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Check className="w-3.5 h-3.5" /> Mark All Read
             </button>

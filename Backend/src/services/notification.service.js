@@ -1,7 +1,12 @@
 import { AppError } from '../utils/AppError.js';
-import { toObjectId } from '../utils/objectId.js';
+import { sameObjectId, toObjectId } from '../utils/objectId.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { Notification } from '../models/notification.model.js';
+import {
+  emitNotificationNew,
+  emitNotificationRead,
+  emitNotificationsReadAll,
+} from '../realtime/socket.js';
 
 export async function createNotification({
   tenantId,
@@ -29,16 +34,37 @@ export async function createNotification({
 
   if (session) {
     const [created] = await Notification.create([doc], { session });
+    emitNotificationNew(created.toJSON());
     return created;
   }
-  return Notification.create(doc);
+  const created = await Notification.create(doc);
+  emitNotificationNew(created.toJSON());
+  return created;
 }
 
-export async function listNotifications({ tenantId, userId, branchScope, queryParams = {} }) {
+export async function listNotifications({
+  tenantId,
+  userId,
+  branchScope,
+  allowedModules = null,
+  queryParams = {},
+}) {
+  if (Array.isArray(allowedModules) && allowedModules.length === 0) {
+    const { page, limit } = parsePagination(queryParams);
+    return {
+      items: [],
+      pagination: buildPaginationMeta(0, page, limit),
+    };
+  }
+
   const filter = {
     tenant_id: toObjectId(tenantId),
     $or: [{ user_id: null }, { user_id: toObjectId(userId) }],
   };
+
+  if (Array.isArray(allowedModules)) {
+    filter.module = { $in: allowedModules };
+  }
 
   if (branchScope) {
     filter.$and = [{ $or: [{ branch_id: null }, { branch_id: toObjectId(branchScope) }] }];
@@ -59,26 +85,62 @@ export async function listNotifications({ tenantId, userId, branchScope, queryPa
   };
 }
 
-export async function markNotificationRead({ tenantId, notificationId }) {
-  const notif = await Notification.findOneAndUpdate(
-    { _id: toObjectId(notificationId), tenant_id: toObjectId(tenantId) },
-    { $set: { is_read: true, read_at: new Date() } },
-    { returnDocument: 'after' }
-  );
-  if (!notif) {
+export async function markNotificationRead({
+  tenantId,
+  notificationId,
+  branchScope = null,
+  allowedModules = null,
+}) {
+  const existing = await Notification.findOne({
+    _id: toObjectId(notificationId),
+    tenant_id: toObjectId(tenantId),
+  });
+  if (!existing) {
     throw new AppError('Notification not found', 404, 'NOTIFICATION_NOT_FOUND');
   }
-  return notif.toJSON();
+  if (branchScope && existing.branch_id && !sameObjectId(existing.branch_id, branchScope)) {
+    throw new AppError('Forbidden: notification belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+  if (Array.isArray(allowedModules) && !allowedModules.includes(existing.module)) {
+    throw new AppError('Forbidden: notification belongs to an unassigned module', 403, 'FORBIDDEN');
+  }
+
+  existing.is_read = true;
+  existing.read_at = new Date();
+  await existing.save();
+  const json = existing.toJSON();
+  emitNotificationRead(json);
+  return json;
 }
 
-export async function markAllNotificationsRead({ tenantId, userId }) {
+export async function markAllNotificationsRead({
+  tenantId,
+  userId,
+  branchScope = null,
+  allowedModules = null,
+}) {
+  if (Array.isArray(allowedModules) && allowedModules.length === 0) {
+    return { modified_count: 0 };
+  }
+
+  const filter = {
+    tenant_id: toObjectId(tenantId),
+    is_read: false,
+    $or: [{ user_id: null }, { user_id: toObjectId(userId) }],
+  };
+  if (Array.isArray(allowedModules)) {
+    filter.module = { $in: allowedModules };
+  }
+  if (branchScope) {
+    filter.$and = [{ $or: [{ branch_id: null }, { branch_id: toObjectId(branchScope) }] }];
+  }
+
   const result = await Notification.updateMany(
-    {
-      tenant_id: toObjectId(tenantId),
-      is_read: false,
-      $or: [{ user_id: null }, { user_id: toObjectId(userId) }],
-    },
+    filter,
     { $set: { is_read: true, read_at: new Date() } }
   );
+  if (result.modifiedCount > 0) {
+    emitNotificationsReadAll({ tenantId, userId, allowedModules });
+  }
   return { modified_count: result.modifiedCount };
 }

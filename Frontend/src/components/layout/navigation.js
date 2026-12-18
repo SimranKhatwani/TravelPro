@@ -146,9 +146,9 @@ export const NAV_GROUPS = [
         ],
       },
       { label: 'Subscriptions & Plans', path: '/admin/subscriptions', icon: CreditCard, permission: 'administration.subscriptions.view' },
-      { label: 'Notifications', path: '/admin/notifications', icon: Bell, permission: 'authenticated' },
-      { label: 'Audit Logs', path: '/admin/audit-logs', icon: History, permission: 'administration.audit_settings.view' },
-      { label: 'Settings', path: '/settings', icon: Settings, permission: 'administration.audit_settings.view' },
+      { label: 'Notifications', path: '/admin/notifications', icon: Bell, permission: 'administration.notifications.view' },
+      { label: 'Audit Logs', path: '/admin/audit-logs', icon: History, permission: 'administration.audit_logs.view' },
+      { label: 'Settings', path: '/settings', icon: Settings, permission: 'administration.settings.view' },
     ],
   },
 ];

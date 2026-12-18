@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import mongoose from 'mongoose';
+import { io as createSocketClient } from '../../Frontend/node_modules/socket.io-client/build/esm/index.js';
 import { startTestContext } from './helpers/testHarness.js';
 import { Branch } from '../src/models/branch.model.js';
 import { Plan } from '../src/models/plan.model.js';
@@ -690,4 +691,168 @@ test('G. Staff branch assignment: updating to another branch or All Branches per
 
   const loginRes = await ctx.loginTenant('WANDERNEST', 'switch.acc@wandernest.in', 'SwitchPass@123');
   assert.equal(loginRes.user.branch_id, null);
+
+  // Verify Administration exposes Notifications, Audit Logs, and Settings as 3 separate submodules
+  const adminMod = staffRes.json.data.modules.find((m) => m.module === 'administration');
+  const subKeys = (adminMod?.submodules || []).map((s) => s.submodule);
+  assert.ok(subKeys.includes('notifications'));
+  assert.ok(subKeys.includes('audit_logs'));
+  assert.ok(subKeys.includes('settings'));
+  assert.equal(subKeys.includes('audit_settings'), false);
+
+  // Dispatch module-specific notifications as Tenant Admin
+  const finNotifRes = await ctx.request('POST', '/api/v1/notifications/dispatch', {
+    token: wanderAdmin.token,
+    body: {
+      module: 'financial_management',
+      channels: ['in_app'],
+      title: 'Finance Alert',
+      message: 'Payment posted for invoice',
+    },
+  });
+  assert.equal(finNotifRes.status, 201);
+  const finNotifId = finNotifRes.json.data[0].notification_id;
+
+  const integNotifRes = await ctx.request('POST', '/api/v1/notifications/dispatch', {
+    token: wanderAdmin.token,
+    body: {
+      module: 'booking_integrations',
+      channels: ['in_app'],
+      title: 'Integration Alert',
+      message: 'GDS provider sync failed',
+    },
+  });
+  assert.equal(integNotifRes.status, 201);
+  const integNotifId = integNotifRes.json.data[0].notification_id;
+
+  const adminNotifRes = await ctx.request('POST', '/api/v1/notifications/dispatch', {
+    token: wanderAdmin.token,
+    body: {
+      module: 'administration',
+      channels: ['in_app'],
+      title: 'Admin Alert',
+      message: 'Subscription renewal notice',
+    },
+  });
+  assert.equal(adminNotifRes.status, 201);
+
+  // Accountant sees ONLY notifications for assigned modules (financial_management), NOT unassigned modules (booking_integrations / administration)
+  const accNotifList = await ctx.request('GET', '/api/v1/notifications', { token: loginRes.token });
+  assert.equal(accNotifList.status, 200);
+  const accTitles = accNotifList.json.data.map((n) => n.title);
+  assert.ok(accTitles.includes('Finance Alert'));
+  assert.equal(accTitles.includes('Integration Alert'), false);
+  assert.equal(accTitles.includes('Admin Alert'), false);
+
+  // Accountant can mark assigned-module notification read, but is blocked from unassigned-module notification
+  const accReadFin = await ctx.request('PATCH', `/api/v1/notifications/${finNotifId}/read`, { token: loginRes.token });
+  assert.equal(accReadFin.status, 200);
+  const accReadInteg = await ctx.request('PATCH', `/api/v1/notifications/${integNotifId}/read`, { token: loginRes.token });
+  assert.equal(accReadInteg.status, 403);
+
+  // Accountant remains blocked from Audit Logs & Admin notification dispatch
+  const accAudit = await ctx.request('GET', '/api/v1/audit-logs', { token: loginRes.token });
+  assert.equal(accAudit.status, 403);
+  const accDispatch = await ctx.request('POST', '/api/v1/notifications/dispatch', {
+    token: loginRes.token,
+    body: { module: 'financial_management', title: 'Denied', message: 'Denied' },
+  });
+  assert.equal(accDispatch.status, 403);
+
+  // Tenant Admin sees all modules' notifications
+  const adminNotifList = await ctx.request('GET', '/api/v1/notifications', { token: wanderAdmin.token });
+  assert.equal(adminNotifList.status, 200);
+  const adminTitles = adminNotifList.json.data.map((n) => n.title);
+  assert.ok(adminTitles.includes('Finance Alert'));
+  assert.ok(adminTitles.includes('Integration Alert'));
+  assert.ok(adminTitles.includes('Admin Alert'));
+
+  // Verify Socket.IO rejects unauthenticated socket & pushes module-scoped real-time notifications + read sync
+  await new Promise((resolve, reject) => {
+    const badSocket = createSocketClient(ctx.baseUrl, {
+      transports: ['websocket'],
+      reconnection: false,
+    });
+    badSocket.on('connect', () => {
+      badSocket.disconnect();
+      reject(new Error('Unauthenticated socket should not connect'));
+    });
+    badSocket.on('connect_error', () => {
+      badSocket.disconnect();
+      resolve();
+    });
+  });
+
+  const accSocket = createSocketClient(ctx.baseUrl, {
+    auth: { token: loginRes.token },
+    transports: ['websocket'],
+    reconnection: false,
+  });
+  await new Promise((resolve, reject) => {
+    accSocket.on('connect', resolve);
+    accSocket.on('connect_error', reject);
+  });
+
+  const receivedNew = [];
+  const receivedRead = [];
+  let receivedReadAllCount = 0;
+  accSocket.on('notification:new', (n) => receivedNew.push(n));
+  accSocket.on('notification:read', (p) => receivedRead.push(p));
+  accSocket.on('notification:read_all', () => {
+    receivedReadAllCount += 1;
+  });
+
+  const rtFinRes = await ctx.request('POST', '/api/v1/notifications/dispatch', {
+    token: wanderAdmin.token,
+    body: {
+      module: 'financial_management',
+      channels: ['in_app'],
+      title: 'Live Socket Finance',
+      message: 'Real-time receipt sync',
+    },
+  });
+  assert.equal(rtFinRes.status, 201);
+  const rtFinId = rtFinRes.json.data[0].notification_id;
+
+  const rtIntegRes = await ctx.request('POST', '/api/v1/notifications/dispatch', {
+    token: wanderAdmin.token,
+    body: {
+      module: 'booking_integrations',
+      channels: ['in_app'],
+      title: 'Live Socket Integration',
+      message: 'Should NOT reach accountant socket',
+    },
+  });
+  assert.equal(rtIntegRes.status, 201);
+
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(receivedNew.some((n) => n.title === 'Live Socket Finance'), true);
+  assert.equal(receivedNew.some((n) => n.title === 'Live Socket Integration'), false);
+
+  const singleReadRes = await ctx.request('PATCH', `/api/v1/notifications/${rtFinId}/read`, {
+    token: loginRes.token,
+  });
+  assert.equal(singleReadRes.status, 200);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(receivedRead.some((p) => p.notification_id === rtFinId), true);
+
+  const rtFin2Res = await ctx.request('POST', '/api/v1/notifications/dispatch', {
+    token: wanderAdmin.token,
+    body: {
+      module: 'financial_management',
+      channels: ['in_app'],
+      title: 'Live Socket Finance 2',
+      message: 'Mark all read sync test',
+    },
+  });
+  assert.equal(rtFin2Res.status, 201);
+
+  const readAllRes = await ctx.request('PATCH', '/api/v1/notifications/read-all', {
+    token: loginRes.token,
+  });
+  assert.equal(readAllRes.status, 200);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.ok(receivedReadAllCount >= 1);
+
+  accSocket.disconnect();
 });

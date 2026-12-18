@@ -14,6 +14,10 @@ export function resolveApiV1BaseUrl() {
 
 export const API_V1_BASE = resolveApiV1BaseUrl();
 
+export function resolveSocketBaseUrl() {
+  return API_V1_BASE.replace(/\/api\/v1$/, '').replace(/\/api$/, '');
+}
+
 export class ApiError extends Error {
   constructor(message, status = 500, code = 'API_ERROR', details = null) {
     super(message);

@@ -9,90 +9,81 @@ import { AppError } from '../utils/AppError.js';
 import { isValidObjectId, sameObjectId } from '../utils/objectId.js';
 
 /**
- * Authenticate incoming JWT Bearer token and resolve live tenant, user, role, and permissions.
+ * Verify a JWT Bearer token and resolve live tenant, user, role, branch, and permissions.
+ * Shared across HTTP authentication middleware and Socket.IO handshake auth.
  */
-export async function authenticate(req, res, next) {
+export async function verifyAndResolveTenantUser(token) {
+  if (!token) {
+    throw new AppError('Authentication token is required', 401, 'UNAUTHORIZED');
+  }
+
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new AppError('JWT configuration error', 500, 'SERVER_MISCONFIGURED');
+  }
+
+  let decoded;
   try {
-    const authHeader = req.headers.authorization || '';
-    if (!authHeader.startsWith('Bearer ')) {
-      return next(new AppError('Authentication token is required', 401, 'UNAUTHORIZED'));
-    }
+    decoded = jwt.verify(token, secret);
+  } catch {
+    throw new AppError('Invalid or expired authentication token', 401, 'INVALID_TOKEN');
+  }
 
-    const token = authHeader.slice(7).trim();
-    if (!token) {
-      return next(new AppError('Authentication token is required', 401, 'UNAUTHORIZED'));
-    }
+  if (!isValidObjectId(decoded?.user_id) || !isValidObjectId(decoded?.tenant_id)) {
+    throw new AppError('Malformed authentication token payload', 401, 'INVALID_TOKEN');
+  }
 
-    const secret = process.env.JWT_SECRET;
-    if (!secret) {
-      return next(new AppError('JWT configuration error', 500, 'SERVER_MISCONFIGURED'));
-    }
+  const tenant = await Tenant.findOne({ _id: decoded.tenant_id });
+  if (!tenant) {
+    throw new AppError('Tenant account not found', 401, 'UNAUTHORIZED');
+  }
+  if (tenant.status !== 'active') {
+    throw new AppError('Tenant account is inactive', 401, 'TENANT_INACTIVE');
+  }
 
-    let decoded;
-    try {
-      decoded = jwt.verify(token, secret);
-    } catch {
-      return next(new AppError('Invalid or expired authentication token', 401, 'INVALID_TOKEN'));
-    }
+  const user = await User.findOne({
+    _id: decoded.user_id,
+    tenant_id: tenant._id,
+  }).select('+token_version');
 
-    if (!isValidObjectId(decoded?.user_id) || !isValidObjectId(decoded?.tenant_id)) {
-      return next(new AppError('Malformed authentication token payload', 401, 'INVALID_TOKEN'));
-    }
+  if (!user) {
+    throw new AppError('Authenticated user not found', 401, 'UNAUTHORIZED');
+  }
+  if (user.status !== 'active') {
+    throw new AppError('User account is inactive', 401, 'USER_INACTIVE');
+  }
 
-    const tenant = await Tenant.findOne({ _id: decoded.tenant_id });
-    if (!tenant) {
-      return next(new AppError('Tenant account not found', 401, 'UNAUTHORIZED'));
-    }
-    if (tenant.status !== 'active') {
-      return next(new AppError('Tenant account is inactive', 401, 'TENANT_INACTIVE'));
-    }
+  const tokenVersion = decoded.token_version ?? 0;
+  if ((user.token_version ?? 0) !== tokenVersion) {
+    throw new AppError('Session has been revoked. Please log in again.', 401, 'TOKEN_REVOKED');
+  }
 
-    const user = await User.findOne({
-      _id: decoded.user_id,
-      tenant_id: tenant._id,
-    }).select('+token_version');
+  const role = await Role.findOne({
+    _id: user.role_id,
+    tenant_id: tenant._id,
+  });
 
-    if (!user) {
-      return next(new AppError('Authenticated user not found', 401, 'UNAUTHORIZED'));
+  if (!role || !sameObjectId(role.tenant_id, tenant._id)) {
+    throw new AppError('User role does not belong to the authenticated tenant', 403, 'ROLE_TENANT_MISMATCH');
+  }
+  if (role.status !== 'active') {
+    throw new AppError('Assigned user role is inactive', 403, 'ROLE_INACTIVE');
+  }
+
+  let branch = null;
+  if (user.branch_id) {
+    branch = await Branch.findOne({ _id: user.branch_id, tenant_id: tenant._id });
+    if (!branch || branch.status !== 'active') {
+      throw new AppError('Assigned branch is inactive or does not belong to tenant', 403, 'BRANCH_INVALID');
     }
-    if (user.status !== 'active') {
-      return next(new AppError('User account is inactive', 401, 'USER_INACTIVE'));
-    }
+  }
 
-    const tokenVersion = decoded.token_version ?? 0;
-    if ((user.token_version ?? 0) !== tokenVersion) {
-      return next(new AppError('Session has been revoked. Please log in again.', 401, 'TOKEN_REVOKED'));
-    }
+  const permissionDocs = await Permission.find({ role_id: role._id }).sort({ permission_key: 1 });
+  const rawPermissionKeys = permissionDocs.map((p) => p.permission_key);
+  const permissionKeys = expandEffectivePermissions(rawPermissionKeys, role.role_name);
 
-    const role = await Role.findOne({
-      _id: user.role_id,
-      tenant_id: tenant._id,
-    });
-
-    if (!role || !sameObjectId(role.tenant_id, tenant._id)) {
-      return next(
-        new AppError('User role does not belong to the authenticated tenant', 403, 'ROLE_TENANT_MISMATCH')
-      );
-    }
-    if (role.status !== 'active') {
-      return next(new AppError('Assigned user role is inactive', 403, 'ROLE_INACTIVE'));
-    }
-
-    let branch = null;
-    if (user.branch_id) {
-      branch = await Branch.findOne({ _id: user.branch_id, tenant_id: tenant._id });
-      if (!branch || branch.status !== 'active') {
-        return next(
-          new AppError('Assigned branch is inactive or does not belong to tenant', 403, 'BRANCH_INVALID')
-        );
-      }
-    }
-
-    const permissionDocs = await Permission.find({ role_id: role._id }).sort({ permission_key: 1 });
-    const rawPermissionKeys = permissionDocs.map((p) => p.permission_key);
-    const permissionKeys = expandEffectivePermissions(rawPermissionKeys, role.role_name);
-
-    req.user = {
+  return {
+    user: {
       user_id: user._id,
       tenant_id: tenant._id,
       branch_id: user.branch_id || null,
@@ -104,15 +95,30 @@ export async function authenticate(req, res, next) {
       phone: user.phone,
       status: user.status,
       last_login: user.last_login,
-    };
-    req.tenant = tenant.toJSON();
-    req.branch = branch ? branch.toJSON() : null;
-    req.role = role.toJSON();
-    req.rawPermissions = rawPermissionKeys;
-    req.rawPermissionSet = new Set(rawPermissionKeys);
-    req.permissions = permissionKeys;
-    req.permissionSet = new Set(permissionKeys);
+    },
+    tenant: tenant.toJSON(),
+    branch: branch ? branch.toJSON() : null,
+    role: role.toJSON(),
+    rawPermissions: rawPermissionKeys,
+    rawPermissionSet: new Set(rawPermissionKeys),
+    permissions: permissionKeys,
+    permissionSet: new Set(permissionKeys),
+  };
+}
 
+/**
+ * Authenticate incoming JWT Bearer token and resolve live tenant, user, role, and permissions.
+ */
+export async function authenticate(req, res, next) {
+  try {
+    const authHeader = req.headers.authorization || '';
+    if (!authHeader.startsWith('Bearer ')) {
+      return next(new AppError('Authentication token is required', 401, 'UNAUTHORIZED'));
+    }
+
+    const token = authHeader.slice(7).trim();
+    const resolved = await verifyAndResolveTenantUser(token);
+    Object.assign(req, resolved);
     return next();
   } catch (err) {
     return next(err);
