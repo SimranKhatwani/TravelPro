@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, Pencil, Plus, Trash2, XCircle } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Banknote, Building2, CheckCircle2, CreditCard, Landmark, Pencil, Plus, QrCode, Trash2, Wallet, XCircle } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import DataTable from '../ui/DataTable.jsx';
@@ -7,15 +7,28 @@ import Modal from '../ui/Modal.jsx';
 import ConfirmDialog from '../ui/ConfirmDialog.jsx';
 import StatusLabel from '../ui/StatusLabel.jsx';
 import { ErrorState } from '../ui/StateBanner.jsx';
-import { formatINR } from '../../utils/formatters.js';
+import { formatDate, formatINR } from '../../utils/formatters.js';
+
+const SETTLEMENT_MODES = [
+  { value: 'In Salary', label: 'In Salary', hint: 'Payroll / salary adjustment', icon: Wallet },
+  { value: 'In Hand', label: 'In Hand', hint: 'Direct cash payout', icon: Banknote },
+  { value: 'Bank Transfer', label: 'Bank Transfer', hint: 'NEFT / IMPS / RTGS', icon: Landmark },
+  { value: 'UPI', label: 'UPI', hint: 'Instant UPI handle', icon: QrCode },
+  { value: 'Cheque', label: 'Cheque', hint: 'Cheque issue', icon: Building2 },
+  { value: 'Card', label: 'Card', hint: 'Corporate card payout', icon: CreditCard },
+];
+
+const todayIso = () => new Date().toISOString().slice(0, 10);
 
 export default function CommissionsView() {
   const { hasPermission, activeBranchId, scopeQuery, showToast } = useERP();
   const canCreate = hasPermission('financial_management.create');
+  const canEdit = hasPermission('financial_management.edit');
   const canApprove = hasPermission('financial_management.approve');
 
   const [tab, setTab] = useState('commissions');
   const [commissions, setCommissions] = useState([]);
+  const [settlements, setSettlements] = useState([]);
   const [rules, setRules] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -30,21 +43,42 @@ export default function CommissionsView() {
   const [ruleForm, setRuleForm] = useState({ rule_name: '', beneficiary_type: 'employee', calculation_basis: 'percentage_of_selling', rate: 5 });
   const [deleteRuleTarget, setDeleteRuleTarget] = useState(null);
 
+  const [editTarget, setEditTarget] = useState(null);
+  const [editForm, setEditForm] = useState({
+    beneficiaryMode: 'employee',
+    employee_id: '',
+    party_id: '',
+    commission_basis: 'percentage_of_selling',
+    rate: 0,
+    commission_amount: 0,
+    notes: '',
+  });
+  const [editSaving, setEditSaving] = useState(false);
+
   const [settleTarget, setSettleTarget] = useState(null);
-  const [settleAmount, setSettleAmount] = useState(0);
+  const [settleForm, setSettleForm] = useState({
+    payment_mode: 'In Salary',
+    settled_amount: 0,
+    settlement_date: todayIso(),
+    reference_number: '',
+    notes: '',
+  });
+  const [settleSaving, setSettleSaving] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
     setError('');
     try {
-      const [cRes, rRes, bRes, eRes, pRes] = await Promise.all([
+      const [cRes, sRes, rRes, bRes, eRes, pRes] = await Promise.all([
         api.get('/commissions', scopeQuery()),
+        api.get('/commissions/settlements').catch(() => ({ data: [] })),
         api.get('/commissions/rules').catch(() => ({ data: [] })),
         api.get('/bookings', { limit: 100 }).catch(() => ({ data: [] })),
         api.get('/staff/employees', { limit: 100, include_staff: 'true' }).catch(() => ({ data: [] })),
         api.get('/parties', { limit: 100 }).catch(() => ({ data: [] })),
       ]);
       setCommissions(Array.isArray(cRes?.data) ? cRes.data : []);
+      setSettlements(Array.isArray(sRes?.data) ? sRes.data : []);
       setRules(Array.isArray(rRes?.data) ? rRes.data : []);
       setBookings(Array.isArray(bRes?.data) ? bRes.data : []);
       setEmployees(Array.isArray(eRes?.data) ? eRes.data : []);
@@ -55,6 +89,17 @@ export default function CommissionsView() {
       setLoading(false);
     }
   };
+
+  const settlementsByCommission = useMemo(() => {
+    const map = {};
+    for (const s of settlements) {
+      const cid = String(s.commission_id?.commission_id || s.commission_id?._id || s.commission_id || '');
+      if (!cid) continue;
+      if (!map[cid]) map[cid] = [];
+      map[cid].push(s);
+    }
+    return map;
+  }, [settlements]);
 
   useEffect(() => {
     loadData();
@@ -106,19 +151,85 @@ export default function CommissionsView() {
     }
   };
 
+  const openEditModal = (r) => {
+    const isEmployee = r.beneficiary_type !== 'party';
+    setEditTarget(r);
+    setEditForm({
+      beneficiaryMode: isEmployee ? 'employee' : 'party',
+      employee_id: r.employee_id?.employee_id || r.employee_id?._id || '',
+      party_id: r.party_id?.party_id || r.party_id?._id || '',
+      commission_basis: r.commission_basis || 'percentage_of_selling',
+      rate: Number(r.rate ?? 0),
+      commission_amount: Number(r.commission_amount ?? 0),
+      notes: r.notes || '',
+    });
+  };
+
+  const handleEditCommission = async (e) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    setEditSaving(true);
+    try {
+      const hasSettled = Number(editTarget.settled_amount || 0) > 0.01;
+      const body = hasSettled
+        ? { notes: editForm.notes }
+        : {
+            ...(editForm.beneficiaryMode === 'employee'
+              ? { employee_id: editForm.employee_id, party_id: null }
+              : { party_id: editForm.party_id, employee_id: null }),
+            commission_basis: editForm.commission_basis,
+            rate:
+              editForm.commission_basis === 'flat'
+                ? Number(editForm.commission_amount || editForm.rate)
+                : Number(editForm.rate),
+            ...(editForm.commission_basis === 'flat'
+              ? { commission_amount: Number(editForm.commission_amount || editForm.rate) }
+              : {}),
+            notes: editForm.notes,
+          };
+
+      await api.put(`/commissions/${editTarget.commission_id}`, body);
+      showToast('Commission updated');
+      setEditTarget(null);
+      await loadData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const openSettleModal = (r) => {
+    setSettleTarget(r);
+    setSettleForm({
+      payment_mode: r.beneficiary_type === 'party' ? 'Bank Transfer' : 'In Salary',
+      settled_amount: Number(r.pending_amount || 0),
+      settlement_date: todayIso(),
+      reference_number: '',
+      notes: '',
+    });
+  };
+
   const handleSettle = async (e) => {
     e.preventDefault();
     if (!settleTarget) return;
+    setSettleSaving(true);
     try {
       await api.post('/commissions/settlements', {
         commission_id: settleTarget.commission_id,
-        settled_amount: Number(settleAmount),
+        payment_mode: settleForm.payment_mode,
+        settled_amount: Number(settleForm.settled_amount),
+        settlement_date: settleForm.settlement_date || todayIso(),
+        reference_number: settleForm.reference_number.trim(),
+        notes: settleForm.notes.trim(),
       });
-      showToast('Commission settlement posted');
+      showToast(`Settlement (${settleForm.payment_mode}) posted cleanly`);
       setSettleTarget(null);
       await loadData();
     } catch (err) {
       showToast(err.message, 'error');
+    } finally {
+      setSettleSaving(false);
     }
   };
 
@@ -142,20 +253,46 @@ export default function CommissionsView() {
         r.employee_id?.employee_name || r.party_id?.party_name || '-',
     },
     { key: 'commission_amount', header: 'Commission', align: 'right', render: (r) => formatINR(r.commission_amount) },
-    { key: 'pending_amount', header: 'Pending', align: 'right', render: (r) => <span className="font-semibold text-amber-700">{formatINR(r.pending_amount)}</span> },
+    {
+      key: 'pending_amount',
+      header: 'Pending',
+      align: 'right',
+      render: (r) => {
+        const list = settlementsByCommission[String(r.commission_id)] || [];
+        const latest = list[0];
+        return (
+          <div className="text-right">
+            <div className="font-semibold text-amber-700">{formatINR(r.pending_amount)}</div>
+            {Number(r.settled_amount || 0) > 0 && (
+              <div className="text-[11px] text-slate-500">
+                Settled: {formatINR(r.settled_amount)}
+                {latest?.payment_mode ? ` · ${latest.payment_mode}` : ''}
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
     { key: 'status', header: 'Status', render: (r) => <StatusLabel status={r.status} /> },
     {
       key: 'actions',
       header: 'Actions',
       render: (r) => (
         <div className="flex items-center gap-1">
+          {canEdit && !['cancelled', 'settled'].includes(r.status) && (
+            <button
+              type="button"
+              onClick={() => openEditModal(r)}
+              className="p-1.5 text-slate-600 hover:bg-slate-100 rounded"
+              title="Edit Commission"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+          )}
           {canApprove && ['approved', 'partially_settled'].includes(r.status) && r.pending_amount > 0 && (
             <button
               type="button"
-              onClick={() => {
-                setSettleTarget(r);
-                setSettleAmount(r.pending_amount);
-              }}
+              onClick={() => openSettleModal(r)}
               className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded"
               title="Settle Payout"
             >
@@ -395,18 +532,334 @@ export default function CommissionsView() {
         }}
       />
 
-      <Modal open={Boolean(settleTarget)} onClose={() => setSettleTarget(null)} title={`Settle Commission ${settleTarget?.commission_number || ''}`} size="sm">
-        <form onSubmit={handleSettle} className="space-y-3 text-xs">
-          <div>Pending Amount: <strong className="font-mono-num">{formatINR(settleTarget?.pending_amount || 0)}</strong></div>
-          <div>
-            <label className="block font-medium text-slate-700 mb-1">Settlement Payout Amount *</label>
-            <input type="number" required min={1} max={settleTarget?.pending_amount || 0} step="0.01" value={settleAmount} onChange={(e) => setSettleAmount(e.target.value)} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num" />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setSettleTarget(null)} className="px-3.5 py-2 border border-slate-300 rounded-md">Cancel</button>
-            <button type="submit" className="px-4 py-2 bg-teal-600 text-white font-medium rounded-md">Post Settlement</button>
-          </div>
-        </form>
+      <Modal open={Boolean(editTarget)} onClose={() => setEditTarget(null)} title={`Edit Commission ${editTarget?.commission_number || ''}`} size="md">
+        {editTarget && (
+          <form onSubmit={handleEditCommission} className="space-y-3.5 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <div>
+                <div className="text-[11px] text-slate-500">Booking #</div>
+                <div className="font-semibold text-slate-900">{editTarget.booking_id?.booking_number || '-'}</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">Current Commission</div>
+                <div className="font-semibold font-mono-num text-slate-900">{formatINR(editTarget.commission_amount)}</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">Settled So Far</div>
+                <div className="font-semibold font-mono-num text-emerald-700">{formatINR(editTarget.settled_amount || 0)}</div>
+              </div>
+            </div>
+
+            {Number(editTarget.settled_amount || 0) > 0.01 ? (
+              <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2 text-[11px]">
+                Partial settlements have already been posted. Beneficiary, calculation basis, and commission amount are locked; only notes can be updated.
+              </div>
+            ) : (
+              <>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditForm((f) => ({ ...f, beneficiaryMode: 'employee', party_id: '' }))}
+                    className={`flex-1 py-2 border rounded-md font-medium ${editForm.beneficiaryMode === 'employee' ? 'border-teal-600 bg-teal-50 text-teal-800' : 'border-slate-300 text-slate-600'}`}
+                  >
+                    Employee
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditForm((f) => ({ ...f, beneficiaryMode: 'party', employee_id: '' }))}
+                    className={`flex-1 py-2 border rounded-md font-medium ${editForm.beneficiaryMode === 'party' ? 'border-teal-600 bg-teal-50 text-teal-800' : 'border-slate-300 text-slate-600'}`}
+                  >
+                    Agent / Vendor
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">
+                    {editForm.beneficiaryMode === 'employee' ? 'Employee *' : 'Agent / Supplier *'}
+                  </label>
+                  {editForm.beneficiaryMode === 'employee' ? (
+                    <select
+                      required
+                      value={editForm.employee_id}
+                      onChange={(e) => setEditForm((f) => ({ ...f, employee_id: e.target.value }))}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                    >
+                      <option value="">Select Employee</option>
+                      {employees.map((em) => (
+                        <option key={em.employee_id} value={em.employee_id}>{em.employee_name}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <select
+                      required
+                      value={editForm.party_id}
+                      onChange={(e) => setEditForm((f) => ({ ...f, party_id: e.target.value }))}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                    >
+                      <option value="">Select Agent</option>
+                      {agents.map((ag) => (
+                        <option key={ag.party_id} value={ag.party_id}>{ag.party_name}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Calculation Basis *</label>
+                    <select
+                      value={editForm.commission_basis}
+                      onChange={(e) => setEditForm((f) => ({ ...f, commission_basis: e.target.value }))}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                    >
+                      <option value="percentage_of_selling">% of Selling Price</option>
+                      <option value="percentage_of_margin">% of Margin</option>
+                      <option value="flat">Fixed Amount (INR)</option>
+                    </select>
+                  </div>
+                  {editForm.commission_basis === 'flat' ? (
+                    <div>
+                      <label className="block font-medium text-slate-700 mb-1">Fixed Commission Amount (INR) *</label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        step="0.01"
+                        value={editForm.commission_amount}
+                        onChange={(e) => setEditForm((f) => ({ ...f, commission_amount: e.target.value, rate: e.target.value }))}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block font-medium text-slate-700 mb-1">
+                        Rate (%) *
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min={0.01}
+                        step="0.01"
+                        value={editForm.rate}
+                        onChange={(e) => setEditForm((f) => ({ ...f, rate: e.target.value }))}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {editForm.commission_basis !== 'flat' && Number(editTarget.base_amount || 0) > 0 && (
+                  <div className="text-[11px] text-slate-500">
+                    Estimated Amount on {editForm.commission_basis === 'percentage_of_margin' ? 'Margin' : 'Base'}{' '}
+                    ({formatINR(editTarget.base_amount)}):{' '}
+                    <strong className="font-mono-num text-slate-800">
+                      {formatINR((Number(editTarget.base_amount || 0) * Number(editForm.rate || 0)) / 100)}
+                    </strong>
+                    <span className="ml-1">(re-posts balanced Commission journal automatically)</span>
+                  </div>
+                )}
+              </>
+            )}
+
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Notes / Remarks</label>
+              <textarea
+                rows={2}
+                value={editForm.notes}
+                onChange={(e) => setEditForm((f) => ({ ...f, notes: e.target.value }))}
+                placeholder="Optional commission remarks..."
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditTarget(null)} className="px-3.5 py-2 border border-slate-300 rounded-md">
+                Cancel
+              </button>
+              <button type="submit" disabled={editSaving} className="px-4 py-2 bg-teal-600 text-white font-medium rounded-md disabled:opacity-60">
+                {editSaving ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <Modal open={Boolean(settleTarget)} onClose={() => setSettleTarget(null)} title={`Settle Commission ${settleTarget?.commission_number || ''}`} size="lg">
+        {settleTarget && (
+          <form onSubmit={handleSettle} className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <div>
+                <div className="text-[11px] text-slate-500">Booking #</div>
+                <div className="font-semibold text-slate-900">{settleTarget.booking_id?.booking_number || '-'}</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">Beneficiary</div>
+                <div className="font-semibold text-slate-900">
+                  {settleTarget.employee_id?.employee_name || settleTarget.party_id?.party_name || '-'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">Total / Settled</div>
+                <div className="font-mono-num font-semibold text-slate-900">
+                  {formatINR(settleTarget.commission_amount)} /{' '}
+                  <span className="text-emerald-700">{formatINR(settleTarget.settled_amount || 0)}</span>
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">Pending Balance</div>
+                <div className="font-mono-num font-bold text-amber-700">{formatINR(settleTarget.pending_amount || 0)}</div>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-medium text-slate-700 mb-1.5">Settlement Way / Payout Mode *</label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {SETTLEMENT_MODES.map((m) => {
+                  const Icon = m.icon;
+                  const active = settleForm.payment_mode === m.value;
+                  return (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setSettleForm((f) => ({ ...f, payment_mode: m.value }))}
+                      className={`flex items-start gap-2 p-2.5 rounded-lg border text-left transition ${
+                        active
+                          ? 'border-teal-600 bg-teal-50/70 text-teal-900 ring-1 ring-teal-500'
+                          : 'border-slate-200 hover:border-slate-300 bg-white text-slate-700'
+                      }`}
+                    >
+                      <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${active ? 'text-teal-700' : 'text-slate-400'}`} />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-xs leading-tight">{m.label}</div>
+                        <div className="text-[10px] text-slate-500 truncate mt-0.5">{m.hint}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-medium text-slate-700">Amount to Settle Now (INR) *</label>
+                  <div className="flex items-center gap-1">
+                    {[
+                      { label: 'Full', ratio: 1 },
+                      { label: '50%', ratio: 0.5 },
+                      { label: '25%', ratio: 0.25 },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() =>
+                          setSettleForm((f) => ({
+                            ...f,
+                            settled_amount: Number(((Number(settleTarget.pending_amount || 0)) * preset.ratio).toFixed(2)),
+                          }))
+                        }
+                        className="px-2 py-0.5 text-[11px] font-medium border border-slate-300 rounded hover:bg-slate-100 text-slate-700"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <input
+                  type="number"
+                  required
+                  min={0.01}
+                  max={settleTarget.pending_amount || 0}
+                  step="0.01"
+                  value={settleForm.settled_amount}
+                  onChange={(e) => setSettleForm((f) => ({ ...f, settled_amount: e.target.value }))}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num"
+                />
+                <div className="text-[11px] text-slate-500 mt-1">
+                  Remaining pending after this payout:{' '}
+                  <strong className="font-mono-num text-slate-800">
+                    {formatINR(Math.max(0, Number(settleTarget.pending_amount || 0) - Number(settleForm.settled_amount || 0)))}
+                  </strong>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Settlement Date *</label>
+                <input
+                  type="date"
+                  required
+                  value={settleForm.settlement_date}
+                  onChange={(e) => setSettleForm((f) => ({ ...f, settlement_date: e.target.value }))}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">
+                  {settleForm.payment_mode === 'In Salary'
+                    ? 'Payroll Month / Slip Ref'
+                    : settleForm.payment_mode === 'In Hand'
+                      ? 'Cash Voucher / Receipt Ref'
+                      : 'Transaction / UTR / Cheque Ref'}
+                </label>
+                <input
+                  type="text"
+                  value={settleForm.reference_number}
+                  onChange={(e) => setSettleForm((f) => ({ ...f, reference_number: e.target.value }))}
+                  placeholder={
+                    settleForm.payment_mode === 'In Salary'
+                      ? 'e.g. Dec 2026 Payroll'
+                      : settleForm.payment_mode === 'In Hand'
+                        ? 'e.g. CASH-VCH-01'
+                        : 'e.g. UTR98200123'
+                  }
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Settlement Notes</label>
+                <input
+                  type="text"
+                  value={settleForm.notes}
+                  onChange={(e) => setSettleForm((f) => ({ ...f, notes: e.target.value }))}
+                  placeholder="Optional instalment / payout note"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                />
+              </div>
+            </div>
+
+            {(settlementsByCommission[String(settleTarget.commission_id)] || []).length > 0 && (
+              <div className="border-t border-slate-200 pt-3">
+                <div className="font-semibold text-slate-700 mb-2">Previous Payout History</div>
+                <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                  {(settlementsByCommission[String(settleTarget.commission_id)] || []).map((s) => (
+                    <div key={s.commission_settlement_id || s._id} className="flex items-center justify-between px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded text-[11px]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-semibold text-slate-800">{s.settlement_number}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 font-medium">{s.payment_mode}</span>
+                        <span className="text-slate-500">{formatDate(s.settlement_date)}</span>
+                        {s.reference_number && <span className="text-slate-500 truncate">Ref: {s.reference_number}</span>}
+                      </div>
+                      <span className="font-mono-num font-semibold text-emerald-700 shrink-0">{formatINR(s.settled_amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setSettleTarget(null)} className="px-3.5 py-2 border border-slate-300 rounded-md">
+                Cancel
+              </button>
+              <button type="submit" disabled={settleSaving} className="px-4 py-2 bg-teal-600 text-white font-medium rounded-md disabled:opacity-60">
+                {settleSaving ? 'Posting...' : 'Post Settlement'}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );

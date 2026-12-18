@@ -97,6 +97,51 @@ export async function deleteCommissionRule({ tenantId, ruleId }) {
   return { deleted: true, commission_rule_id: String(rid) };
 }
 
+const VALID_SETTLEMENT_MODES = ['In Salary', 'In Hand', 'Cash', 'Bank Transfer', 'UPI', 'Cheque', 'Card'];
+
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function computeCommissionAmounts({ booking, services = [], basis = 'percentage_of_selling', rate = 0 }) {
+  const totalSelling = round2(
+    booking.subtotal || services.reduce((s, x) => s + Number(x.selling_price || 0) * Number(x.quantity || 1), 0)
+  );
+  const totalCost = round2(services.reduce((s, x) => s + Number(x.cost_price || 0) * Number(x.quantity || 1), 0));
+  const margin = round2(Math.max(0, totalSelling - totalCost));
+
+  let baseAmount = totalSelling;
+  let commissionAmount = 0;
+
+  if (basis === 'percentage_of_selling') {
+    baseAmount = totalSelling;
+    commissionAmount = round2((baseAmount * Number(rate || 0)) / 100);
+  } else if (basis === 'percentage_of_margin') {
+    baseAmount = margin;
+    commissionAmount = round2((baseAmount * Number(rate || 0)) / 100);
+  } else {
+    baseAmount = totalSelling;
+    commissionAmount = round2(Number(rate || 0));
+  }
+
+  return { baseAmount, commissionAmount };
+}
+
+async function findActiveCommissionJournals(tenantId, commission, session = null) {
+  const numPattern = new RegExp(`commission\\s+${escapeRegex(commission.commission_number)}\\b`, 'i');
+  const q = JournalEntry.find({
+    tenant_id: toObjectId(tenantId),
+    voucher_type: 'Commission',
+    status: 'posted',
+    $or: [
+      { source_type: 'Commission', source_id: commission._id },
+      { narration: numPattern },
+    ],
+  }).sort({ createdAt: 1 });
+  if (session) q.session(session);
+  return q;
+}
+
 export async function calculateAndCreateCommission({
   tenantId,
   actorUserId,
@@ -162,23 +207,12 @@ export async function calculateAndCreateCommission({
     if (session) bsq.session(session);
     const services = await bsq;
 
-    const totalSelling = round2(booking.subtotal || services.reduce((s, x) => s + x.selling_price * x.quantity, 0));
-    const totalCost = round2(services.reduce((s, x) => s + Number(x.cost_price || 0) * x.quantity, 0));
-    const margin = round2(Math.max(0, totalSelling - totalCost));
-
-    let baseAmount = totalSelling;
-    let commissionAmount = 0;
-
-    if (effectiveBasis === 'percentage_of_selling') {
-      baseAmount = totalSelling;
-      commissionAmount = round2((baseAmount * effectiveRate) / 100);
-    } else if (effectiveBasis === 'percentage_of_margin') {
-      baseAmount = margin;
-      commissionAmount = round2((baseAmount * effectiveRate) / 100);
-    } else {
-      baseAmount = totalSelling;
-      commissionAmount = round2(effectiveRate);
-    }
+    const { baseAmount, commissionAmount } = computeCommissionAmounts({
+      booking,
+      services,
+      basis: effectiveBasis,
+      rate: effectiveRate,
+    });
 
     if (commissionAmount <= 0) {
       throw new AppError('Calculated commission amount must be greater than 0', 400, 'INVALID_AMOUNT');
@@ -337,15 +371,8 @@ export async function updateCommissionStatus({
 
     let reversalJournal = null;
     if (status === 'cancelled') {
-      const jq = JournalEntry.findOne({
-        tenant_id: toObjectId(tenantId),
-        source_type: 'Commission',
-        source_id: commission._id,
-        status: 'posted',
-      });
-      if (session) jq.session(session);
-      const postedJournal = await jq;
-      if (postedJournal) {
+      const postedJournals = await findActiveCommissionJournals(tenantId, commission, session);
+      for (const postedJournal of postedJournals) {
         const rev = await reverseJournalEntryInSession({
           tenantId,
           entryId: postedJournal._id,
@@ -384,6 +411,235 @@ export async function updateCommissionStatus({
   });
 }
 
+export async function updateCommission({
+  tenantId,
+  commissionId,
+  branchScope = null,
+  actorUserId,
+  payload = {},
+}) {
+  return withTransaction(async (session) => {
+    const q = Commission.findOne({
+      _id: toObjectId(commissionId),
+      tenant_id: toObjectId(tenantId),
+    });
+    if (session) q.session(session);
+    const commission = await q;
+
+    if (!commission) throw new AppError('Commission not found', 404, 'COMMISSION_NOT_FOUND');
+    if (branchScope && !sameObjectId(commission.branch_id, branchScope)) {
+      throw new AppError('Forbidden: commission belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+    }
+    if (['cancelled', 'settled'].includes(commission.status)) {
+      throw new AppError(
+        `Cannot edit a ${commission.status} commission`,
+        400,
+        'COMMISSION_LOCKED'
+      );
+    }
+
+    const hasSettled = Number(commission.settled_amount || 0) > 0.01;
+    const requestedFinancialChange =
+      payload.commission_basis !== undefined ||
+      payload.rate !== undefined ||
+      payload.commission_amount !== undefined ||
+      payload.employee_id !== undefined ||
+      payload.party_id !== undefined ||
+      payload.commission_rule_id !== undefined;
+
+    if (hasSettled && requestedFinancialChange) {
+      throw new AppError(
+        'Cannot edit financial amount, basis, or beneficiary after settlements have been posted; only notes can be updated',
+        400,
+        'COMMISSION_HAS_SETTLEMENTS'
+      );
+    }
+
+    if (payload.notes !== undefined) {
+      commission.notes = String(payload.notes || '').trim();
+    }
+
+    if (hasSettled) {
+      await commission.save(session ? { session } : undefined);
+      await recordAuditLog({
+        tenantId,
+        branchId: commission.branch_id,
+        userId: actorUserId,
+        module: 'financial_management',
+        action: 'update_commission',
+        entityType: 'Commission',
+        entityId: commission._id,
+        summary: `Updated notes on partially settled commission ${commission.commission_number}`,
+        session,
+      });
+      return commission.toJSON();
+    }
+
+    const prevAmount = round2(commission.commission_amount);
+    const prevPartyId = commission.party_id ? String(commission.party_id) : null;
+
+    // Beneficiary update if provided
+    if (payload.employee_id !== undefined || payload.party_id !== undefined) {
+      const nextEmployeeId = payload.employee_id || null;
+      const nextPartyId = payload.party_id || null;
+      if (Boolean(nextEmployeeId) === Boolean(nextPartyId)) {
+        throw new AppError(
+          'A commission must have exactly one beneficiary: either employee_id or party_id',
+          400,
+          'INVALID_BENEFICIARY'
+        );
+      }
+      if (nextEmployeeId) {
+        const emp = await validateEmployeeRef(tenantId, nextEmployeeId, session);
+        commission.beneficiary_type = 'employee';
+        commission.employee_id = emp._id;
+        commission.party_id = null;
+      } else {
+        const pty = await validatePartyRef(tenantId, nextPartyId, ['agent', 'vendor', 'supplier'], session);
+        commission.beneficiary_type = 'party';
+        commission.party_id = pty._id;
+        commission.employee_id = null;
+      }
+    }
+
+    if (payload.commission_rule_id !== undefined) {
+      if (!payload.commission_rule_id) {
+        commission.commission_rule_id = null;
+      } else {
+        if (!isValidObjectId(payload.commission_rule_id)) {
+          throw new AppError('Invalid commission_rule_id', 400, 'INVALID_OBJECT_ID');
+        }
+        const rq = CommissionRule.findOne({
+          _id: toObjectId(payload.commission_rule_id),
+          tenant_id: toObjectId(tenantId),
+          status: 'active',
+        });
+        if (session) rq.session(session);
+        const rule = await rq;
+        if (!rule) throw new AppError('Active commission rule not found', 404, 'RULE_NOT_FOUND');
+        commission.commission_rule_id = rule._id;
+      }
+    }
+
+    const bq = Booking.findOne({ _id: commission.booking_id, tenant_id: toObjectId(tenantId) });
+    if (session) bq.session(session);
+    const booking = await bq;
+    if (!booking) throw new AppError('Linked booking not found', 404, 'BOOKING_NOT_FOUND');
+
+    const bsq = BookingService.find({ booking_id: booking._id });
+    if (session) bsq.session(session);
+    const services = await bsq;
+
+    const rawBasis = payload.commission_basis || commission.commission_basis;
+    const nextBasis = rawBasis === 'fixed_amount' ? 'flat' : rawBasis;
+    const nextRate = payload.rate !== undefined && payload.rate !== null ? Number(payload.rate) : Number(commission.rate);
+    if (Number.isNaN(nextRate) || nextRate < 0) {
+      throw new AppError('rate must be a non-negative number', 400, 'VALIDATION_ERROR');
+    }
+
+    let nextBaseAmount = commission.base_amount;
+    let nextCommissionAmount = commission.commission_amount;
+
+    if (
+      payload.commission_amount !== undefined &&
+      payload.commission_amount !== null &&
+      payload.commission_amount !== '' &&
+      (nextBasis === 'flat' || (payload.commission_basis === undefined && payload.rate === undefined))
+    ) {
+      nextCommissionAmount = assertPositiveAmount(payload.commission_amount, 'commission_amount');
+      if (nextBasis === 'flat') {
+        commission.rate = nextCommissionAmount;
+      } else {
+        commission.rate = nextRate;
+      }
+    } else {
+      const calc = computeCommissionAmounts({
+        booking,
+        services,
+        basis: nextBasis,
+        rate: nextRate,
+      });
+      nextBaseAmount = calc.baseAmount;
+      nextCommissionAmount = calc.commissionAmount;
+      commission.rate = nextRate;
+    }
+
+    if (nextCommissionAmount <= 0) {
+      throw new AppError('Calculated commission amount must be greater than 0', 400, 'INVALID_AMOUNT');
+    }
+
+    commission.commission_basis = nextBasis;
+    commission.base_amount = nextBaseAmount;
+    commission.commission_amount = nextCommissionAmount;
+    commission.pending_amount = nextCommissionAmount;
+
+    const nextPartyId = commission.party_id ? String(commission.party_id) : null;
+    const accountingChanged =
+      Math.abs(nextCommissionAmount - prevAmount) > 0.005 || nextPartyId !== prevPartyId;
+
+    let journalResult = null;
+    if (accountingChanged) {
+      const activeJournals = await findActiveCommissionJournals(tenantId, commission, session);
+      for (const j of activeJournals) {
+        await reverseJournalEntryInSession({
+          tenantId,
+          entryId: j._id,
+          branchScope: null,
+          actorUserId,
+          reason: `Updated commission ${commission.commission_number}`,
+          session,
+        });
+      }
+      const createdJournal = await createAndPostSystemJournal({
+        tenantId,
+        branchId: commission.branch_id,
+        entryDate: new Date(),
+        voucherType: 'Commission',
+        narration: `Revised commission ${commission.commission_number} for booking ${booking.booking_number}`,
+        sourceType: 'Manual',
+        sourceId: null,
+        actorUserId,
+        lines: [
+          {
+            account_code: '5004',
+            debit_amount: nextCommissionAmount,
+            credit_amount: 0,
+            description: `Commission expense ${commission.commission_number} (revised)`,
+          },
+          {
+            account_code: '2001',
+            debit_amount: 0,
+            credit_amount: nextCommissionAmount,
+            description: `Commission payable ${commission.commission_number} (revised)`,
+            party_id: commission.party_id || null,
+          },
+        ],
+        session,
+      });
+      journalResult = createdJournal.entry;
+    }
+
+    await commission.save(session ? { session } : undefined);
+
+    await recordAuditLog({
+      tenantId,
+      branchId: commission.branch_id,
+      userId: actorUserId,
+      module: 'financial_management',
+      action: 'update_commission',
+      entityType: 'Commission',
+      entityId: commission._id,
+      summary: `Updated commission ${commission.commission_number} (${prevAmount} -> ${nextCommissionAmount})`,
+      session,
+    });
+
+    return {
+      ...commission.toJSON(),
+      ...(journalResult ? { journal: journalResult } : {}),
+    };
+  });
+}
+
 export async function settleCommission({ tenantId, actorUserId, payload = {} }) {
   const {
     commission_id,
@@ -393,6 +649,14 @@ export async function settleCommission({ tenantId, actorUserId, payload = {} }) 
     reference_number = '',
     notes = '',
   } = payload;
+
+  if (!VALID_SETTLEMENT_MODES.includes(payment_mode)) {
+    throw new AppError(
+      `Invalid payment_mode. Must be one of: ${VALID_SETTLEMENT_MODES.join(', ')}`,
+      400,
+      'INVALID_PAYMENT_MODE'
+    );
+  }
 
   if (!isValidObjectId(commission_id)) {
     throw new AppError('Valid commission_id is required', 400, 'VALIDATION_ERROR');
@@ -436,7 +700,8 @@ export async function settleCommission({ tenantId, actorUserId, payload = {} }) 
       payAcc = await aq;
       if (!payAcc) throw new AppError('Payment account not found in this tenant', 400, 'INVALID_ACCOUNT');
     } else {
-      payAcc = await resolveSystemAccount(tenantId, payment_mode === 'Cash' ? '1001' : '1002', session);
+      const cashModes = ['Cash', 'In Hand'];
+      payAcc = await resolveSystemAccount(tenantId, cashModes.includes(payment_mode) ? '1001' : '1002', session);
     }
 
     const settings = await getOrCreateTenantSettings(tenantId);
@@ -478,7 +743,7 @@ export async function settleCommission({ tenantId, actorUserId, payload = {} }) 
       branchId: commission.branch_id,
       entryDate: settlement.settlement_date,
       voucherType: 'Payment',
-      narration: `Commission settlement ${settlementNumber} for ${commission.commission_number}`,
+      narration: `Commission settlement ${settlementNumber} (${payment_mode}) for ${commission.commission_number}`,
       sourceType: 'CommissionSettlement',
       sourceId: settlement._id,
       actorUserId,

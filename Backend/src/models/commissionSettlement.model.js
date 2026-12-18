@@ -17,7 +17,7 @@ const commissionSettlementSchema = createEntitySchema(
     payment_account_id: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
     payment_mode: {
       type: String,
-      enum: ['Cash', 'Bank Transfer', 'UPI', 'Cheque', 'Card'],
+      enum: ['In Salary', 'In Hand', 'Cash', 'Bank Transfer', 'UPI', 'Cheque', 'Card'],
       default: 'Bank Transfer',
     },
     settlement_date: { type: Date, default: Date.now },

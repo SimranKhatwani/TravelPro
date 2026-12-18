@@ -449,6 +449,75 @@ test('Commissions & Integrations: rule edit, commission get/status/reversal, and
   assert.equal(cancelCom.json.data.status, 'cancelled');
   assert.ok(cancelCom.json.data.reversal_journal);
 
+  // Edit commission (reverses prior accrual journal and posts revised journal) + settle partially In Hand & In Salary
+  const com2 = await ctx.request('POST', '/api/v1/commissions', {
+    token: admin.token,
+    body: { booking_id: bookingId, commission_rule_id: ruleId, employee_id: employeeId },
+  });
+  assert.equal(com2.status, 201);
+  const com2Id = com2.json.data.commission_id;
+
+  const editCom2 = await ctx.request('PUT', `/api/v1/commissions/${com2Id}`, {
+    token: admin.token,
+    body: { commission_basis: 'flat', commission_amount: 1500, notes: 'Adjusted bonus' },
+  });
+  assert.equal(editCom2.status, 200);
+  assert.equal(editCom2.json.data.commission_amount, 1500);
+  assert.equal(editCom2.json.data.pending_amount, 1500);
+  assert.equal(editCom2.json.data.notes, 'Adjusted bonus');
+  assert.ok(editCom2.json.data.journal);
+
+  const settleHand = await ctx.request('POST', '/api/v1/commissions/settlements', {
+    token: admin.token,
+    body: {
+      commission_id: com2Id,
+      payment_mode: 'In Hand',
+      settled_amount: 500,
+      reference_number: 'CASH-01',
+      notes: 'Advance cash payout',
+    },
+  });
+  assert.equal(settleHand.status, 201);
+  assert.equal(settleHand.json.data.settlement.payment_mode, 'In Hand');
+  assert.equal(settleHand.json.data.commission.status, 'partially_settled');
+  assert.equal(settleHand.json.data.commission.pending_amount, 1000);
+
+  const blockedFinEdit = await ctx.request('PUT', `/api/v1/commissions/${com2Id}`, {
+    token: admin.token,
+    body: { commission_basis: 'flat', commission_amount: 2000 },
+  });
+  assert.equal(blockedFinEdit.status, 400);
+
+  const allowedNotesEdit = await ctx.request('PUT', `/api/v1/commissions/${com2Id}`, {
+    token: admin.token,
+    body: { notes: 'Remaining via salary' },
+  });
+  assert.equal(allowedNotesEdit.status, 200);
+  assert.equal(allowedNotesEdit.json.data.notes, 'Remaining via salary');
+
+  const settleSalary = await ctx.request('POST', '/api/v1/commissions/settlements', {
+    token: admin.token,
+    body: {
+      commission_id: com2Id,
+      payment_mode: 'In Salary',
+      settled_amount: 1000,
+      reference_number: 'DEC-2026-PAY',
+      notes: 'Adjusted in Dec salary',
+    },
+  });
+  assert.equal(settleSalary.status, 201);
+  assert.equal(settleSalary.json.data.settlement.payment_mode, 'In Salary');
+  assert.equal(settleSalary.json.data.commission.status, 'settled');
+  assert.equal(settleSalary.json.data.commission.pending_amount, 0);
+
+  const settlementsList = await ctx.request('GET', `/api/v1/commissions/settlements?commission_id=${com2Id}`, {
+    token: admin.token,
+  });
+  assert.equal(settlementsList.status, 200);
+  assert.equal(settlementsList.json.data.length, 2);
+  const modes = settlementsList.json.data.map((s) => s.payment_mode).sort();
+  assert.deepEqual(modes, ['In Hand', 'In Salary']);
+
   // Booking Provider Sandbox Integration (encrypted credentials masked)
   const providersRes = await ctx.request('GET', '/api/v1/providers', { token: admin.token });
   assert.equal(providersRes.status, 200);

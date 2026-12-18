@@ -14,6 +14,7 @@ import {
   listCommissions,
   listCommissionSettlements,
   settleCommission,
+  updateCommission,
   updateCommissionRule,
   updateCommissionStatus,
 } from '../services/commission.service.js';
@@ -163,6 +164,26 @@ router.get(
         tenantId: req.user.tenant_id,
         commissionId: req.params.id,
         branchScope: req.branchScope || null,
+      });
+      res.status(200).json({ success: true, data: commission });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.put(
+  '/:id',
+  validateObjectId('id'),
+  authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.EDIT),
+  async (req, res, next) => {
+    try {
+      const commission = await updateCommission({
+        tenantId: req.user.tenant_id,
+        commissionId: req.params.id,
+        branchScope: req.branchScope || null,
+        actorUserId: req.user.user_id,
+        payload: req.body || {},
       });
       res.status(200).json({ success: true, data: commission });
     } catch (err) {
