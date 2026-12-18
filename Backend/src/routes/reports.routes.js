@@ -224,6 +224,27 @@ router.get(
   )
 );
 router.get(
+  '/accounting/account-ledger',
+  canView,
+  handleReport(
+    ({ tenantId, branchScope, queryParams }) =>
+      getAccountLedgerReport({
+        tenantId,
+        accountId: 'all',
+        branchScope,
+        queryParams,
+      }),
+    {
+      title: 'General Ledger (All Accounts)',
+      rowsSelector: (d) => d.entries || [],
+      summarySelector: (d) => ({
+        Total_Debit: d.total_debit,
+        Total_Credit: d.total_credit,
+      }),
+    }
+  )
+);
+router.get(
   '/accounting/account-ledger/:accountId',
   validateObjectId('accountId'),
   canView,

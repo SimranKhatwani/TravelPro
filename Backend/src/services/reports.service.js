@@ -700,19 +700,24 @@ export async function getCashFlowReport({ tenantId, branchScope, queryParams }) 
   };
 }
 
-export async function getAccountLedgerReport({ tenantId, accountId, branchScope, queryParams }) {
-  if (!isValidObjectId(accountId)) {
-    throw new AppError('Invalid account_id', 400, 'INVALID_OBJECT_ID');
+export async function getAccountLedgerReport({ tenantId, accountId = 'all', branchScope, queryParams }) {
+  const isAll = !accountId || String(accountId).toLowerCase() === 'all';
+  let account = null;
+
+  if (!isAll) {
+    if (!isValidObjectId(accountId)) {
+      throw new AppError('Invalid account_id', 400, 'INVALID_OBJECT_ID');
+    }
+    account = await Account.findOne({
+      _id: toObjectId(accountId),
+      tenant_id: toObjectId(tenantId),
+    });
+    if (!account) throw new AppError('Account not found', 404, 'ACCOUNT_NOT_FOUND');
   }
-  const account = await Account.findOne({
-    _id: toObjectId(accountId),
-    tenant_id: toObjectId(tenantId),
-  });
-  if (!account) throw new AppError('Account not found', 404, 'ACCOUNT_NOT_FOUND');
 
   const dateRange = buildDateRangeFilter(queryParams);
   const rows = await JournalLine.aggregate([
-    { $match: { account_id: account._id } },
+    ...(!isAll ? [{ $match: { account_id: account._id } }] : []),
     {
       $lookup: {
         from: 'journal_entries',
@@ -730,10 +735,33 @@ export async function getAccountLedgerReport({ tenantId, accountId, branchScope,
         ...(dateRange ? { 'entry.entry_date': dateRange } : {}),
       },
     },
+    ...(isAll
+      ? [
+          {
+            $lookup: {
+              from: 'accounts',
+              localField: 'account_id',
+              foreignField: '_id',
+              as: 'acc',
+            },
+          },
+          { $unwind: { path: '$acc', preserveNullAndEmptyArrays: true } },
+        ]
+      : []),
     {
       $project: {
         _id: 0,
         journal_line_id: '$_id',
+        account_id: 1,
+        ...(isAll
+          ? {
+              account_code: '$acc.account_code',
+              account_name: '$acc.account_name',
+              account_type: '$acc.account_type',
+              normal_balance: '$acc.normal_balance',
+              account_opening_balance: '$acc.opening_balance',
+            }
+          : {}),
         entry_number: '$entry.entry_number',
         entry_date: '$entry.entry_date',
         voucher_type: '$entry.voucher_type',
@@ -746,6 +774,37 @@ export async function getAccountLedgerReport({ tenantId, accountId, branchScope,
     { $sort: { entry_date: 1, journal_line_id: 1 } },
   ]);
 
+  if (isAll) {
+    const runningMap = new Map();
+    let totalDebit = 0;
+    let totalCredit = 0;
+    const ledgerRows = rows.map((r) => {
+      const aid = String(r.account_id);
+      if (!runningMap.has(aid)) {
+        runningMap.set(aid, Number(r.account_opening_balance || 0));
+      }
+      const prev = runningMap.get(aid);
+      const next =
+        (r.normal_balance || 'Debit') === 'Debit'
+          ? round2(prev + r.debit_amount - r.credit_amount)
+          : round2(prev + r.credit_amount - r.debit_amount);
+      runningMap.set(aid, next);
+      totalDebit = round2(totalDebit + r.debit_amount);
+      totalCredit = round2(totalCredit + r.credit_amount);
+      return { ...r, running_balance: next };
+    });
+
+    return {
+      is_all_accounts: true,
+      account: { account_code: 'ALL', account_name: 'All Accounts' },
+      opening_balance: 0,
+      closing_balance: round2(totalDebit - totalCredit),
+      total_debit: totalDebit,
+      total_credit: totalCredit,
+      entries: ledgerRows,
+    };
+  }
+
   let running = Number(account.opening_balance || 0);
   const ledgerRows = rows.map((r) => {
     running =
@@ -756,6 +815,7 @@ export async function getAccountLedgerReport({ tenantId, accountId, branchScope,
   });
 
   return {
+    is_all_accounts: false,
     account: account.toJSON(),
     opening_balance: account.opening_balance,
     closing_balance: running,

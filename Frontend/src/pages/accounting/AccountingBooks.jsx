@@ -75,17 +75,26 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
       const accs = Array.isArray(accRes?.data) ? accRes.data : [];
       setAccounts(accs);
 
-      let defaultAcc = (paramAccountId && accs.find((a) => String(a.account_id) === String(paramAccountId))) || accs[0];
-      if (!paramAccountId) {
+      let targetId = '';
+      if (paramAccountId) {
+        const matched = accs.find((a) => String(a.account_id) === String(paramAccountId));
+        targetId = matched?.account_id || (mode === 'general-ledger' ? 'ALL' : accs[0]?.account_id || '');
+      } else if (mode === 'general-ledger') {
+        targetId = 'ALL';
+      } else {
+        let defaultAcc = accs[0];
         if (mode === 'cash-book') defaultAcc = accs.find((a) => a.account_code === '1001') || defaultAcc;
         else if (mode === 'bank-book') defaultAcc = accs.find((a) => a.account_code === '1002') || defaultAcc;
         else if (mode === 'customer-ledger') defaultAcc = accs.find((a) => a.account_code === '1101') || defaultAcc;
         else if (mode === 'vendor-ledger') defaultAcc = accs.find((a) => a.account_code === '2001') || defaultAcc;
+        targetId = defaultAcc?.account_id || '';
       }
 
-      const targetId = defaultAcc?.account_id || '';
       setSelectedAccountId(targetId);
-      setReconForm((p) => ({ ...p, account_id: accs.find((a) => a.account_code === '1002')?.account_id || targetId }));
+      setReconForm((p) => ({
+        ...p,
+        account_id: accs.find((a) => a.account_code === '1002')?.account_id || accs[0]?.account_id || '',
+      }));
 
       await loadBookData(targetId);
     } catch (err) {
@@ -103,9 +112,11 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
         setDayBookEntries(Array.isArray(res?.data) ? res.data : []);
       } else {
         const calls = [
-          accountId
-            ? api.get(`/reports/accounting/account-ledger/${accountId}`, scopeQuery())
-            : Promise.resolve({ data: null }),
+          accountId === 'ALL'
+            ? api.get('/reports/accounting/account-ledger', scopeQuery())
+            : accountId
+              ? api.get(`/reports/accounting/account-ledger/${accountId}`, scopeQuery())
+              : Promise.resolve({ data: null }),
           api.get('/reports/financial/cash-bank-summary', scopeQuery()).catch(() => ({ data: null })),
         ];
         if (mode === 'bank-book') {
@@ -170,6 +181,7 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
                 }}
                 className="w-full sm:w-auto max-w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
               >
+                {mode === 'general-ledger' && <option value="ALL">All Accounts</option>}
                 {accounts.map((a) => (
                   <option key={a.account_id} value={a.account_id}>
                     {a.account_code} - {a.account_name}
@@ -295,11 +307,21 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900 break-words">
-                Ledger: {ledgerData?.account?.account_code} - {ledgerData?.account?.account_name}
+                {ledgerData?.is_all_accounts
+                  ? 'Ledger: All Accounts'
+                  : `Ledger: ${ledgerData?.account?.account_code || ''} - ${ledgerData?.account?.account_name || ''}`}
               </span>
-              <span className="font-mono-num text-slate-600">
-                Closing Balance: <strong className="text-slate-900">{formatINR(ledgerData?.closing_balance || 0)}</strong>
-              </span>
+              {ledgerData?.is_all_accounts ? (
+                <span className="font-mono-num text-slate-600">
+                  Total Dr: <strong className="text-slate-900">{formatINR(ledgerData?.total_debit || 0)}</strong>
+                  <span className="mx-2 text-slate-300">|</span>
+                  Total Cr: <strong className="text-slate-900">{formatINR(ledgerData?.total_credit || 0)}</strong>
+                </span>
+              ) : (
+                <span className="font-mono-num text-slate-600">
+                  Closing Balance: <strong className="text-slate-900">{formatINR(ledgerData?.closing_balance || 0)}</strong>
+                </span>
+              )}
             </div>
             <div className="md:hidden divide-y divide-slate-100 text-xs">
               {(ledgerData?.entries || []).length === 0 ? (
@@ -311,6 +333,11 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
                       <span className="font-mono-num font-semibold text-slate-900">{row.entry_number}</span>
                       <span className="font-mono-num text-slate-500">{formatDate(row.entry_date)}</span>
                     </div>
+                    {ledgerData?.is_all_accounts && row.account_code && (
+                      <div className="text-[11px] font-medium text-teal-700">
+                        {row.account_code} - {row.account_name}
+                      </div>
+                    )}
                     <div className="text-slate-700 break-words">{row.description || row.narration}</div>
                     <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-slate-100 font-mono-num">
                       <div><span className="text-slate-400 block text-[10px]">Dr</span>{row.debit_amount ? formatINR(row.debit_amount) : '-'}</div>
@@ -327,6 +354,7 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
                   <tr>
                     <th className="px-4 py-2.5">Date</th>
                     <th className="px-4 py-2.5">Entry #</th>
+                    {ledgerData?.is_all_accounts && <th className="px-4 py-2.5">Account</th>}
                     <th className="px-4 py-2.5">Particulars</th>
                     <th className="px-4 py-2.5 text-right">Debit</th>
                     <th className="px-4 py-2.5 text-right">Credit</th>
@@ -336,13 +364,18 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
                 <tbody className="divide-y divide-slate-100">
                   {(ledgerData?.entries || []).length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">No posted ledger lines for this account in the selected period.</td>
+                      <td colSpan={ledgerData?.is_all_accounts ? 7 : 6} className="px-4 py-8 text-center text-slate-500">No posted ledger lines for this account in the selected period.</td>
                     </tr>
                   ) : (
                     ledgerData.entries.map((row, idx) => (
                       <tr key={idx}>
                         <td className="px-4 py-2.5 font-mono-num">{formatDate(row.entry_date)}</td>
                         <td className="px-4 py-2.5 font-mono-num font-semibold">{row.entry_number}</td>
+                        {ledgerData?.is_all_accounts && (
+                          <td className="px-4 py-2.5 font-medium text-slate-800 whitespace-nowrap">
+                            {row.account_code} - {row.account_name}
+                          </td>
+                        )}
                         <td className="px-4 py-2.5">{row.description || row.narration}</td>
                         <td className="px-4 py-2.5 text-right font-mono-num">{row.debit_amount ? formatINR(row.debit_amount) : '-'}</td>
                         <td className="px-4 py-2.5 text-right font-mono-num">{row.credit_amount ? formatINR(row.credit_amount) : '-'}</td>

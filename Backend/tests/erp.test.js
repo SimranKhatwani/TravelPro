@@ -664,6 +664,18 @@ test('H. Accounting: journal immutability, unbalanced rejection, opening balance
   const jCountBefore = await JournalEntry.countDocuments({ _id: febEntry.json.data.journal_entry_id });
   assert.equal(jCountBefore, 1);
 
+  // Verify All Accounts General Ledger endpoint returns entries across multiple accounts with balanced totals
+  const allLedgerRes = await ctx.request(
+    'GET',
+    `/api/v1/reports/accounting/account-ledger?branch_id=${jaiBranchId}&start_date=2026-02-01&end_date=2026-02-28`,
+    { token: admin.token }
+  );
+  assert.equal(allLedgerRes.status, 200);
+  assert.equal(allLedgerRes.json.data.is_all_accounts, true);
+  assert.equal(allLedgerRes.json.data.total_debit, allLedgerRes.json.data.total_credit);
+  assert.ok(allLedgerRes.json.data.entries.some((e) => e.account_code === '1002'));
+  assert.ok(allLedgerRes.json.data.entries.some((e) => e.account_code === '4001'));
+
   // Verify reversal of posted journal
   const revRes = await ctx.request('POST', `/api/v1/journal-entries/${febEntry.json.data.journal_entry_id}/reverse`, {
     token: admin.token,
