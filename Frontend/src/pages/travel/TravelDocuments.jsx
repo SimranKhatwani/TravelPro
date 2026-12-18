@@ -444,15 +444,6 @@ export default function TravelDocuments() {
       ),
     },
     {
-      key: 'storage_summary',
-      header: 'Storage',
-      render: (grp) => (
-        <span className="uppercase text-[11px] font-mono-num text-slate-700">
-          {grp.storage_summary || 'GRIDFS'}
-        </span>
-      ),
-    },
-    {
       key: 'latest_expiry',
       header: 'Expiry',
       render: (grp) => (
