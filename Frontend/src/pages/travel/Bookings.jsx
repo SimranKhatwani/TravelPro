@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Eye, CreditCard, FileDown, Trash2, CheckCircle2 } from 'lucide-react';
+import { Plus, Eye, Pencil, CreditCard, FileDown, Trash2, CheckCircle2, ArrowLeft } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
@@ -11,6 +11,40 @@ import { ErrorState } from '../../components/ui/StateBanner.jsx';
 import { PAYMENT_MODES, TRAVEL_SERVICE_TYPES, formatDate, formatINR, toISODate } from '../../utils/formatters.js';
 
 const DEMO_PAYMENT_METHODS = ['UPI', 'Credit Card', 'Debit Card', 'Net Banking', 'Cash', 'Bank Transfer'];
+
+const EMPTY_PAY_FORM = {
+  payment_id: '',
+  status: 'PENDING',
+  amount: 0,
+  payment_method: 'UPI',
+  payer_name: '',
+  upi_id: '',
+  card_network: 'Visa',
+  card_last4: '',
+  bank_name: '',
+  reference_number: '',
+  notes: '',
+  simulate_failure: false,
+  failure_reason: '',
+};
+
+function buildPayFormFromPayment(pm, booking) {
+  const details = pm?.payment_details || {};
+  return {
+    ...EMPTY_PAY_FORM,
+    payment_id: pm?.payment_id || '',
+    status: pm?.status || 'PENDING',
+    amount: pm?.amount ?? booking?.balance_amount ?? 0,
+    payment_method: pm?.payment_method || 'UPI',
+    payer_name: details.payer_name || booking?.party_id?.party_name || '',
+    upi_id: details.upi_id || '',
+    card_network: details.card_network || 'Visa',
+    card_last4: details.card_last4 || '',
+    bank_name: details.bank_name || '',
+    reference_number: details.reference_number || '',
+    notes: details.notes || '',
+  };
+}
 
 export default function Bookings() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -52,12 +86,10 @@ export default function Bookings() {
 
   // Demo payment workflow modal
   const [demoPayBooking, setDemoPayBooking] = useState(null);
-  const [payForm, setPayForm] = useState({
-    amount: 0,
-    payment_method: 'UPI',
-    simulate_failure: false,
-    failure_reason: '',
-  });
+  const [payModalPayments, setPayModalPayments] = useState([]);
+  const [payStep, setPayStep] = useState('form'); // 'form' | 'review'
+  const [activePendingPayment, setActivePendingPayment] = useState(null);
+  const [payForm, setPayForm] = useState(EMPTY_PAY_FORM);
   const [processingPay, setProcessingPay] = useState(false);
 
   const defaultBranchId =
@@ -213,21 +245,113 @@ export default function Bookings() {
     }
   };
 
-  const handleDemoPayment = async (e) => {
-    e.preventDefault();
+  const openPayModal = async (booking, selectedPayment = null, initialStep = 'form') => {
+    setDemoPayBooking(booking);
+    setActivePendingPayment(selectedPayment?.status === 'PENDING' ? selectedPayment : null);
+    setPayStep(initialStep);
+    setPayForm(buildPayFormFromPayment(selectedPayment, booking));
+    try {
+      const payRes = await api.get(`/bookings/${booking.booking_id}/payments`);
+      setPayModalPayments(payRes?.data?.payments || []);
+    } catch {
+      setPayModalPayments([]);
+    }
+  };
+
+  const buildSafeDetailsPayload = () => ({
+    payer_name: payForm.payer_name,
+    upi_id: payForm.payment_method === 'UPI' ? payForm.upi_id : '',
+    card_network: ['Credit Card', 'Debit Card'].includes(payForm.payment_method)
+      ? payForm.card_network
+      : '',
+    card_last4: ['Credit Card', 'Debit Card'].includes(payForm.payment_method)
+      ? payForm.card_last4
+      : '',
+    bank_name: ['Net Banking', 'Bank Transfer'].includes(payForm.payment_method)
+      ? payForm.bank_name
+      : '',
+    reference_number: payForm.reference_number,
+    notes: payForm.notes,
+  });
+
+  const handleSaveOrAdvancePayment = async (goToReview = false) => {
     if (!demoPayBooking) return;
+    if (['Credit Card', 'Debit Card'].includes(payForm.payment_method) && payForm.card_last4) {
+      if (!/^\d{4}$/.test(payForm.card_last4.trim())) {
+        showToast('Card Last 4 Digits must be exactly 4 digits', 'error');
+        return;
+      }
+    }
+
     setProcessingPay(true);
     try {
-      const idempotencyKey = `web-${demoPayBooking.booking_id}-${Date.now()}`;
-      const initRes = await api.post('/payments/initiate', {
-        booking_id: demoPayBooking.booking_id,
-        amount: Number(payForm.amount),
-        payment_method: payForm.payment_method,
-        idempotency_key: idempotencyKey,
-      });
-      const paymentId = initRes.data.payment.payment_id;
+      const paymentDetails = buildSafeDetailsPayload();
+      let savedPayment = null;
 
-      const procRes = await api.post(`/payments/${paymentId}/process-demo`, {
+      if (payForm.payment_id) {
+        const res = await api.put(`/payments/${payForm.payment_id}`, {
+          ...(payForm.status === 'PENDING'
+            ? {
+                amount: Number(payForm.amount),
+                payment_method: payForm.payment_method,
+              }
+            : {}),
+          payment_details: paymentDetails,
+        });
+        savedPayment = res.data.payment;
+        showToast(
+          payForm.status === 'PENDING'
+            ? `Updated pending payment (${savedPayment.payment_reference})`
+            : `Updated payment reference details (${savedPayment.payment_reference})`
+        );
+      } else {
+        const idempotencyKey = `web-${demoPayBooking.booking_id}-${Date.now()}`;
+        const initRes = await api.post('/payments/initiate', {
+          booking_id: demoPayBooking.booking_id,
+          amount: Number(payForm.amount),
+          payment_method: payForm.payment_method,
+          payment_details: paymentDetails,
+          idempotency_key: idempotencyKey,
+        });
+        savedPayment = initRes.data.payment;
+        if (!goToReview) {
+          showToast(`Saved as Pending (${savedPayment.payment_reference}). Review or edit anytime before processing.`);
+        }
+      }
+
+      if (savedPayment) {
+        setPayForm((prev) => ({ ...prev, payment_id: savedPayment.payment_id, status: savedPayment.status }));
+        if (savedPayment.status === 'PENDING') {
+          setActivePendingPayment(savedPayment);
+        }
+      }
+
+      const listRes = await api.get(`/bookings/${demoPayBooking.booking_id}/payments`).catch(() => null);
+      if (listRes?.data?.payments) {
+        setPayModalPayments(listRes.data.payments);
+      }
+      if (viewBooking?.booking_id === demoPayBooking.booking_id) {
+        await openDetails(demoPayBooking.booking_id);
+      }
+
+      if (goToReview && savedPayment?.status === 'PENDING') {
+        setPayStep('review');
+      } else if (payForm.payment_id && payForm.status !== 'PENDING') {
+        setDemoPayBooking(null);
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setProcessingPay(false);
+    }
+  };
+
+  const handleConfirmProcessPayment = async (e) => {
+    e.preventDefault();
+    if (!demoPayBooking || !payForm.payment_id) return;
+    setProcessingPay(true);
+    try {
+      const procRes = await api.post(`/payments/${payForm.payment_id}/process-demo`, {
         simulate_failure: payForm.simulate_failure,
         failure_reason: payForm.failure_reason || undefined,
       });
@@ -244,6 +368,8 @@ export default function Bookings() {
         );
       }
       setDemoPayBooking(null);
+      setActivePendingPayment(null);
+      setPayStep('form');
       await loadData(page);
       if (viewBooking?.booking_id === demoPayBooking.booking_id) {
         await openDetails(demoPayBooking.booking_id);
@@ -321,17 +447,9 @@ export default function Bookings() {
           {canPay && r.booking_status !== 'cancelled' && r.balance_amount > 0 && (
             <button
               type="button"
-              onClick={() => {
-                setDemoPayBooking(r);
-                setPayForm({
-                  amount: r.balance_amount,
-                  payment_method: 'UPI',
-                  simulate_failure: false,
-                  failure_reason: '',
-                });
-              }}
-              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium bg-teal-50 text-teal-700 border border-teal-200 rounded hover:bg-teal-100"
-              title="Collect Demo Payment"
+              onClick={() => openPayModal(r)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-teal-50 text-teal-700 border border-teal-200 rounded hover:bg-teal-100 cursor-pointer"
+              title="Open Payment Mode, Details & Edit Options"
             >
               <CreditCard className="w-3 h-3" /> Pay
             </button>
@@ -616,28 +734,71 @@ export default function Bookings() {
 
             {/* Payments History & Receipt PDFs */}
             <div>
-              <h4 className="font-semibold text-slate-800 mb-2">Demo Payment History ({bookingPayments.length})</h4>
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="font-semibold text-slate-800">Demo Payment History ({bookingPayments.length})</h4>
+                {canPay && viewBooking.booking_status !== 'cancelled' && viewBooking.balance_amount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openPayModal(viewBooking)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-teal-50 text-teal-700 border border-teal-200 rounded hover:bg-teal-100 cursor-pointer"
+                  >
+                    <CreditCard className="w-3 h-3" /> Collect / Edit Payment
+                  </button>
+                )}
+              </div>
               <div className="border border-slate-200 rounded divide-y divide-slate-100">
                 {bookingPayments.length === 0 ? (
                   <div className="p-4 text-center text-slate-500">No payments attempted on this booking yet.</div>
                 ) : (
                   bookingPayments.map((pm) => (
-                    <div key={pm.payment_id} className="p-2.5 flex items-center justify-between gap-2">
-                      <div>
-                        <span className="font-mono-num font-semibold">{pm.payment_reference}</span>
-                        {pm.receipt_number && <span className="ml-2 font-mono-num text-teal-700">({pm.receipt_number})</span>}
-                        <div className="text-[11px] text-slate-500">
-                          {pm.payment_method} · {formatDate(pm.paid_at || pm.createdAt)}
+                    <div key={pm.payment_id} className="p-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div>
+                          <span className="font-mono-num font-semibold">{pm.payment_reference}</span>
+                          {pm.receipt_number && <span className="ml-2 font-mono-num text-teal-700">({pm.receipt_number})</span>}
                         </div>
+                        <div className="text-[11px] text-slate-600">
+                          <strong>{pm.payment_method}</strong>
+                          {pm.payment_method_hint ? ` · ${pm.payment_method_hint}` : ''}
+                          {' · '}
+                          {formatDate(pm.paid_at || pm.createdAt)}
+                        </div>
+                        {(pm.payment_details?.payer_name || pm.payment_details?.notes) && (
+                          <div className="text-[11px] text-slate-500 break-words">
+                            {pm.payment_details?.payer_name ? `Payer: ${pm.payment_details.payer_name}` : ''}
+                            {pm.payment_details?.payer_name && pm.payment_details?.notes ? ' · ' : ''}
+                            {pm.payment_details?.notes || ''}
+                          </div>
+                        )}
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <span className="font-mono-num font-semibold">{formatINR(pm.amount)}</span>
                         <StatusLabel status={pm.status} />
+                        {canPay && (
+                          <button
+                            type="button"
+                            onClick={() => openPayModal(viewBooking, pm, 'form')}
+                            className="p-1.5 text-slate-600 hover:bg-slate-100 rounded cursor-pointer"
+                            title={pm.status === 'PENDING' ? 'Edit Pending Payment Mode & Details' : 'Edit Payment Reference Details'}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {canPay && pm.status === 'PENDING' && (
+                          <button
+                            type="button"
+                            onClick={() => openPayModal(viewBooking, pm, 'review')}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium bg-teal-600 text-white rounded hover:bg-teal-700 cursor-pointer"
+                            title="Review & Complete Pending Payment"
+                          >
+                            Process
+                          </button>
+                        )}
                         {['SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(pm.status) && (
                           <button
                             type="button"
                             onClick={() => api.download(`/payments/${pm.payment_id}/receipt-pdf`, `${pm.receipt_number || pm.payment_reference}.pdf`)}
-                            className="p-1.5 text-teal-700 hover:bg-teal-50 rounded"
+                            className="p-1.5 text-teal-700 hover:bg-teal-50 rounded cursor-pointer"
                             title="Download Receipt PDF"
                           >
                             <FileDown className="w-3.5 h-3.5" />
@@ -653,82 +814,421 @@ export default function Bookings() {
         )}
       </Modal>
 
-      {/* Demo Payment Simulation Modal */}
+      {/* Demo Payment Mode, Details, Edit & Review Modal */}
       <Modal
         open={Boolean(demoPayBooking)}
-        onClose={() => setDemoPayBooking(null)}
-        title={`Demo Mode Payment — ${demoPayBooking?.booking_number || ''}`}
-        subtitle="Simulated Demo Payment Flow (auto-generates single Sales Invoice, Receipt PDF & balanced Accounting Journals)"
-        size="md"
+        onClose={() => {
+          setDemoPayBooking(null);
+          setActivePendingPayment(null);
+          setPayStep('form');
+        }}
+        title={
+          payForm.payment_id
+            ? `Payment ${activePendingPayment?.payment_reference || ''} — ${demoPayBooking?.booking_number || ''}`
+            : `Collect Payment — ${demoPayBooking?.booking_number || ''}`
+        }
+        subtitle="Select payment mode, enter or edit payment details, save as pending, and review before confirming"
+        size="lg"
       >
-        {demoPayBooking && (
-          <form onSubmit={handleDemoPayment} className="space-y-4 text-xs">
-            <div className="bg-amber-50 border border-amber-200 rounded p-3 text-amber-900">
-              <strong>Demo Payment Mode Active:</strong> No real gateway charges occur, and sensitive card/CVV/UPI PIN fields are strictly prohibited.
-            </div>
-            <div className="flex justify-between bg-slate-50 p-3 rounded border border-slate-200">
-              <span>Booking Outstanding Balance:</span>
-              <strong className="font-mono-num text-amber-700">{formatINR(demoPayBooking.balance_amount)}</strong>
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">Amount to Pay (Supports Partial Payment) *</label>
-              <input
-                type="number"
-                required
-                min={1}
-                max={demoPayBooking.balance_amount}
-                step="0.01"
-                value={payForm.amount}
-                onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num"
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">Demo Payment Method *</label>
-              <select
-                value={payForm.payment_method}
-                onChange={(e) => setPayForm({ ...payForm, payment_method: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-              >
-                {DEMO_PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </div>
-            <div className="pt-2 border-t border-slate-100">
-              <label className="inline-flex items-center gap-2 font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={payForm.simulate_failure}
-                  onChange={(e) => setPayForm({ ...payForm, simulate_failure: e.target.checked })}
-                />
-                Simulate Demo Gateway Failure (verifies FAILED status creates no accounting entries)
-              </label>
-            </div>
-            {payForm.simulate_failure && (
-              <div>
-                <label className="block font-medium text-slate-700 mb-1">Simulated Failure Reason</label>
-                <input
-                  value={payForm.failure_reason}
-                  onChange={(e) => setPayForm({ ...payForm, failure_reason: e.target.value })}
-                  placeholder="Simulated insufficient balance"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-                />
+        {demoPayBooking && (() => {
+          const pendingList = payModalPayments.filter((p) => p.status === 'PENDING');
+          const isEditingFinalized = Boolean(payForm.payment_id && payForm.status !== 'PENDING');
+
+          return (
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 bg-slate-50 p-3 rounded border border-slate-200">
+                <div>
+                  <div className="text-slate-500">Customer</div>
+                  <div className="font-semibold text-slate-900">{demoPayBooking.party_id?.party_name || '-'}</div>
+                </div>
+                <div>
+                  <div className="text-slate-500">Total / Paid</div>
+                  <div className="font-mono-num text-slate-800">
+                    {formatINR(demoPayBooking.total_amount)} / <span className="text-emerald-700">{formatINR(demoPayBooking.amount_paid)}</span>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500">Outstanding Balance</div>
+                  <div className="font-mono-num font-bold text-amber-700">{formatINR(demoPayBooking.balance_amount)}</div>
+                </div>
               </div>
-            )}
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-              <button type="button" onClick={() => setDemoPayBooking(null)} className="px-3.5 py-2 border border-slate-300 rounded-md">
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={processingPay}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white font-medium rounded-md hover:bg-teal-700 disabled:opacity-60"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                {processingPay ? 'Processing...' : 'Initiate & Process Demo Payment'}
-              </button>
+
+              {/* Existing Pending Payments selector (edit or resume before completing) */}
+              {pendingList.length > 0 && !payForm.payment_id && payStep === 'form' && (
+                <div className="border border-amber-200 bg-amber-50/70 rounded p-3 space-y-2">
+                  <div className="font-semibold text-amber-900">
+                    Pending Payments Ready for Edit or Confirmation ({pendingList.length})
+                  </div>
+                  <div className="space-y-1.5">
+                    {pendingList.map((pm) => (
+                      <div key={pm.payment_id} className="bg-white border border-amber-200 rounded p-2 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-mono-num font-semibold text-slate-900">{pm.payment_reference}</span>
+                          <span className="ml-2 font-mono-num font-semibold text-teal-700">{formatINR(pm.amount)}</span>
+                          <div className="text-[11px] text-slate-600">
+                            {pm.payment_method} {pm.payment_method_hint ? `· ${pm.payment_method_hint}` : ''}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActivePendingPayment(pm);
+                              setPayForm(buildPayFormFromPayment(pm, demoPayBooking));
+                              setPayStep('form');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 border border-slate-300 rounded text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActivePendingPayment(pm);
+                              setPayForm(buildPayFormFromPayment(pm, demoPayBooking));
+                              setPayStep('review');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-600 text-white rounded hover:bg-teal-700 cursor-pointer"
+                          >
+                            Review &amp; Confirm
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {payStep === 'form' ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSaveOrAdvancePayment(!isEditingFinalized);
+                  }}
+                  className="space-y-4"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-medium text-slate-700">
+                          Amount to Pay (₹) *
+                        </label>
+                        {!isEditingFinalized && (
+                          <div className="flex items-center gap-1">
+                            {[
+                              ['Full', 1],
+                              ['50%', 0.5],
+                              ['25%', 0.25],
+                            ].map(([lbl, ratio]) => (
+                              <button
+                                key={lbl}
+                                type="button"
+                                onClick={() =>
+                                  setPayForm((p) => ({
+                                    ...p,
+                                    amount: Math.max(1, Math.round(Number(demoPayBooking.balance_amount) * ratio * 100) / 100),
+                                  }))
+                                }
+                                className="px-1.5 py-0.5 text-[10px] border border-slate-200 rounded bg-white text-slate-600 hover:bg-slate-100 cursor-pointer"
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <input
+                        type="number"
+                        required
+                        disabled={isEditingFinalized}
+                        min={1}
+                        max={demoPayBooking.balance_amount}
+                        step="0.01"
+                        value={payForm.amount}
+                        onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono-num disabled:bg-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-700 mb-1">Payer Name</label>
+                      <input
+                        value={payForm.payer_name}
+                        onChange={(e) => setPayForm({ ...payForm, payer_name: e.target.value })}
+                        placeholder="Customer / Payer name"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Payment Mode Selection */}
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1.5">
+                      Payment Mode * {isEditingFinalized && <span className="text-slate-400 font-normal">(Locked after confirmation)</span>}
+                    </label>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {DEMO_PAYMENT_METHODS.map((mode) => {
+                        const selected = payForm.payment_method === mode;
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            disabled={isEditingFinalized}
+                            onClick={() => setPayForm({ ...payForm, payment_method: mode })}
+                            className={`px-3 py-2 rounded-md border text-left font-medium transition-colors ${
+                              selected
+                                ? 'bg-teal-50 border-teal-500 text-teal-800'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                            } ${isEditingFinalized ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+                          >
+                            {mode}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Mode-Specific Safe Demo Payment Details */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-md p-3 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-800">{payForm.payment_method} Details</span>
+                      <span className="text-[11px] text-slate-500">Demo mode — never enter full card numbers, CVV, or UPI PIN</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {payForm.payment_method === 'UPI' && (
+                        <div>
+                          <label className="block font-medium text-slate-700 mb-1">UPI ID / Handle</label>
+                          <input
+                            value={payForm.upi_id}
+                            onChange={(e) => setPayForm({ ...payForm, upi_id: e.target.value })}
+                            placeholder="e.g. rahul@okicici"
+                            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                          />
+                        </div>
+                      )}
+
+                      {['Credit Card', 'Debit Card'].includes(payForm.payment_method) && (
+                        <>
+                          <div>
+                            <label className="block font-medium text-slate-700 mb-1">Card Network</label>
+                            <select
+                              value={payForm.card_network}
+                              onChange={(e) => setPayForm({ ...payForm, card_network: e.target.value })}
+                              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                            >
+                              {['Visa', 'Mastercard', 'RuPay', 'Amex'].map((n) => (
+                                <option key={n} value={n}>{n}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block font-medium text-slate-700 mb-1">Last 4 Digits (Demo Ref)</label>
+                            <input
+                              maxLength={4}
+                              inputMode="numeric"
+                              value={payForm.card_last4}
+                              onChange={(e) =>
+                                setPayForm({ ...payForm, card_last4: e.target.value.replace(/\D/g, '').slice(0, 4) })
+                              }
+                              placeholder="e.g. 4242"
+                              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white font-mono-num"
+                            />
+                          </div>
+                        </>
+                      )}
+
+                      {['Net Banking', 'Bank Transfer'].includes(payForm.payment_method) && (
+                        <div>
+                          <label className="block font-medium text-slate-700 mb-1">Bank Name</label>
+                          <input
+                            value={payForm.bank_name}
+                            onChange={(e) => setPayForm({ ...payForm, bank_name: e.target.value })}
+                            placeholder="e.g. ICICI Bank / HDFC Bank"
+                            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                          />
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block font-medium text-slate-700 mb-1">
+                          {payForm.payment_method === 'Cash' ? 'Counter / Voucher Ref' : 'Transaction / UTR Reference'}
+                        </label>
+                        <input
+                          value={payForm.reference_number}
+                          onChange={(e) => setPayForm({ ...payForm, reference_number: e.target.value })}
+                          placeholder={payForm.payment_method === 'Cash' ? 'e.g. Jaipur Desk Cash #12' : 'e.g. UTR98200123'}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="block font-medium text-slate-700 mb-1">Payment Notes / Remarks</label>
+                        <input
+                          value={payForm.notes}
+                          onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })}
+                          placeholder="Optional remarks or instalment note"
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                    <div>
+                      {payForm.payment_id && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActivePendingPayment(null);
+                            setPayForm(buildPayFormFromPayment(null, demoPayBooking));
+                          }}
+                          className="px-3 py-2 text-xs text-slate-600 hover:text-slate-900 border border-slate-200 rounded-md cursor-pointer"
+                        >
+                          + Start New Payment
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDemoPayBooking(null)}
+                        className="px-3.5 py-2 border border-slate-300 rounded-md cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      {!isEditingFinalized && (
+                        <button
+                          type="button"
+                          disabled={processingPay}
+                          onClick={() => handleSaveOrAdvancePayment(false)}
+                          className="px-3.5 py-2 border border-teal-300 bg-teal-50 text-teal-800 font-medium rounded-md hover:bg-teal-100 disabled:opacity-60 cursor-pointer"
+                        >
+                          {payForm.payment_id ? 'Update Pending' : 'Save as Pending'}
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={processingPay}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white font-medium rounded-md hover:bg-teal-700 disabled:opacity-60 cursor-pointer"
+                      >
+                        {processingPay
+                          ? 'Saving...'
+                          : isEditingFinalized
+                          ? 'Save Payment Details'
+                          : 'Review Payment →'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleConfirmProcessPayment} className="space-y-4">
+                  <div className="border border-slate-200 rounded-md p-3.5 bg-white space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <div>
+                        <div className="text-[11px] text-slate-500">Review Pending Payment Before Confirming</div>
+                        <div className="font-mono-num font-bold text-slate-900 text-sm">
+                          {activePendingPayment?.payment_reference || 'Pending Payment'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPayStep('form')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" /> Edit Mode / Details
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      <div>
+                        <div className="text-slate-500">Amount</div>
+                        <div className="font-mono-num font-bold text-teal-700 text-sm">{formatINR(payForm.amount)}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Payment Mode</div>
+                        <div className="font-semibold text-slate-900">{payForm.payment_method}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Payer Name</div>
+                        <div className="font-medium text-slate-900">{payForm.payer_name || '-'}</div>
+                      </div>
+                      {payForm.upi_id && (
+                        <div>
+                          <div className="text-slate-500">UPI ID</div>
+                          <div className="font-mono-num text-slate-800">{payForm.upi_id}</div>
+                        </div>
+                      )}
+                      {payForm.card_last4 && (
+                        <div>
+                          <div className="text-slate-500">Card Ref</div>
+                          <div className="font-mono-num text-slate-800">{payForm.card_network} •••• {payForm.card_last4}</div>
+                        </div>
+                      )}
+                      {payForm.bank_name && (
+                        <div>
+                          <div className="text-slate-500">Bank</div>
+                          <div className="text-slate-800">{payForm.bank_name}</div>
+                        </div>
+                      )}
+                      {payForm.reference_number && (
+                        <div>
+                          <div className="text-slate-500">Reference / UTR</div>
+                          <div className="font-mono-num text-slate-800">{payForm.reference_number}</div>
+                        </div>
+                      )}
+                      {payForm.notes && (
+                        <div className="col-span-2 sm:col-span-3">
+                          <div className="text-slate-500">Notes</div>
+                          <div className="text-slate-800">{payForm.notes}</div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <label className="inline-flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={payForm.simulate_failure}
+                        onChange={(e) => setPayForm({ ...payForm, simulate_failure: e.target.checked })}
+                      />
+                      Simulate Demo Gateway Failure (verifies FAILED status creates no accounting entries)
+                    </label>
+                    {payForm.simulate_failure && (
+                      <div>
+                        <label className="block font-medium text-slate-700 mb-1">Simulated Failure Reason</label>
+                        <input
+                          value={payForm.failure_reason}
+                          onChange={(e) => setPayForm({ ...payForm, failure_reason: e.target.value })}
+                          placeholder="Simulated insufficient balance"
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setPayStep('form')}
+                      className="inline-flex items-center gap-1 px-3.5 py-2 border border-slate-300 rounded-md cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" /> Back to Edit
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={processingPay}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white font-medium rounded-md hover:bg-teal-700 disabled:opacity-60 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {processingPay ? 'Processing...' : 'Confirm & Complete Payment'}
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
-          </form>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

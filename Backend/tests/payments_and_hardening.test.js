@@ -97,13 +97,38 @@ test('G. Complete Demo Payment workflow: initiation, failure, partial payments, 
   assert.equal(failProc.json.data.payment.status, 'FAILED');
   assert.equal(failProc.json.data.booking.amount_paid, 0);
 
-  // Idempotent initiate replay check + Partial Payment #1 (6000)
+  // Idempotent initiate replay check + Edit Pending payment details/mode/amount + Partial Payment #1 (6000)
   const p1InitA = await ctx.request('POST', '/api/v1/payments/initiate', {
     token: admin.token,
-    body: { booking_id: bookingId, amount: 6000, payment_method: 'UPI', idempotency_key: 'partial-1' },
+    body: {
+      booking_id: bookingId,
+      amount: 5500,
+      payment_method: 'UPI',
+      payment_details: { payer_name: 'Rahul Test', upi_id: 'rahul@okicici' },
+      idempotency_key: 'partial-1',
+    },
   });
   assert.equal(p1InitA.status, 201);
   const p1Id = p1InitA.json.data.payment.payment_id;
+  assert.equal(p1InitA.json.data.payment.payment_details.upi_id, 'rahul@okicici');
+
+  const p1EditPending = await ctx.request('PUT', `/api/v1/payments/${p1Id}`, {
+    token: admin.token,
+    body: {
+      amount: 6000,
+      payment_method: 'Credit Card',
+      payment_details: {
+        payer_name: 'Rahul Test',
+        card_network: 'Visa',
+        card_last4: '4242',
+        notes: 'Updated mode to Visa before confirming',
+      },
+    },
+  });
+  assert.equal(p1EditPending.status, 200, p1EditPending.text);
+  assert.equal(p1EditPending.json.data.payment.amount, 6000);
+  assert.equal(p1EditPending.json.data.payment.payment_method, 'Credit Card');
+  assert.equal(p1EditPending.json.data.payment.payment_details.card_last4, '4242');
 
   const p1InitReplay = await ctx.request('POST', '/api/v1/payments/initiate', {
     token: admin.token,
@@ -121,6 +146,21 @@ test('G. Complete Demo Payment workflow: initiation, failure, partial payments, 
   assert.ok(p1Success.json.data.payment.receipt_number.startsWith('RCPT-'));
   assert.equal(p1Success.json.data.booking.amount_paid, 6000);
   assert.equal(p1Success.json.data.booking.balance_amount, 4500);
+
+  // After SUCCESS: cannot change amount/mode (400), but can edit safe reference notes (200)
+  const lockedEdit = await ctx.request('PUT', `/api/v1/payments/${p1Id}`, {
+    token: admin.token,
+    body: { amount: 5000, payment_method: 'Cash' },
+  });
+  assert.equal(lockedEdit.status, 400);
+  assert.equal(lockedEdit.json.code, 'PAYMENT_LOCKED');
+
+  const refEdit = await ctx.request('PUT', `/api/v1/payments/${p1Id}`, {
+    token: admin.token,
+    body: { payment_details: { notes: 'Verified card settlement ref', reference_number: 'AUTH9911' } },
+  });
+  assert.equal(refEdit.status, 200);
+  assert.equal(refEdit.json.data.payment.payment_details.reference_number, 'AUTH9911');
 
   const invoiceId = p1Success.json.data.invoice.invoice_id;
   assert.equal(p1Success.json.data.invoice.invoice_status, 'partially_paid');

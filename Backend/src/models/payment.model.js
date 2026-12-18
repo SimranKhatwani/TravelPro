@@ -90,6 +90,10 @@ const paymentSchema = createEntitySchema(
       trim: true,
       default: '',
     },
+    payment_details: {
+      type: Schema.Types.Mixed,
+      default: () => ({}),
+    },
     currency: {
       type: String,
       trim: true,

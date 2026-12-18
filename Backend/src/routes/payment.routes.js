@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
-import { authorizePermission } from '../middlewares/authorizePermission.js';
+import { authorizeAnyPermission, authorizePermission } from '../middlewares/authorizePermission.js';
 import { enforceBranchAccess } from '../middlewares/branchAccess.js';
 import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
 import { validateObjectId } from '../middlewares/validateObjectId.js';
@@ -12,6 +12,7 @@ import {
   listPayments,
   processDemoPayment,
   refundDemoPayment,
+  updateDemoPayment,
 } from '../services/payment.service.js';
 
 const router = Router();
@@ -48,6 +49,29 @@ router.post(
         payload: req.body,
       });
       res.status(result.idempotent_replay ? 200 : 201).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.put(
+  '/:id',
+  validateObjectId('id'),
+  authorizeAnyPermission([
+    [MODULES.FINANCIAL_MANAGEMENT, ACTIONS.EDIT],
+    [MODULES.FINANCIAL_MANAGEMENT, ACTIONS.CREATE],
+  ]),
+  async (req, res, next) => {
+    try {
+      const result = await updateDemoPayment({
+        tenantId: req.user.tenant_id,
+        paymentId: req.params.id,
+        branchScope: req.branchScope || null,
+        actorUserId: req.user.user_id,
+        payload: req.body,
+      });
+      res.status(200).json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

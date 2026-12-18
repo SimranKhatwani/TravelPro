@@ -41,15 +41,54 @@ function assertDemoModeEnabled() {
 }
 
 function rejectSensitivePaymentData(payload = {}) {
-  for (const key of Object.keys(payload || {})) {
-    if (FORBIDDEN_PAYMENT_SECRET_KEYS.includes(String(key).toLowerCase())) {
-      throw new AppError(
-        `Sensitive payment field "${key}" is forbidden in demo mode`,
-        400,
-        'SENSITIVE_PAYMENT_DATA_FORBIDDEN'
-      );
+  const inspectObj = (obj) => {
+    if (!obj || typeof obj !== 'object') return;
+    for (const key of Object.keys(obj)) {
+      if (FORBIDDEN_PAYMENT_SECRET_KEYS.includes(String(key).toLowerCase())) {
+        throw new AppError(
+          `Sensitive payment field "${key}" is forbidden in demo mode`,
+          400,
+          'SENSITIVE_PAYMENT_DATA_FORBIDDEN'
+        );
+      }
     }
+  };
+  inspectObj(payload);
+  inspectObj(payload?.payment_details);
+}
+
+function sanitizeSafePaymentDetails(details = {}) {
+  if (!details || typeof details !== 'object') return {};
+  const cleanStr = (v, max = 120) => String(v || '').trim().slice(0, max);
+  const rawLast4 = cleanStr(details.card_last4, 16).replace(/\s+/g, '');
+  if (rawLast4 && !/^\d{4}$/.test(rawLast4)) {
+    throw new AppError('card_last4 must be strictly 4 digits (demo reference only)', 400, 'VALIDATION_ERROR');
   }
+  const result = {
+    payer_name: cleanStr(details.payer_name, 100),
+    upi_id: cleanStr(details.upi_id, 100),
+    card_network: cleanStr(details.card_network, 40),
+    card_last4: rawLast4,
+    bank_name: cleanStr(details.bank_name, 100),
+    reference_number: cleanStr(details.reference_number, 100),
+    notes: cleanStr(details.notes, 250),
+  };
+  return Object.fromEntries(Object.entries(result).filter(([, val]) => val !== ''));
+}
+
+function buildMethodHint(paymentMethod, explicitHint, details = {}) {
+  if (explicitHint && String(explicitHint).trim()) {
+    return String(explicitHint).trim().slice(0, 80);
+  }
+  if (paymentMethod === 'UPI' && details.upi_id) return `UPI: ${details.upi_id}`.slice(0, 80);
+  if ((paymentMethod === 'Credit Card' || paymentMethod === 'Debit Card') && details.card_last4) {
+    return `${details.card_network || paymentMethod} •••• ${details.card_last4}`.slice(0, 80);
+  }
+  if ((paymentMethod === 'Net Banking' || paymentMethod === 'Bank Transfer') && details.bank_name) {
+    return `${details.bank_name}${details.reference_number ? ` · ${details.reference_number}` : ''}`.slice(0, 80);
+  }
+  if (details.reference_number) return `${paymentMethod} · ${details.reference_number}`.slice(0, 80);
+  return `${paymentMethod} (Demo)`;
 }
 
 export async function initiateDemoPayment({
@@ -62,7 +101,14 @@ export async function initiateDemoPayment({
   assertDemoModeEnabled();
   rejectSensitivePaymentData(payload);
 
-  const { booking_id, amount, currency = 'INR', payment_method, payment_method_hint = '' } = payload;
+  const {
+    booking_id,
+    amount,
+    currency = 'INR',
+    payment_method,
+    payment_method_hint = '',
+    payment_details = {},
+  } = payload;
 
   if (!isValidObjectId(booking_id)) {
     throw new AppError('Valid booking_id is required', 400, 'VALIDATION_ERROR');
@@ -116,6 +162,9 @@ export async function initiateDemoPayment({
     );
   }
 
+  const safeDetails = sanitizeSafePaymentDetails(payment_details);
+  const methodHint = buildMethodHint(payment_method, payment_method_hint, safeDetails);
+
   const seqRef = await generateDocumentNumber(tenantId, 'demo_payment', 'DEMO-PAY-');
   const paymentReference = `${seqRef}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
@@ -129,7 +178,8 @@ export async function initiateDemoPayment({
     payment_mode_env: 'demo',
     is_demo: true,
     payment_method,
-    payment_method_hint: String(payment_method_hint || `${payment_method} (Demo)`).slice(0, 60),
+    payment_method_hint: methodHint,
+    payment_details: safeDetails,
     currency: normCurrency,
     amount: payAmount,
     refunded_amount: 0,
@@ -149,6 +199,114 @@ export async function initiateDemoPayment({
   });
 
   return { payment: payment.toJSON(), idempotent_replay: false };
+}
+
+export async function updateDemoPayment({
+  tenantId,
+  paymentId,
+  branchScope = null,
+  actorUserId,
+  payload = {},
+}) {
+  assertDemoModeEnabled();
+  rejectSensitivePaymentData(payload);
+
+  const payment = await Payment.findOne({
+    _id: toObjectId(paymentId),
+    tenant_id: toObjectId(tenantId),
+  });
+  if (!payment) {
+    throw new AppError('Payment record not found in this tenant', 404, 'PAYMENT_NOT_FOUND');
+  }
+  if (branchScope && !sameObjectId(payment.branch_id, branchScope)) {
+    throw new AppError('Forbidden: payment belongs to another branch', 403, 'BRANCH_ACCESS_DENIED');
+  }
+
+  const isPending = payment.status === 'PENDING';
+
+  if (!isPending) {
+    if (
+      (payload.amount !== undefined && round2(payload.amount) !== round2(payment.amount)) ||
+      (payload.payment_method !== undefined && payload.payment_method !== payment.payment_method) ||
+      (payload.status !== undefined && payload.status !== payment.status)
+    ) {
+      throw new AppError(
+        `Cannot modify amount, mode, or status after payment is ${payment.status}; only safe reference details/notes may be edited`,
+        400,
+        'PAYMENT_LOCKED'
+      );
+    }
+  }
+
+  if (isPending) {
+    if (payload.payment_method !== undefined) {
+      if (!DEMO_PAYMENT_METHODS.includes(payload.payment_method)) {
+        throw new AppError(
+          `payment_method must be one of: ${DEMO_PAYMENT_METHODS.join(', ')}`,
+          400,
+          'INVALID_PAYMENT_METHOD'
+        );
+      }
+      payment.payment_method = payload.payment_method;
+    }
+
+    if (payload.currency !== undefined) {
+      const normCurrency = String(payload.currency || 'INR').trim().toUpperCase();
+      if (!['INR', 'USD', 'EUR', 'GBP', 'AED'].includes(normCurrency)) {
+        throw new AppError('Unsupported currency', 400, 'INVALID_CURRENCY');
+      }
+      payment.currency = normCurrency;
+    }
+
+    if (payload.amount !== undefined) {
+      const booking = await Booking.findOne({
+        _id: payment.booking_id,
+        tenant_id: toObjectId(tenantId),
+      });
+      if (!booking || booking.booking_status === 'cancelled') {
+        throw new AppError('Booking is missing or cancelled', 400, 'BOOKING_INELIGIBLE');
+      }
+      const nextAmount = assertPositiveAmount(payload.amount, 'amount');
+      if (nextAmount > round2(booking.balance_amount + 0.01)) {
+        throw new AppError(
+          `Payment amount (${nextAmount}) exceeds booking outstanding balance (${booking.balance_amount})`,
+          400,
+          'PAYMENT_EXCEEDS_OUTSTANDING'
+        );
+      }
+      payment.amount = nextAmount;
+    }
+  }
+
+  if (payload.payment_details !== undefined) {
+    payment.payment_details = sanitizeSafePaymentDetails({
+      ...(payment.payment_details || {}),
+      ...(payload.payment_details || {}),
+    });
+  }
+
+  if (payload.payment_method_hint !== undefined || payload.payment_details !== undefined || payload.payment_method !== undefined) {
+    payment.payment_method_hint = buildMethodHint(
+      payment.payment_method,
+      payload.payment_method_hint,
+      payment.payment_details || {}
+    );
+  }
+
+  await payment.save();
+
+  await recordAuditLog({
+    tenantId,
+    branchId: payment.branch_id,
+    userId: actorUserId,
+    module: 'financial_management',
+    action: 'update_demo_payment',
+    entityType: 'Payment',
+    entityId: payment._id,
+    summary: `Updated demo payment ${payment.payment_reference} details (${payment.payment_method}, ${payment.amount} ${payment.currency})`,
+  });
+
+  return { payment: payment.toJSON() };
 }
 
 export async function processDemoPayment({
