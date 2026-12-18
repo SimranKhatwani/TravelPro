@@ -13,10 +13,6 @@ const REPORT_ENDPOINTS = {
   'balance-sheet': { title: 'Balance Sheet', category: 'Financial Statements', endpoint: '/reports/accounting/balance-sheet' },
   'trial-balance': { title: 'Trial Balance', category: 'Financial Statements', endpoint: '/reports/accounting/trial-balance' },
   'cash-flow': { title: 'Cash Flow Report', category: 'Financial Statements', endpoint: '/reports/accounting/cash-flow' },
-  sales: { title: 'Sales Register', category: 'Operational Registers', endpoint: '/reports/sales-register' },
-  purchases: { title: 'Purchase Register', category: 'Operational Registers', endpoint: '/reports/purchase-register' },
-  bookings: { title: 'Booking Register', category: 'Operational Registers', endpoint: '/reports/travel/bookings' },
-  outstanding: { title: 'Invoice & Bill Outstanding Report', category: 'Operational Registers', endpoint: '/reports/invoice-outstanding' },
   gst: { title: 'GST Summary Report', category: 'Taxation Schedules', endpoint: '/reports/tax/gst-summary' },
   tcs: { title: 'TCS & TDS Summary Report', category: 'Taxation Schedules', endpoint: '/reports/tax/tcs-tds-summary' },
 };
@@ -133,9 +129,9 @@ export default function Reports({ reportType: defaultReportType = 'profit-loss' 
       ) : !data ? null : reportType === 'trial-balance' ? (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span>Balanced Status: <StatusLabel status={data.totals?.is_balanced ? 'Posted' : 'Failed'} /></span>
+            <span>Balanced Status: <StatusLabel status={data.totals?.is_balanced ? 'Balanced' : 'Unbalanced'} /></span>
             <span className="font-mono-num break-words">
-              Opening Dr/Cr: {formatINR(data.totals?.opening_debit || 0)} / {formatINR(data.totals?.opening_credit || 0)} · Closing Dr/Cr: {formatINR(data.totals?.closing_debit || 0)} / {formatINR(data.totals?.closing_credit || 0)}
+              Opening Dr/Cr: {formatINR(data.totals?.opening_debit || 0)} / {formatINR(data.totals?.opening_credit || 0)} · Period Dr/Cr: {formatINR(data.totals?.period_debit || 0)} / {formatINR(data.totals?.period_credit || 0)} · Closing Dr/Cr: {formatINR(data.totals?.closing_debit || 0)} / {formatINR(data.totals?.closing_credit || 0)}
             </span>
           </div>
           <div className="md:hidden divide-y divide-slate-100 text-xs">
@@ -257,6 +253,240 @@ export default function Reports({ reportType: defaultReportType = 'profit-loss' 
               <span>Total Liabilities &amp; Equity ({data.is_balanced ? 'Balanced' : 'Unbalanced'})</span>
               <span className="font-mono-num">{formatINR(data.total_liabilities_and_equity)}</span>
             </div>
+          </div>
+        </div>
+      ) : reportType === 'cash-flow' ? (
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-slate-500">Operating Inflows</div>
+              <div className="text-lg font-bold font-mono-num text-emerald-700 mt-1">
+                {formatINR(data.operating_inflows || 0)}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">Receipts & customer advances</div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-slate-500">Operating Outflows</div>
+              <div className="text-lg font-bold font-mono-num text-rose-700 mt-1">
+                {formatINR(data.operating_outflows || 0)}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">Vendor payouts, expenses & refunds</div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-slate-500">Net Cash Flow</div>
+              <div className={`text-lg font-bold font-mono-num mt-1 ${(data.net_cash_flow || 0) >= 0 ? 'text-teal-700' : 'text-red-700'}`}>
+                {formatINR(data.net_cash_flow || 0)}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">Inflows minus outflows</div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-slate-500">Closing Cash &amp; Bank</div>
+              <div className="text-lg font-bold font-mono-num text-slate-900 mt-1">
+                {formatINR(data.closing_cash_and_bank || 0)}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">Total across Cash &amp; Bank A/Cs</div>
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 font-semibold text-slate-900">
+              Cash Flow Breakdown
+            </div>
+            <div className="divide-y divide-slate-100">
+              <div className="px-4 py-2.5 flex items-center justify-between">
+                <span className="text-slate-700">Customer Receipts &amp; Advances Received</span>
+                <span className="font-mono-num font-semibold text-emerald-700">+{formatINR(data.operating_inflows || 0)}</span>
+              </div>
+              <div className="px-4 py-2.5 flex items-center justify-between">
+                <span className="text-slate-700">Vendor Payments, Expenses &amp; Refunds Paid</span>
+                <span className="font-mono-num font-semibold text-rose-700">-{formatINR(data.operating_outflows || 0)}</span>
+              </div>
+              <div className="px-4 py-2.5 flex items-center justify-between bg-slate-50 font-semibold text-slate-900">
+                <span>Net Period Cash Movement</span>
+                <span className="font-mono-num">{formatINR(data.net_cash_flow || 0)}</span>
+              </div>
+              <div className="px-4 py-2.5 flex items-center justify-between font-bold text-slate-900">
+                <span>Closing Cash &amp; Bank Balance (incl. Opening Balances)</span>
+                <span className="font-mono-num text-teal-700">{formatINR(data.closing_cash_and_bank || 0)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : reportType === 'gst' ? (
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-slate-500">Net Output GST (Sales - Credit Notes)</div>
+              <div className="text-lg font-bold font-mono-num text-slate-900 mt-1">
+                {formatINR(data.output_gst?.total || 0)}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                Taxable Sales: {formatINR(data.output_gst?.taxable_value || 0)}
+              </div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-slate-500">Net Input ITC (Purchases - Debit Notes)</div>
+              <div className="text-lg font-bold font-mono-num text-emerald-700 mt-1">
+                {formatINR(data.input_itc?.total || 0)}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                Taxable Purchases: {formatINR(data.input_itc?.taxable_value || 0)}
+              </div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-slate-500">Net GST Liability / (Credit)</div>
+              <div className={`text-lg font-bold font-mono-num mt-1 ${(data.net_gst_payable || 0) > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                {formatINR(data.net_gst_payable || 0)}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">Output GST minus Input ITC</div>
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 font-semibold text-slate-900">
+              GST Component Schedule (CGST / SGST / IGST)
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
+                  <tr>
+                    <th className="px-4 py-2.5">Category</th>
+                    <th className="px-4 py-2.5 text-right">Taxable Value</th>
+                    <th className="px-4 py-2.5 text-right">CGST</th>
+                    <th className="px-4 py-2.5 text-right">SGST</th>
+                    <th className="px-4 py-2.5 text-right">IGST</th>
+                    <th className="px-4 py-2.5 text-right">Total GST</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  <tr>
+                    <td className="px-4 py-2.5 font-semibold text-slate-900">Output GST (Sales &amp; Credit Notes)</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num">{formatINR(data.output_gst?.taxable_value || 0)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num">{formatINR(data.output_gst?.cgst || 0)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num">{formatINR(data.output_gst?.sgst || 0)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num">{formatINR(data.output_gst?.igst || 0)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num font-semibold">{formatINR(data.output_gst?.total || 0)}</td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2.5 font-semibold text-slate-900">Input ITC (Purchases &amp; Debit Notes)</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num">{formatINR(data.input_itc?.taxable_value || 0)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num">{formatINR(data.input_itc?.cgst || 0)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num">{formatINR(data.input_itc?.sgst || 0)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num">{formatINR(data.input_itc?.igst || 0)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num font-semibold text-emerald-700">{formatINR(data.input_itc?.total || 0)}</td>
+                  </tr>
+                  <tr className="bg-slate-50 font-bold text-slate-900">
+                    <td className="px-4 py-2.5">Net Payable GST</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num">-</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num">{formatINR((data.output_gst?.cgst || 0) - (data.input_itc?.cgst || 0))}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num">{formatINR((data.output_gst?.sgst || 0) - (data.input_itc?.sgst || 0))}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num">{formatINR((data.output_gst?.igst || 0) - (data.input_itc?.igst || 0))}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-num text-amber-700">{formatINR(data.net_gst_payable || 0)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : reportType === 'tcs' ? (
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-slate-500">Total TCS Collected (Sales Invoices)</div>
+              <div className="text-lg font-bold font-mono-num text-slate-900 mt-1">
+                {formatINR(data.tcs_collected?.total_tcs || 0)}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                {(data.tcs_collected?.entries || []).length} invoice(s) with TCS
+              </div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-slate-500">Total TDS Deducted (Purchase Bills)</div>
+              <div className="text-lg font-bold font-mono-num text-slate-900 mt-1">
+                {formatINR(data.tds_deducted?.total_tds || 0)}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                {(data.tds_deducted?.entries || []).length} bill(s) with TDS
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 font-semibold text-slate-900">
+              TCS Collected Schedule (Sec 206C)
+            </div>
+            {(data.tcs_collected?.entries || []).length === 0 ? (
+              <div className="p-6 text-center text-slate-500">No TCS invoices recorded in this period.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
+                    <tr>
+                      <th className="px-4 py-2">Invoice #</th>
+                      <th className="px-4 py-2">Date</th>
+                      <th className="px-4 py-2">Customer &amp; PAN</th>
+                      <th className="px-4 py-2 text-right">Taxable Value</th>
+                      <th className="px-4 py-2 text-right">Rate %</th>
+                      <th className="px-4 py-2 text-right">TCS Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.tcs_collected.entries.map((row, idx) => (
+                      <tr key={row.invoice_id || idx}>
+                        <td className="px-4 py-2 font-mono-num font-semibold">{row.invoice_number}</td>
+                        <td className="px-4 py-2 font-mono-num">{formatDate(row.invoice_date)}</td>
+                        <td className="px-4 py-2">
+                          {row.party_id?.party_name || '-'}
+                          {row.party_id?.PAN ? <span className="ml-1.5 text-[11px] text-slate-500">({row.party_id.PAN})</span> : null}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono-num">{formatINR(row.taxable_amount)}</td>
+                        <td className="px-4 py-2 text-right font-mono-num">{row.tcs_rate || 0}%</td>
+                        <td className="px-4 py-2 text-right font-mono-num font-semibold">{formatINR(row.tcs_amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 font-semibold text-slate-900">
+              TDS Deducted Schedule
+            </div>
+            {(data.tds_deducted?.entries || []).length === 0 ? (
+              <div className="p-6 text-center text-slate-500">No TDS purchase bills recorded in this period.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
+                    <tr>
+                      <th className="px-4 py-2">Bill #</th>
+                      <th className="px-4 py-2">Date</th>
+                      <th className="px-4 py-2">Vendor &amp; PAN</th>
+                      <th className="px-4 py-2 text-right">Taxable Value</th>
+                      <th className="px-4 py-2 text-right">Rate %</th>
+                      <th className="px-4 py-2 text-right">TDS Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.tds_deducted.entries.map((row, idx) => (
+                      <tr key={row.bill_id || idx}>
+                        <td className="px-4 py-2 font-mono-num font-semibold">{row.bill_number}</td>
+                        <td className="px-4 py-2 font-mono-num">{formatDate(row.bill_date)}</td>
+                        <td className="px-4 py-2">
+                          {row.party_id?.party_name || '-'}
+                          {row.party_id?.PAN ? <span className="ml-1.5 text-[11px] text-slate-500">({row.party_id.PAN})</span> : null}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono-num">{formatINR(row.taxable_amount)}</td>
+                        <td className="px-4 py-2 text-right font-mono-num">{row.tds_rate || 0}%</td>
+                        <td className="px-4 py-2 text-right font-mono-num font-semibold">{formatINR(row.tds_amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       ) : (

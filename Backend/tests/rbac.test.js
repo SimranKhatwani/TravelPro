@@ -613,3 +613,81 @@ test('F. Staff password set & edit store bcrypt hashes in MongoDB and invalidate
   assert.match(dbUserPatched.password, /^\$2[aby]\$/);
   assert.equal(await dbUserPatched.comparePassword('PatchedPass@789'), true);
 });
+
+test('G. Staff branch assignment: updating to another branch or All Branches persists without fallback', async () => {
+  const staffRes = await ctx.request('GET', '/api/v1/staff', { token: wanderAdmin.token });
+  assert.equal(staffRes.status, 200);
+  const branchesRes = await ctx.request('GET', '/api/v1/branches', { token: wanderAdmin.token });
+  assert.equal(branchesRes.status, 200);
+  const branches = branchesRes.json.data;
+  const jaiBranch = branches.find((b) => b.branch_code === 'JAI');
+  const udrBranch = branches.find((b) => b.branch_code === 'UDR');
+  assert.ok(jaiBranch && udrBranch);
+
+  const roles = staffRes.json.data.roles;
+  const accountantRole = roles.find((r) => r.role_name === 'Accountant');
+  assert.ok(accountantRole);
+
+  const created = await ctx.request('POST', '/api/v1/staff', {
+    token: wanderAdmin.token,
+    body: {
+      full_name: 'Branch Switch Accountant',
+      email: 'switch.acc@wandernest.in',
+      phone: '9829098291',
+      password: 'SwitchPass@123',
+      role_id: accountantRole.role_id,
+      branch_id: udrBranch.branch_id,
+      enable_login: true,
+      enable_employee: true,
+    },
+  });
+  assert.equal(created.status, 201, created.text);
+  const uid = created.json.data.user.user_id;
+  const eid = created.json.data.employee.employee_id;
+
+  // Switch from Udaipur -> Jaipur HQ
+  const toJai = await ctx.request('PUT', `/api/v1/staff/${uid}`, {
+    token: wanderAdmin.token,
+    body: {
+      full_name: 'Branch Switch Accountant',
+      email: 'switch.acc@wandernest.in',
+      phone: '9829098291',
+      role_id: accountantRole.role_id,
+      branch_id: jaiBranch.branch_id,
+      employee_id: eid,
+      enable_login: true,
+      enable_employee: false,
+    },
+  });
+  assert.equal(toJai.status, 200, toJai.text);
+  assert.equal(String(toJai.json.data.user.branch_id.branch_id || toJai.json.data.user.branch_id), jaiBranch.branch_id);
+
+  // Switch from Jaipur HQ -> All Branches (null)
+  const toAll = await ctx.request('PUT', `/api/v1/staff/${uid}`, {
+    token: wanderAdmin.token,
+    body: {
+      full_name: 'Branch Switch Accountant',
+      email: 'switch.acc@wandernest.in',
+      phone: '9829098291',
+      role_id: accountantRole.role_id,
+      branch_id: null,
+      employee_id: eid,
+      enable_login: true,
+      enable_employee: false,
+    },
+  });
+  assert.equal(toAll.status, 200, toAll.text);
+  assert.equal(toAll.json.data.user.branch_id, null);
+
+  const listAfter = await ctx.request('GET', '/api/v1/staff', { token: wanderAdmin.token });
+  const row = listAfter.json.data.staff.find((s) => s.user_id === uid);
+  assert.ok(row);
+  assert.equal(row.branch_id, '');
+  assert.equal(row.branch_label, 'All Branches');
+
+  const empDb = await mongoose.connection.db.collection('employees').findOne({ email: 'switch.acc@wandernest.in' });
+  assert.equal(empDb.branch_id, null);
+
+  const loginRes = await ctx.loginTenant('WANDERNEST', 'switch.acc@wandernest.in', 'SwitchPass@123');
+  assert.equal(loginRes.user.branch_id, null);
+});

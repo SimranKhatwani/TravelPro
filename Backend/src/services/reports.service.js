@@ -511,7 +511,20 @@ async function aggregatePostedAccountBalances(tenantId, branchScope, queryParams
   }
   const targetRetainedId = retainedEarningsAccId || fallbackEquityAccId;
 
-  return accounts.map((acc) => {
+  let totalStaticOpeningDr = 0;
+  let totalStaticOpeningCr = 0;
+  for (const acc of accounts) {
+    const staticOpening = Number(acc.opening_balance || 0);
+    if (staticOpening === 0) continue;
+    if (acc.normal_balance === 'Debit') {
+      totalStaticOpeningDr = round2(totalStaticOpeningDr + staticOpening);
+    } else {
+      totalStaticOpeningCr = round2(totalStaticOpeningCr + staticOpening);
+    }
+  }
+  const staticOpeningDiff = round2(totalStaticOpeningDr - totalStaticOpeningCr);
+
+  const mapped = accounts.map((acc) => {
     const accIdStr = String(acc._id);
     const mv = moveMap.get(accIdStr) || { debit: 0, credit: 0 };
     const pm = priorMap.get(accIdStr) || { debit: 0, credit: 0 };
@@ -563,6 +576,29 @@ async function aggregatePostedAccountBalances(tenantId, branchScope, queryParams
       net_balance: net,
     };
   });
+
+  if (Math.abs(staticOpeningDiff) > 0.01) {
+    const offsetDr = staticOpeningDiff < 0 ? round2(Math.abs(staticOpeningDiff)) : 0;
+    const offsetCr = staticOpeningDiff > 0 ? staticOpeningDiff : 0;
+    mapped.push({
+      account_id: 'opening-balance-equity',
+      account_code: '3099',
+      account_name: 'Opening Balance Equity',
+      account_type: 'Equity',
+      account_group: 'Capital Account',
+      normal_balance: 'Credit',
+      opening_balance: staticOpeningDiff,
+      opening_debit: offsetDr,
+      opening_credit: offsetCr,
+      period_debit: 0,
+      period_credit: 0,
+      closing_debit: offsetDr,
+      closing_credit: offsetCr,
+      net_balance: round2(offsetDr - offsetCr),
+    });
+  }
+
+  return mapped;
 }
 
 export async function getTrialBalanceReport({ tenantId, branchScope, queryParams }) {

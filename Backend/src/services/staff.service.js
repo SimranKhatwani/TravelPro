@@ -43,7 +43,7 @@ function mergeStaffRecords(users = [], employees = []) {
       null;
     if (emp) matchedEmpIds.add(String(emp.employee_id));
 
-    const branchObj = u.branch_id || emp?.branch_id || null;
+    const branchObj = u.branch_id || null;
     const branchLabel = branchObj?.branch_name
       ? `${branchObj.branch_name}${branchObj.branch_code ? ` (${branchObj.branch_code})` : ''}`
       : 'All Branches';
@@ -252,6 +252,11 @@ export async function updateStaffMember({
         payload: empPayload,
       });
     }
+  } else if (userId && payload.branch_id !== undefined) {
+    await Employee.updateMany(
+      { tenant_id: toObjectId(tenantId), user_id: toObjectId(userId) },
+      { $set: { branch_id: payload.branch_id ? toObjectId(payload.branch_id) : null } }
+    );
   }
 
   return { user: updatedUser, employee: updatedEmployee };

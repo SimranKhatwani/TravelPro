@@ -136,7 +136,7 @@ export default function StaffDirectory() {
     setSearchParams({ tab }, { replace: true });
   };
 
-  const { user, hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
+  const { user, hasPermission, branches, activeBranchId, scopeQuery, showToast, refreshBootstrap } = useERP();
   const canManageUsers = hasPermission('administration.manage_users');
   const canManageRoles = hasPermission('administration.manage_roles');
   const canManageStaff = canManageUsers || hasPermission('administration.manage');
@@ -166,9 +166,6 @@ export default function StaffDirectory() {
   const [rolePerms, setRolePerms] = useState([]);
   const [savingPerms, setSavingPerms] = useState(false);
   const [expandedModules, setExpandedModules] = useState({});
-
-  const defaultBranchId =
-    activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
 
   const loadPermissionsForStaff = async (userId) => {
     if (!userId) {
@@ -235,7 +232,7 @@ export default function StaffDirectory() {
     setStaffForm({
       ...EMPTY_STAFF_FORM,
       role_id: roles[0]?.role_id || '',
-      branch_id: defaultBranchId,
+      branch_id: '',
       enable_login: true,
       enable_employee: true,
     });
@@ -290,7 +287,7 @@ export default function StaffDirectory() {
         phone: staffForm.phone,
         ...(staffForm.password ? { password: staffForm.password } : {}),
         role_id: staffForm.role_id,
-        branch_id: staffForm.branch_id || defaultBranchId || null,
+        branch_id: staffForm.branch_id ? staffForm.branch_id : null,
         designation: staffForm.designation || 'Travel Executive',
         department: staffForm.department || 'Travel Operations',
         employment_status: staffForm.employment_status || 'active',
@@ -310,7 +307,7 @@ export default function StaffDirectory() {
           employee_name: staffForm.full_name,
           designation: staffForm.designation || 'Travel Executive',
           department: staffForm.department || 'Travel Operations',
-          branch_id: staffForm.branch_id || defaultBranchId || null,
+          branch_id: staffForm.branch_id ? staffForm.branch_id : null,
           phone: staffForm.phone,
           email: staffForm.email,
           employment_status: staffForm.employment_status || 'active',
@@ -322,6 +319,7 @@ export default function StaffDirectory() {
       showToast(staffForm.user_id || staffForm.employee_id ? 'Staff record updated' : 'Staff member added');
       setStaffModalOpen(false);
       await loadAll();
+      await refreshBootstrap();
     } catch (err) {
       showToast(err.message, 'error');
     } finally {

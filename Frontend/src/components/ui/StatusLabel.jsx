@@ -9,6 +9,8 @@ const STATUS_MAP = {
   verified: { label: 'Verified', text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200', icon: CheckCircle2 },
   approved: { label: 'Approved', text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200', icon: CheckCircle2 },
   posted: { label: 'Posted', text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200', icon: CheckCircle2 },
+  balanced: { label: 'Balanced', text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200', icon: CheckCircle2 },
+  unbalanced: { label: 'Unbalanced', text: 'text-red-700', bg: 'bg-red-50 border-red-200', icon: AlertCircle },
   settled: { label: 'Settled', text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200', icon: CheckCircle2 },
   matched: { label: 'Matched', text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200', icon: CheckCircle2 },
   sandbox_sent: { label: 'Sandbox Sent', text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200', icon: CheckCircle2 },

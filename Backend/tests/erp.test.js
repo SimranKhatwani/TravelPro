@@ -676,6 +676,38 @@ test('H. Accounting: journal immutability, unbalanced rejection, opening balance
   assert.ok(allLedgerRes.json.data.entries.some((e) => e.account_code === '1002'));
   assert.ok(allLedgerRes.json.data.entries.some((e) => e.account_code === '4001'));
 
+  // Verify static account opening_balance without offsetting Capital account stays balanced via 3099 Opening Balance Equity
+  const openBank = await ctx.request('POST', '/api/v1/accounts', {
+    token: admin.token,
+    body: {
+      account_code: '1056',
+      account_name: 'Reserve Current A/C',
+      account_type: 'Asset',
+      account_group: 'Bank Accounts',
+      opening_balance: 25000,
+    },
+  });
+  assert.equal(openBank.status, 201);
+
+  const tbWithOpen = await ctx.request(
+    'GET',
+    `/api/v1/reports/accounting/trial-balance?branch_id=${jaiBranchId}&start_date=2026-02-01&end_date=2026-02-28`,
+    { token: admin.token }
+  );
+  assert.equal(tbWithOpen.status, 200);
+  assert.equal(tbWithOpen.json.data.totals.is_balanced, true);
+  const eqOffsetRow = tbWithOpen.json.data.rows.find((r) => r.account_code === '3099');
+  assert.ok(eqOffsetRow);
+  assert.equal(eqOffsetRow.opening_credit, 25000);
+
+  const bsWithOpen = await ctx.request(
+    'GET',
+    `/api/v1/reports/accounting/balance-sheet?branch_id=${jaiBranchId}&start_date=2026-02-01&end_date=2026-02-28`,
+    { token: admin.token }
+  );
+  assert.equal(bsWithOpen.status, 200);
+  assert.equal(bsWithOpen.json.data.is_balanced, true);
+
   // Verify reversal of posted journal
   const revRes = await ctx.request('POST', `/api/v1/journal-entries/${febEntry.json.data.journal_entry_id}/reverse`, {
     token: admin.token,
