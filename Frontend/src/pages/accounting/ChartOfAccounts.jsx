@@ -121,8 +121,17 @@ export default function ChartOfAccounts() {
       sortable: true,
       render: (r) => <span className="font-semibold text-slate-900">{r.account_name}</span>,
     },
-    { key: 'account_type', header: 'Type', sortable: true },
-    { key: 'account_group', header: 'Group', sortable: true },
+    {
+      key: 'account_type',
+      header: 'Type / Group',
+      sortable: true,
+      render: (r) => (
+        <div>
+          <div className="font-medium text-slate-800">{r.account_type}</div>
+          {r.account_group && <div className="text-[11px] text-slate-500 leading-tight">{r.account_group}</div>}
+        </div>
+      ),
+    },
     {
       key: 'opening_balance',
       header: 'Opening',
@@ -143,7 +152,7 @@ export default function ChartOfAccounts() {
     },
     {
       key: 'closing',
-      header: 'Closing Balance',
+      header: 'Closing',
       align: 'right',
       render: (r) => (
         <span className="font-bold font-mono-num text-slate-900">
@@ -247,6 +256,8 @@ export default function ChartOfAccounts() {
         columns={columns}
         rowKey="account_id"
         loading={loading}
+        compact
+        noHorizontalScroll
         searchPlaceholder="Search account code, name, group..."
         searchKeys={['account_code', 'account_name', 'account_type', 'account_group']}
         emptyTitle="No ledger accounts found"
