@@ -88,7 +88,7 @@ function buildMethodHint(paymentMethod, explicitHint, details = {}) {
     return `${details.bank_name}${details.reference_number ? ` · ${details.reference_number}` : ''}`.slice(0, 80);
   }
   if (details.reference_number) return `${paymentMethod} · ${details.reference_number}`.slice(0, 80);
-  return `${paymentMethod} (Demo)`;
+  return '';
 }
 
 export async function initiateDemoPayment({

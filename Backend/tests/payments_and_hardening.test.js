@@ -339,4 +339,80 @@ test('I. Reports, PDF/CSV/XLSX exports, Cloud/Local document storage, Sandbox No
   assert.equal(docs.status, 200);
   assert.equal(docs.json.openapi, '3.0.3');
   assert.ok(Object.keys(docs.json.paths).length >= 75);
+
+  // MongoDB GridFS Document Vault: single & batch image upload, inline view, edit/re-upload replacement, and delete
+  const prevDriver = process.env.STORAGE_DRIVER;
+  const prevProvider = process.env.STORAGE_PROVIDER;
+  process.env.STORAGE_DRIVER = 'gridfs';
+  process.env.STORAGE_PROVIDER = 'gridfs';
+  try {
+    const batchForm = new FormData();
+    batchForm.append('booking_id', bookingId);
+    batchForm.append('document_type', 'passport');
+    batchForm.append('notes', 'Client passport & visa scans');
+    batchForm.append('files', new Blob(['PNG_BYTE_1'], { type: 'image/png' }), 'passport_front.png');
+    batchForm.append('files', new Blob(['PNG_BYTE_2'], { type: 'image/png' }), 'passport_back.png');
+    batchForm.append('files', new Blob(['WEBP_BYTE_3'], { type: 'image/webp' }), 'visa_copy.webp');
+
+    const batchRes = await ctx.request('POST', '/api/v1/travel-documents/batch', {
+      token: admin.token,
+      body: batchForm,
+    });
+    assert.equal(batchRes.status, 201, batchRes.text);
+    assert.equal(batchRes.json.data.length, 3);
+    assert.equal(batchRes.json.data[0].storage_provider, 'gridfs');
+
+    const firstId = batchRes.json.data[0].document_id;
+    const listRes = await ctx.request('GET', `/api/v1/travel-documents?booking_id=${bookingId}`, {
+      token: admin.token,
+    });
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.json.data.length, 3);
+    assert.ok(listRes.json.data[0].booking_id?.party_id?.party_name);
+
+    const viewRes = await ctx.request('GET', `/api/v1/travel-documents/${firstId}/view`, {
+      token: admin.token,
+    });
+    assert.equal(viewRes.status, 200);
+    assert.equal(viewRes.text, 'PNG_BYTE_1');
+    assert.ok(viewRes.headers.get('content-disposition')?.includes('inline'));
+
+    // Edit metadata & re-upload replacement image cleanly into GridFS
+    const editForm = new FormData();
+    editForm.append('document_type', 'visa');
+    editForm.append('status', 'verified');
+    editForm.append('notes', 'Replaced clear visa image');
+    editForm.append('file', new Blob(['REPLACED_JPEG_BYTES'], { type: 'image/jpeg' }), 'visa_clear.jpg');
+
+    const editRes = await ctx.request('PUT', `/api/v1/travel-documents/${firstId}`, {
+      token: admin.token,
+      body: editForm,
+    });
+    assert.equal(editRes.status, 200, editRes.text);
+    assert.equal(editRes.json.data.document_type, 'visa');
+    assert.equal(editRes.json.data.status, 'verified');
+    assert.equal(editRes.json.data.file_name, 'visa_clear.jpg');
+    assert.equal(editRes.json.data.storage_provider, 'gridfs');
+
+    const replacedView = await ctx.request('GET', `/api/v1/travel-documents/${firstId}/view`, {
+      token: admin.token,
+    });
+    assert.equal(replacedView.status, 200);
+    assert.equal(replacedView.text, 'REPLACED_JPEG_BYTES');
+
+    for (const d of batchRes.json.data) {
+      const del = await ctx.request('DELETE', `/api/v1/travel-documents/${d.document_id}`, {
+        token: admin.token,
+      });
+      assert.equal(del.status, 200);
+    }
+
+    const afterDelView = await ctx.request('GET', `/api/v1/travel-documents/${firstId}/view`, {
+      token: admin.token,
+    });
+    assert.equal(afterDelView.status, 404);
+  } finally {
+    process.env.STORAGE_DRIVER = prevDriver;
+    process.env.STORAGE_PROVIDER = prevProvider;
+  }
 });

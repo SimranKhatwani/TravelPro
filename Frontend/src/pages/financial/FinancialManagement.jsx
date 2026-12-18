@@ -9,7 +9,7 @@ import RefundsView from '../../components/financial/RefundsView.jsx';
 import CommissionsView from '../../components/financial/CommissionsView.jsx';
 
 const TABS = [
-  { id: 'receipts', label: 'Customer Receipts & Demo Payments', icon: ArrowDownLeft },
+  { id: 'receipts', label: 'Customer Receipts & Booking Payments', icon: ArrowDownLeft },
   { id: 'payments', label: 'Vendor Payments', icon: ArrowUpRight },
   { id: 'expenses', label: 'Operating Expenses', icon: Wallet },
   { id: 'refunds', label: 'Refunds & Reversals', icon: RotateCcw },
@@ -47,7 +47,7 @@ export default function FinancialManagement() {
     <div className="space-y-4">
       <PageHeader
         title="Financial Management"
-        subtitle="Unified receipts, demo booking payments, vendor disbursements, expenses, refunds, allocations, and commissions"
+        subtitle="Unified receipts, booking payments, vendor disbursements, expenses, refunds, allocations, and commissions"
       />
 
       <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-0.5 text-xs font-medium">

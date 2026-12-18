@@ -88,7 +88,7 @@ export default function RefundsView() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs text-slate-600">
-          Process partial or full refunds against eligible demo payments with auditable journal &amp; allocation reversals.
+          Process partial or full refunds against eligible payments with auditable journal &amp; allocation reversals.
         </div>
         {canApprove && (
           <button
@@ -106,7 +106,7 @@ export default function RefundsView() {
 
       <DataTable data={refundRows} columns={columns} rowKey="transaction_id" loading={loading} searchPlaceholder="Search refund #, payment ref..." searchKeys={['transaction_number', 'reference_number', 'description']} />
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Process Demo Payment Refund" size="md">
+      <Modal open={open} onClose={() => setOpen(false)} title="Process Payment Refund" size="md">
         <form onSubmit={handleRefund} className="space-y-3 text-xs">
           <div>
             <label className="block font-medium text-slate-700 mb-1">Select Eligible Payment *</label>

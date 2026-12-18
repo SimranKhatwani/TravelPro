@@ -153,7 +153,7 @@ export default function ReceiptsView({ openNew = false, onConsumeNew }) {
             onClick={() => setTab('demo_payments')}
             className={`px-3 py-1.5 rounded-md border ${tab === 'demo_payments' ? 'bg-teal-50 border-teal-200 text-teal-800' : 'bg-white border-slate-200 text-slate-600'}`}
           >
-            Demo Booking Payments ({payments.length})
+            Booking Payments ({payments.length})
           </button>
           <button
             type="button"

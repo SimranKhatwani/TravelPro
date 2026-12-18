@@ -12,11 +12,13 @@ import {
   MAX_DOCUMENT_SIZE_BYTES,
 } from '../utils/storageProvider.js';
 import {
+  createBatchTravelDocuments,
   createTravelDocument,
   deleteTravelDocument,
   downloadTravelDocumentBuffer,
   getTravelDocumentById,
   listTravelDocuments,
+  updateTravelDocument,
   updateTravelDocumentStatus,
 } from '../services/travelDocument.service.js';
 
@@ -49,6 +51,26 @@ router.post(
         payload: req.body,
       });
       res.status(201).json({ success: true, data: doc });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/batch',
+  authorizePermission(MODULES.TRAVEL_OPERATIONS, ACTIONS.CREATE),
+  upload.array('files', 10),
+  async (req, res, next) => {
+    try {
+      const docs = await createBatchTravelDocuments({
+        tenantId: req.user.tenant_id,
+        branchScope: req.branchScope || null,
+        actorUserId: req.user.user_id,
+        files: req.files || [],
+        payload: req.body,
+      });
+      res.status(201).json({ success: true, data: docs });
     } catch (err) {
       next(err);
     }
@@ -91,7 +113,7 @@ router.get(
 );
 
 router.get(
-  '/:id/download',
+  '/:id/view',
   validateObjectId('id'),
   authorizePermission(MODULES.TRAVEL_OPERATIONS, ACTIONS.VIEW),
   async (req, res, next) => {
@@ -102,8 +124,51 @@ router.get(
         branchScope: req.branchScope || null,
       });
       res.setHeader('Content-Type', mimeType);
-      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      res.setHeader('Content-Disposition', `inline; filename="${fileName}"`);
       res.status(200).send(buffer);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get(
+  '/:id/download',
+  validateObjectId('id'),
+  authorizePermission(MODULES.TRAVEL_OPERATIONS, ACTIONS.VIEW),
+  async (req, res, next) => {
+    try {
+      const { buffer, fileName, mimeType } = await downloadTravelDocumentBuffer({
+        tenantId: req.user.tenant_id,
+        documentId: req.params.id,
+        branchScope: req.branchScope || null,
+      });
+      const disposition = req.query.inline === '1' ? 'inline' : 'attachment';
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader('Content-Disposition', `${disposition}; filename="${fileName}"`);
+      res.status(200).send(buffer);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.put(
+  '/:id',
+  validateObjectId('id'),
+  authorizePermission(MODULES.TRAVEL_OPERATIONS, ACTIONS.EDIT),
+  upload.single('file'),
+  async (req, res, next) => {
+    try {
+      const doc = await updateTravelDocument({
+        tenantId: req.user.tenant_id,
+        documentId: req.params.id,
+        branchScope: req.branchScope || null,
+        actorUserId: req.user.user_id,
+        file: req.file || null,
+        payload: req.body,
+      });
+      res.status(200).json({ success: true, data: doc });
     } catch (err) {
       next(err);
     }

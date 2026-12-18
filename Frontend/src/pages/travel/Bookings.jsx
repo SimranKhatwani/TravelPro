@@ -292,9 +292,9 @@ export default function Bookings() {
         const res = await api.put(`/payments/${payForm.payment_id}`, {
           ...(payForm.status === 'PENDING'
             ? {
-                amount: Number(payForm.amount),
-                payment_method: payForm.payment_method,
-              }
+              amount: Number(payForm.amount),
+              payment_method: payForm.payment_method,
+            }
             : {}),
           payment_details: paymentDetails,
         });
@@ -359,11 +359,11 @@ export default function Bookings() {
       const outcome = procRes.data;
       if (outcome.payment?.status === 'SUCCESS') {
         showToast(
-          `Demo payment succeeded (${outcome.payment.receipt_number}); invoice & balanced journal posted.`
+          `Payment succeeded (${outcome.payment.receipt_number}); invoice & balanced journal posted.`
         );
       } else {
         showToast(
-          `Demo payment simulated failure: ${outcome.payment?.failure_reason || 'Declined'}`,
+          `Payment failed: ${outcome.payment?.failure_reason || 'Declined'}`,
           'error'
         );
       }
@@ -463,7 +463,7 @@ export default function Bookings() {
     <div>
       <PageHeader
         title="Travel Bookings"
-        subtitle="Manage bookings, confirmed services, passengers, documents, and Demo Mode payments"
+        subtitle="Manage bookings, confirmed services, passengers, documents, and payments"
         actions={
           canCreate && (
             <button
@@ -489,12 +489,12 @@ export default function Bookings() {
         serverPagination={
           pagination
             ? {
-                ...pagination,
-                onPageChange: (nextPage) => {
-                  setPage(nextPage);
-                  loadData(nextPage);
-                },
-              }
+              ...pagination,
+              onPageChange: (nextPage) => {
+                setPage(nextPage);
+                loadData(nextPage);
+              },
+            }
             : null
         }
       />
@@ -735,7 +735,7 @@ export default function Bookings() {
             {/* Payments History & Receipt PDFs */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <h4 className="font-semibold text-slate-800">Demo Payment History ({bookingPayments.length})</h4>
+                <h4 className="font-semibold text-slate-800">Payment History ({bookingPayments.length})</h4>
                 {canPay && viewBooking.booking_status !== 'cancelled' && viewBooking.balance_amount > 0 && (
                   <button
                     type="button"
@@ -759,7 +759,9 @@ export default function Bookings() {
                         </div>
                         <div className="text-[11px] text-slate-600">
                           <strong>{pm.payment_method}</strong>
-                          {pm.payment_method_hint ? ` · ${pm.payment_method_hint}` : ''}
+                          {pm.payment_method_hint && pm.payment_method_hint !== pm.payment_method
+                            ? ` · ${pm.payment_method_hint}`
+                            : ''}
                           {' · '}
                           {formatDate(pm.paid_at || pm.createdAt)}
                         </div>
@@ -866,7 +868,10 @@ export default function Bookings() {
                           <span className="font-mono-num font-semibold text-slate-900">{pm.payment_reference}</span>
                           <span className="ml-2 font-mono-num font-semibold text-teal-700">{formatINR(pm.amount)}</span>
                           <div className="text-[11px] text-slate-600">
-                            {pm.payment_method} {pm.payment_method_hint ? `· ${pm.payment_method_hint}` : ''}
+                            {pm.payment_method}{' '}
+                            {pm.payment_method_hint && pm.payment_method_hint !== pm.payment_method
+                              ? `· ${pm.payment_method_hint}`
+                              : ''}
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -974,11 +979,10 @@ export default function Bookings() {
                             type="button"
                             disabled={isEditingFinalized}
                             onClick={() => setPayForm({ ...payForm, payment_method: mode })}
-                            className={`px-3 py-2 rounded-md border text-left font-medium transition-colors ${
-                              selected
+                            className={`px-3 py-2 rounded-md border text-left font-medium transition-colors ${selected
                                 ? 'bg-teal-50 border-teal-500 text-teal-800'
                                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                            } ${isEditingFinalized ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+                              } ${isEditingFinalized ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
                           >
                             {mode}
                           </button>
@@ -991,7 +995,7 @@ export default function Bookings() {
                   <div className="bg-slate-50 border border-slate-200 rounded-md p-3 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold text-slate-800">{payForm.payment_method} Details</span>
-                      <span className="text-[11px] text-slate-500">Demo mode — never enter full card numbers, CVV, or UPI PIN</span>
+
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1022,7 +1026,7 @@ export default function Bookings() {
                             </select>
                           </div>
                           <div>
-                            <label className="block font-medium text-slate-700 mb-1">Last 4 Digits (Demo Ref)</label>
+                            <label className="block font-medium text-slate-700 mb-1">Last 4 Digits</label>
                             <input
                               maxLength={4}
                               inputMode="numeric"
@@ -1114,8 +1118,8 @@ export default function Bookings() {
                         {processingPay
                           ? 'Saving...'
                           : isEditingFinalized
-                          ? 'Save Payment Details'
-                          : 'Review Payment →'}
+                            ? 'Save Payment Details'
+                            : 'Review Payment →'}
                       </button>
                     </div>
                   </div>
@@ -1192,7 +1196,7 @@ export default function Bookings() {
                         checked={payForm.simulate_failure}
                         onChange={(e) => setPayForm({ ...payForm, simulate_failure: e.target.checked })}
                       />
-                      Simulate Demo Gateway Failure (verifies FAILED status creates no accounting entries)
+                      Simulate Payment Failure (verifies FAILED status creates no accounting entries)
                     </label>
                     {payForm.simulate_failure && (
                       <div>

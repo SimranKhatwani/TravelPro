@@ -54,10 +54,15 @@ const travelDocumentSchema = createEntitySchema(
     },
     storage_provider: {
       type: String,
-      enum: ['local', 's3', 'external'],
-      default: 'local',
+      enum: ['gridfs', 'local', 's3', 'external'],
+      default: 'gridfs',
     },
     storage_key: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    notes: {
       type: String,
       trim: true,
       default: '',
