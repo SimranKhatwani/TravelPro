@@ -128,7 +128,11 @@ export function buildOpenApiSpec() {
       description:
         'Multi-tenant Travel Agency Operations & Double-Entry Accounting ERP API with RBAC, Platform Super Admin Subscription Control, Demo Payment Mode, Auto-Invoicing, PDF/XLSX/CSV Exports, Cloud/Local Storage, and Email/SMS Sandbox Notifications.\n\n**Deprecation Notice:** Legacy unversioned `/api/auth`, `/api/users`, `/api/roles`, and `/api/branches` routes emit `Deprecation: true` headers; new integrations must use `/api/v1/*`.',
     },
-    servers: [{ url: '/api/v1', description: 'TravelPro REST API v1' }],
+    servers: [
+      { url: '/api/v1', description: 'Current Server (Relative)' },
+      { url: 'http://localhost:5000/api/v1', description: 'Local Development Server' },
+      { url: 'https://travelpro-bzdy.onrender.com/api/v1', description: 'Deployed Production Server (Render)' },
+    ],
     components: {
       securitySchemes: {
         bearerAuth: {

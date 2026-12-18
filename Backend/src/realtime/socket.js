@@ -1,31 +1,10 @@
 import { Server } from 'socket.io';
+import { createCorsOriginValidator } from '../config/cors.js';
 import { DEFAULT_ROLE_NAMES, resolveAllowedNotificationModules } from '../constants/permissions.js';
 import { verifyAndResolveTenantUser } from '../middlewares/authenticate.js';
 import { sameObjectId } from '../utils/objectId.js';
 
 let io = null;
-
-function resolveAllowedOrigins() {
-  const origins = [
-    process.env.CORS_ORIGIN,
-    process.env.CLIENT_URL,
-    process.env.TENANT_PORTAL_URL,
-  ]
-    .filter(Boolean)
-    .flatMap((v) => String(v).split(','))
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  if (process.env.NODE_ENV !== 'production') {
-    origins.push(
-      'http://localhost:3000',
-      'http://127.0.0.1:3000',
-      'http://localhost:5173',
-      'http://127.0.0.1:5173'
-    );
-  }
-  return new Set(origins);
-}
 
 /**
  * Initialize authenticated Socket.IO server attached to the Express HTTP server.
@@ -33,15 +12,9 @@ function resolveAllowedOrigins() {
 export function initializeSocket(httpServer) {
   if (io) return io;
 
-  const allowedOriginSet = resolveAllowedOrigins();
   io = new Server(httpServer, {
     cors: {
-      origin(origin, callback) {
-        if (!origin || allowedOriginSet.size === 0 || allowedOriginSet.has(origin)) {
-          return callback(null, true);
-        }
-        return callback(new Error(`Origin ${origin} not allowed by CORS`));
-      },
+      origin: createCorsOriginValidator(),
       credentials: true,
     },
   });

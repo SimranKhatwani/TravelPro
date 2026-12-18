@@ -1,12 +1,25 @@
 export const TOKEN_STORAGE_KEY = 'travelpro_auth_token';
 export const PLATFORM_TOKEN_STORAGE_KEY = 'travelpro_platform_token';
 
+export const LOCAL_API_V1_BASE = 'http://localhost:5000/api/v1';
+export const DEPLOYED_API_V1_BASE = (
+  import.meta.env.VITE_DEPLOYED_API_BASE_URL || 'https://travelpro-bzdy.onrender.com/api/v1'
+)
+  .trim()
+  .replace(/\/+$/, '');
+
 /**
- * Resolve API v1 base URL cleanly from VITE_API_BASE_URL.
- * Accepts http://localhost:5000, http://localhost:5000/api, or http://localhost:5000/api/v1.
+ * Resolve API v1 base URL cleanly from VITE_API_BASE_URL or active runtime host.
+ * Automatically uses local Backend on localhost/127.0.0.1 and Render Backend on deployed hosts (e.g. Vercel).
  */
 export function resolveApiV1BaseUrl() {
-  const raw = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1').trim().replace(/\/+$/, '');
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    ['localhost', '127.0.0.1'].includes(String(window.location?.hostname || '').toLowerCase());
+  const envRaw = String(import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  const fallback = isLocalHost ? LOCAL_API_V1_BASE : DEPLOYED_API_V1_BASE;
+  const raw = envRaw && (isLocalHost || !/localhost|127\.0\.0\.1/i.test(envRaw)) ? envRaw : fallback;
+
   if (raw.endsWith('/api/v1')) return raw;
   if (raw.endsWith('/api')) return `${raw}/v1`;
   return `${raw}/api/v1`;

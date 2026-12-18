@@ -3,6 +3,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import swaggerUi from 'swagger-ui-express';
 import { buildOpenApiSpec } from './docs/openapi.js';
+import { createCorsOriginValidator } from './config/cors.js';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
 import {
   createApiRateLimiter,
@@ -45,34 +46,9 @@ export function createApp() {
   const app = express();
 
   app.use(createSecurityHeaders());
-  const envOrigins = [
-    process.env.CORS_ORIGIN,
-    process.env.CLIENT_URL,
-    process.env.TENANT_PORTAL_URL,
-  ]
-    .filter(Boolean)
-    .flatMap((v) => String(v).split(','))
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  if (process.env.NODE_ENV !== 'production') {
-    envOrigins.push(
-      'http://localhost:3000',
-      'http://127.0.0.1:3000',
-      'http://localhost:5173',
-      'http://127.0.0.1:5173'
-    );
-  }
-  const allowedOriginSet = new Set(envOrigins);
-
   app.use(
     cors({
-      origin(origin, callback) {
-        if (!origin || allowedOriginSet.size === 0 || allowedOriginSet.has(origin)) {
-          return callback(null, true);
-        }
-        return callback(new Error(`Origin ${origin} not allowed by CORS`));
-      },
+      origin: createCorsOriginValidator(),
       credentials: true,
       exposedHeaders: ['Content-Disposition'],
     })
