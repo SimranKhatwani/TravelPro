@@ -22,6 +22,7 @@
  * - Platform-level audit log inspection (`/audit-logs`)
  */
 import { Router } from 'express';
+import { createAuthRateLimiter } from '../middlewares/security.js';
 import {
   authenticatePlatformAdmin,
   issuePlatformAdminToken,
@@ -61,8 +62,8 @@ import { AppError } from '../utils/AppError.js';
 const router = Router();
 
 // ---------- Platform Super Admin Authentication ----------
-// Public Platform Super Admin login; validates credentials and returns a platform-scoped Bearer JWT
-router.post('/auth/login', async (req, res, next) => {
+// Public Platform Super Admin login; brute-force rate limiter applies ONLY to this login route
+router.post('/auth/login', createAuthRateLimiter(), async (req, res, next) => {
   try {
     const { email, password } = req.body || {};
     if (!email || !password) {

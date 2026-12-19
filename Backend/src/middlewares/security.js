@@ -50,9 +50,11 @@ export function createApiRateLimiter() {
 }
 
 export function createAuthRateLimiter() {
+  const isProd = process.env.NODE_ENV === 'production';
   return rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 40,
+    windowMs: Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000),
+    max: Number(process.env.AUTH_RATE_LIMIT_MAX || (isProd ? 40 : 200)),
+    skipSuccessfulRequests: true,
     standardHeaders: true,
     legacyHeaders: false,
     skip: () => process.env.NODE_ENV === 'test',

@@ -15,13 +15,14 @@
  */
 import { Router } from 'express';
 import { authenticate } from '../middlewares/authenticate.js';
+import { createAuthRateLimiter } from '../middlewares/security.js';
 import { enforceTenantAccess } from '../middlewares/tenantAccess.js';
 import { changePassword, login, logout, me } from '../controllers/auth.controller.js';
 
 const router = Router();
 
-// Public tenant-user login; expects credentials in req.body and issues a tenant-scoped JWT
-router.post('/login', login);
+// Public tenant-user login; brute-force rate limiter applies ONLY to this login route
+router.post('/login', createAuthRateLimiter(), login);
 // Authenticated session teardown for the current tenant user
 router.post('/logout', authenticate, enforceTenantAccess, logout);
 // Return authenticated tenant user profile, role, and resolved permission set

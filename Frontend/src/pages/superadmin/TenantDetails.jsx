@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Building2, CreditCard, GitBranch, Users } from 'lucide-react';
+import { ArrowLeft, ArrowUpCircle, Building2, CreditCard, GitBranch, Users } from 'lucide-react';
 import { platformApi } from '../../services/apiClient.js';
 import { useSuperAdmin } from '../../context/SuperAdminContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
+import Modal from '../../components/ui/Modal.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate, formatINR } from '../../utils/formatters.js';
@@ -17,16 +18,25 @@ export default function TenantDetails() {
   const { id } = useParams();
   const { showToast } = useSuperAdmin();
   const [data, setData] = useState(null);
+  const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [upgradePlanId, setUpgradePlanId] = useState('');
+  const [upgradePaymentStatus, setUpgradePaymentStatus] = useState('paid');
+  const [upgrading, setUpgrading] = useState(false);
 
-  // Fetch tenant profile, branches, subscriptions, and user count via `platformApi`
+  // Fetch tenant profile, branches, subscriptions, user count, and active SaaS plans via `platformApi`
   const loadDetails = async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await platformApi.get(`/tenants/${id}`);
+      const [res, planRes] = await Promise.all([
+        platformApi.get(`/tenants/${id}`),
+        platformApi.get('/plans').catch(() => ({ data: [] })),
+      ]);
       setData(res?.data || null);
+      setPlans(Array.isArray(planRes?.data) ? planRes.data : []);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -54,6 +64,39 @@ export default function TenantDetails() {
   if (!data?.tenant) return null;
 
   const { tenant, branches = [], subscriptions = [], user_count = 0 } = data;
+  const activeSub = subscriptions.find((s) => s.subscription_status === 'active') || null;
+  const currentPlanId = activeSub?.plan_id?.plan_id || activeSub?.plan_id?._id || activeSub?.plan_id || '';
+  const activePlans = plans.filter((p) => p.status !== 'inactive');
+
+  const openUpgradeModal = () => {
+    const nextPlan = activePlans.find((p) => p.plan_id !== currentPlanId) || activePlans[0] || null;
+    setUpgradePlanId(nextPlan?.plan_id || '');
+    setUpgradePaymentStatus('paid');
+    setUpgradeOpen(true);
+  };
+
+  const handleUpgradePlan = async (e) => {
+    e.preventDefault();
+    if (!upgradePlanId) return;
+    setUpgrading(true);
+    try {
+      await platformApi.post('/subscriptions', {
+        tenant_id: tenant.tenant_id,
+        plan_id: upgradePlanId,
+        payment_status: upgradePaymentStatus,
+        subscription_status: 'active',
+        replace_active: true,
+      });
+      const chosen = plans.find((p) => p.plan_id === upgradePlanId);
+      showToast(`Tenant plan upgraded to ${chosen?.plan_name || 'new plan'}`);
+      setUpgradeOpen(false);
+      await loadDetails();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setUpgrading(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -189,8 +232,17 @@ export default function TenantDetails() {
 
       {/* Subscription History Table */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 text-sm font-semibold text-slate-900">
-          Subscription History
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+          <span className="text-sm font-semibold text-slate-900">Subscription History</span>
+          {tenant.status === 'active' && activePlans.length > 0 && (
+            <button
+              type="button"
+              onClick={openUpgradeModal}
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-teal-600 text-white rounded-lg hover:bg-teal-700 cursor-pointer"
+            >
+              <ArrowUpCircle className="w-3.5 h-3.5" /> {activeSub ? 'Upgrade Ongoing Plan' : 'Assign Plan'}
+            </button>
+          )}
         </div>
         <div className="md:hidden divide-y divide-slate-100 text-xs">
           {subscriptions.length === 0 ? (
@@ -242,6 +294,62 @@ export default function TenantDetails() {
           </table>
         </div>
       </div>
+
+      <Modal
+        open={upgradeOpen}
+        onClose={() => setUpgradeOpen(false)}
+        title={activeSub ? 'Upgrade Ongoing Plan' : 'Assign Plan'}
+        size="sm"
+      >
+        <form onSubmit={handleUpgradePlan} className="space-y-3">
+          {activeSub && (
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-600">
+              Current Plan: <strong className="text-slate-900">{activeSub.plan_id?.plan_name || '-'}</strong>
+              {' · '}{formatINR(activeSub.amount)}
+            </div>
+          )}
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Select Plan *</label>
+            <select
+              required
+              value={upgradePlanId}
+              onChange={(e) => setUpgradePlanId(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            >
+              {activePlans.map((p) => (
+                <option key={p.plan_id} value={p.plan_id} disabled={p.plan_id === currentPlanId}>
+                  {p.plan_name} ({formatINR(p.price)} / {p.billing_cycle})
+                  {p.plan_id === currentPlanId ? ' — Current' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Payment Status</label>
+            <select
+              value={upgradePaymentStatus}
+              onChange={(e) => setUpgradePaymentStatus(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            >
+              <option value="paid">Paid</option>
+              <option value="trial">Trial</option>
+              <option value="pending">Pending</option>
+            </select>
+          </div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button type="button" onClick={() => setUpgradeOpen(false)} className="px-3.5 py-2 text-xs border border-slate-300 rounded-md cursor-pointer">
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={upgrading || !upgradePlanId || upgradePlanId === currentPlanId}
+              className="px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
+            >
+              {upgrading ? 'Updating...' : activeSub ? 'Upgrade Plan' : 'Assign Plan'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

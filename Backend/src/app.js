@@ -7,7 +7,6 @@ import { createCorsOriginValidator } from './config/cors.js';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
 import {
   createApiRateLimiter,
-  createAuthRateLimiter,
   createSecurityHeaders,
   noSqlInjectionGuard,
   structuredRequestLogger,
@@ -89,10 +88,12 @@ export function createApp() {
   app.use('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
 
   // Platform Super Admin API (/api/v1/platform/*)
-  app.use('/api/v1/platform', createAuthRateLimiter(), platformRoutes);
+  // Brute-force auth rate limiter is applied strictly to POST /auth/login inside platform.routes.js
+  app.use('/api/v1/platform', platformRoutes);
 
   // Versioned TravelPro ERP REST API (/api/v1/*)
-  app.use('/api/v1/auth', createAuthRateLimiter(), authRoutes);
+  // Brute-force auth rate limiter is applied strictly to POST /login inside auth.routes.js
+  app.use('/api/v1/auth', authRoutes);
   app.use('/api/v1/roles', roleRoutes);
   app.use('/api/v1/staff', staffRoutes);
   app.use('/api/v1/tenants', tenantRoutes);
