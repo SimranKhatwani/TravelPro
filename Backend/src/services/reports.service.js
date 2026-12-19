@@ -3,7 +3,6 @@ import { buildDateRangeFilter } from '../utils/financialYear.js';
 import { round2 } from '../utils/numbers.js';
 import { isValidObjectId, toObjectId } from '../utils/objectId.js';
 import { Account } from '../models/account.model.js';
-import { seedDefaultChartOfAccounts } from './account.service.js';
 import { AdjustmentNote } from '../models/adjustmentNote.model.js';
 import { Booking } from '../models/booking.model.js';
 import { BookingPassenger } from '../models/bookingPassenger.model.js';

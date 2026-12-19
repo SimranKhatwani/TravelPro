@@ -57,9 +57,6 @@ export function setPlatformUnauthorizedHandler(fn) {
   platformUnauthorizedHandler = fn;
 }
 
-// Backward-compatible alias for Tenant Portal
-export const setUnauthorizedHandler = setTenantUnauthorizedHandler;
-
 export function getStoredToken(platform = false) {
   try {
     return window.sessionStorage.getItem(platform ? PLATFORM_TOKEN_STORAGE_KEY : TOKEN_STORAGE_KEY) || '';

@@ -8,7 +8,7 @@ import DataTable from '../../components/ui/DataTable.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
-import { PAYMENT_MODES, TRAVEL_SERVICE_TYPES, formatDate, formatINR, toISODate } from '../../utils/formatters.js';
+import { TRAVEL_SERVICE_TYPES, formatDate, formatINR, toISODate } from '../../utils/formatters.js';
 
 const DEMO_PAYMENT_METHODS = ['UPI', 'Credit Card', 'Debit Card', 'Net Banking', 'Cash', 'Bank Transfer'];
 

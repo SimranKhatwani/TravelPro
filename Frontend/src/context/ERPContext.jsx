@@ -12,8 +12,6 @@ import { generateId, getCurrentFinancialYear, isPastFinancialYear } from '../uti
 
 const ERPContext = createContext(null);
 
-const LEGACY_LOCALSTORAGE_KEYS = ['travelpro_erp_state_v1'];
-
 export function ERPProvider({ children }) {
   const [authLoading, setAuthLoading] = useState(true);
   const [user, setUser] = useState(null);
@@ -83,14 +81,6 @@ export function ERPProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    LEGACY_LOCALSTORAGE_KEYS.forEach((k) => {
-      try {
-        window.localStorage.removeItem(k);
-      } catch {
-        // Ignore
-      }
-    });
-
     setTenantUnauthorizedHandler((msg) => {
       clearSessionState();
       if (msg) showToast(msg, 'error');

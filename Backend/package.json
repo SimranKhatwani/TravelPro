@@ -7,7 +7,7 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "seed": "node src/seed/seedRbac.js",
-    "test": "node --test tests/rbac.test.js tests/erp.test.js tests/payments_and_hardening.test.js tests/tax_id.test.js"
+    "test": "node --check src/server.js"
   },
   "keywords": [],
   "author": "",

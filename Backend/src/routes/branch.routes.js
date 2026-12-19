@@ -14,39 +14,39 @@ import {
   updateBranchHandler,
 } from '../controllers/branch.controller.js';
 
-export function createBranchRouter({ enforceQuota = false } = {}) {
-  const router = Router();
-  router.use(authenticate, enforceTenantAccess);
+const router = Router();
+router.use(authenticate, enforceTenantAccess);
 
-  const canManageBranches = authorizePermission(MODULES.ADMINISTRATION, ACTIONS.MANAGE_BRANCHES);
-  const createMiddlewares = enforceQuota
-    ? [canManageBranches, requireActiveSubscription, enforceBranchQuota, enforceBranchAccess()]
-    : [canManageBranches, enforceBranchAccess()];
+const canManageBranches = authorizePermission(MODULES.ADMINISTRATION, ACTIONS.MANAGE_BRANCHES);
 
-  router.post('/', ...createMiddlewares, createBranchHandler);
-  router.get('/', enforceBranchAccess(), listBranchesHandler);
-  router.get(
-    '/:id',
-    validateObjectId('id'),
-    enforceBranchAccess({ paramName: 'id' }),
-    getBranchByIdHandler
-  );
-  router.put(
-    '/:id',
-    validateObjectId('id'),
-    canManageBranches,
-    enforceBranchAccess({ paramName: 'id' }),
-    updateBranchHandler
-  );
-  router.delete(
-    '/:id',
-    validateObjectId('id'),
-    canManageBranches,
-    enforceBranchAccess({ paramName: 'id' }),
-    deleteBranchHandler
-  );
+router.post(
+  '/',
+  canManageBranches,
+  requireActiveSubscription,
+  enforceBranchQuota,
+  enforceBranchAccess(),
+  createBranchHandler
+);
+router.get('/', enforceBranchAccess(), listBranchesHandler);
+router.get(
+  '/:id',
+  validateObjectId('id'),
+  enforceBranchAccess({ paramName: 'id' }),
+  getBranchByIdHandler
+);
+router.put(
+  '/:id',
+  validateObjectId('id'),
+  canManageBranches,
+  enforceBranchAccess({ paramName: 'id' }),
+  updateBranchHandler
+);
+router.delete(
+  '/:id',
+  validateObjectId('id'),
+  canManageBranches,
+  enforceBranchAccess({ paramName: 'id' }),
+  deleteBranchHandler
+);
 
-  return router;
-}
-
-export default createBranchRouter();
+export default router;

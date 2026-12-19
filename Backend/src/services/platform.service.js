@@ -16,7 +16,6 @@ import { AuditLog } from '../models/auditLog.model.js';
 import { BookingProvider } from '../models/bookingProvider.model.js';
 import { Branch } from '../models/branch.model.js';
 import { Plan } from '../models/plan.model.js';
-import { Role } from '../models/role.model.js';
 import { Subscription } from '../models/subscription.model.js';
 import { Tenant } from '../models/tenant.model.js';
 import { User } from '../models/user.model.js';

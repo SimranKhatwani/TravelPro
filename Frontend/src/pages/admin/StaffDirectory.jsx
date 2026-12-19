@@ -11,7 +11,6 @@ import {
   Power,
   ShieldCheck,
   Trash2,
-  UserCheck,
   Users,
 } from 'lucide-react';
 import { api } from '../../services/apiClient.js';

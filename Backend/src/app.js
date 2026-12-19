@@ -19,7 +19,7 @@ import authRoutes from './routes/auth.routes.js';
 import bankReconciliationRoutes from './routes/bankReconciliation.routes.js';
 import bookingProviderRoutes from './routes/bookingProvider.routes.js';
 import bookingRoutes from './routes/booking.routes.js';
-import { createBranchRouter } from './routes/branch.routes.js';
+import branchRoutes from './routes/branch.routes.js';
 import commissionRoutes from './routes/commission.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
 import enquiryRoutes from './routes/enquiry.routes.js';
@@ -88,7 +88,7 @@ export function createApp() {
   app.use('/api/v1/roles', roleRoutes);
   app.use('/api/v1/staff', staffRoutes);
   app.use('/api/v1/tenants', tenantRoutes);
-  app.use('/api/v1/branches', createBranchRouter({ enforceQuota: true }));
+  app.use('/api/v1/branches', branchRoutes);
   app.use('/api/v1/subscriptions', subscriptionRoutes);
   app.use('/api/v1/parties', partyRoutes);
   app.use('/api/v1/accounts', accountRoutes);
