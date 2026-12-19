@@ -4,6 +4,7 @@
  */
 
 import { AppError } from '../utils/AppError.js';
+import { decryptCredentials } from '../utils/crypto.js';
 import { isValidObjectId, toObjectId } from '../utils/objectId.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { validateAndNormalizeTaxIds } from '../utils/taxId.js';
@@ -571,6 +572,87 @@ export async function updatePlatformUserStatus({ userId, status, actorEmail = ''
     entityType: 'User',
     entityId: user._id,
     summary: `Platform Super Admin marked user ${user.email} as ${status}`,
+  }).catch(() => null);
+
+  const populated = await User.findOne({ _id: user._id })
+    .populate({ path: 'tenant_id', select: 'tenant_code tenant_name status' })
+    .populate({ path: 'branch_id', select: 'branch_code branch_name status' })
+    .populate({ path: 'role_id', select: 'role_name is_system_role status' });
+
+  return populated.toJSON();
+}
+
+/**
+ * Reveal a tenant user's current password for an authenticated Platform Super Admin.
+ * Decrypts `password_encrypted` stored alongside the bcrypt hash on the `User` document.
+ *
+ * @param {object} params
+ * @param {string} params.userId - Target user ObjectId string.
+ * @returns {Promise<{ user_id: string, available: boolean, password: string|null }>}
+ */
+export async function revealPlatformUserPassword({ userId }) {
+  const user = await User.findOne({ _id: toObjectId(userId) }).select('+password_encrypted');
+  if (!user) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  }
+
+  if (!user.password_encrypted) {
+    return {
+      user_id: String(user._id),
+      available: false,
+      password: null,
+    };
+  }
+
+  try {
+    const decoded = decryptCredentials(user.password_encrypted);
+    return {
+      user_id: String(user._id),
+      available: typeof decoded?.password === 'string' && decoded.password.length > 0,
+      password: decoded?.password || null,
+    };
+  } catch {
+    return {
+      user_id: String(user._id),
+      available: false,
+      password: null,
+    };
+  }
+}
+
+/**
+ * Reset a tenant user's password from the Platform Super Admin console.
+ * Saving `user.password` updates both the bcrypt hash and encrypted copy via the
+ * `User` schema pre-save hook, and increments `token_version` to revoke old sessions.
+ *
+ * @param {object} params
+ * @param {string} params.userId - Target user ObjectId string.
+ * @param {string} params.newPassword - New plaintext password (min 6 characters).
+ * @param {string} [params.actorEmail=''] - Super Admin email for audit attribution.
+ * @returns {Promise<object>} Updated populated user JSON.
+ */
+export async function updatePlatformUserPassword({ userId, newPassword, actorEmail = '' }) {
+  if (!newPassword || String(newPassword).length < 6) {
+    throw new AppError('password must be at least 6 characters long', 400, 'VALIDATION_ERROR');
+  }
+
+  const user = await User.findOne({ _id: toObjectId(userId) }).select('+token_version');
+  if (!user) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  }
+
+  user.password = String(newPassword);
+  user.token_version = (user.token_version ?? 0) + 1;
+  await user.save();
+
+  await recordPlatformAuditLog({
+    tenantId: user.tenant_id,
+    actorEmail,
+    module: 'platform',
+    action: 'update_user_password',
+    entityType: 'User',
+    entityId: user._id,
+    summary: `Platform Super Admin updated password for user ${user.email}`,
   }).catch(() => null);
 
   const populated = await User.findOne({ _id: user._id })

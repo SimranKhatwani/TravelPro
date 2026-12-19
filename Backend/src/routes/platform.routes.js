@@ -42,8 +42,10 @@ import {
   listPlatformTenants,
   listPlatformUsers,
   onboardPlatformTenant,
+  revealPlatformUserPassword,
   updatePlatformSubscriptionStatus,
   updatePlatformTenantStatus,
+  updatePlatformUserPassword,
   updatePlatformUserStatus,
 } from '../services/platform.service.js';
 import {
@@ -420,6 +422,30 @@ router.patch('/users/:id/status', validateObjectId('id'), async (req, res, next)
     const data = await updatePlatformUserStatus({
       userId: req.params.id,
       status: req.body?.status,
+      actorEmail: req.platformAdmin?.email || '',
+    });
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Reveal a tenant user's current password for Platform Super Admin support
+router.get('/users/:id/password', validateObjectId('id'), async (req, res, next) => {
+  try {
+    const data = await revealPlatformUserPassword({ userId: req.params.id });
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Update/reset a tenant user's password (`body.password`) and revoke old sessions
+router.patch('/users/:id/password', validateObjectId('id'), async (req, res, next) => {
+  try {
+    const data = await updatePlatformUserPassword({
+      userId: req.params.id,
+      newPassword: req.body?.password,
       actorEmail: req.platformAdmin?.email || '',
     });
     res.status(200).json({ success: true, data });

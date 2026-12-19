@@ -1,9 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users as UsersIcon } from 'lucide-react';
+import {
+  Building2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  UserX,
+  Users as UsersIcon,
+} from 'lucide-react';
 import { platformApi } from '../../services/apiClient.js';
 import { useSuperAdmin } from '../../context/SuperAdminContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
+import Modal from '../../components/ui/Modal.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate } from '../../utils/formatters.js';
@@ -26,6 +38,15 @@ export default function PlatformUsers() {
   const [tenantFilter, setTenantFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [updatingId, setUpdatingId] = useState('');
+  // Password view/reset modal state
+  const [passwordTarget, setPasswordTarget] = useState(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [currentPasswordAvailable, setCurrentPasswordAvailable] = useState(true);
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [loadingCurrentPassword, setLoadingCurrentPassword] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
 
   // Fetch tenant list for the filter dropdown via `platformApi`
   const loadTenants = async () => {
@@ -70,6 +91,70 @@ export default function PlatformUsers() {
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     loadUsers(1);
+  };
+
+  // Open the password modal for a selected user and reset transient reveal/form state
+  const openPasswordModal = (user) => {
+    setPasswordTarget(user);
+    setCurrentPassword('');
+    setCurrentPasswordAvailable(true);
+    setShowCurrentPassword(false);
+    setLoadingCurrentPassword(false);
+    setNewPassword('');
+    setShowNewPassword(false);
+  };
+
+  // Reveal or hide the user's current password via `GET /platform/users/:id/password`
+  const handleToggleCurrentPassword = async () => {
+    if (!passwordTarget) return;
+    if (showCurrentPassword) {
+      setShowCurrentPassword(false);
+      return;
+    }
+    if (currentPassword) {
+      setShowCurrentPassword(true);
+      return;
+    }
+    setLoadingCurrentPassword(true);
+    try {
+      const res = await platformApi.get(`/users/${passwordTarget.user_id}/password`);
+      const data = res?.data;
+      if (data?.available && data?.password) {
+        setCurrentPassword(data.password);
+        setCurrentPasswordAvailable(true);
+        setShowCurrentPassword(true);
+      } else {
+        setCurrentPassword('');
+        setCurrentPasswordAvailable(false);
+        setShowCurrentPassword(true);
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setLoadingCurrentPassword(false);
+    }
+  };
+
+  // Save a new password for the selected user via `PATCH /platform/users/:id/password`
+  const handleSavePassword = async (e) => {
+    e.preventDefault();
+    if (!passwordTarget) return;
+    if (String(newPassword).length < 6) {
+      showToast('Password must be at least 6 characters long', 'error');
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      await platformApi.patch(`/users/${passwordTarget.user_id}/password`, {
+        password: newPassword,
+      });
+      showToast(`Password updated for ${passwordTarget.full_name}`);
+      setPasswordTarget(null);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSavingPassword(false);
+    }
   };
 
   // Activate or deactivate a tenant user account and sync summary counters locally
@@ -262,29 +347,39 @@ export default function PlatformUsers() {
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-mono-num text-slate-400">
                         Joined {formatDate(u.createdAt)}
                       </span>
-                      {u.status === 'active' ? (
+                      <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
-                          disabled={isBusy}
-                          onClick={() => handleToggleStatus(u, 'inactive')}
-                          className="px-3 py-1.5 text-xs font-semibold border border-amber-200 text-amber-800 bg-amber-50 rounded-lg hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                          onClick={() => openPasswordModal(u)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-slate-200 text-slate-700 bg-white rounded-lg hover:bg-slate-50 cursor-pointer"
+                          title="View or Edit Password"
                         >
-                          {isBusy ? 'Updating...' : 'Deactivate'}
+                          <KeyRound className="w-3.5 h-3.5" /> Password
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleToggleStatus(u, 'active')}
-                          className="px-3 py-1.5 text-xs font-semibold border border-emerald-200 text-emerald-800 bg-emerald-50 rounded-lg hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
-                        >
-                          {isBusy ? 'Updating...' : 'Activate'}
-                        </button>
-                      )}
+                        {u.status === 'active' ? (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleToggleStatus(u, 'inactive')}
+                            className="px-3 py-1.5 text-xs font-semibold border border-amber-200 text-amber-800 bg-amber-50 rounded-lg hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                          >
+                            {isBusy ? 'Updating...' : 'Deactivate'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleToggleStatus(u, 'active')}
+                            className="px-3 py-1.5 text-xs font-semibold border border-emerald-200 text-emerald-800 bg-emerald-50 rounded-lg hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                          >
+                            {isBusy ? 'Updating...' : 'Activate'}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -361,25 +456,35 @@ export default function PlatformUsers() {
                           <StatusLabel status={u.status} />
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {u.status === 'active' ? (
+                          <div className="inline-flex items-center justify-end gap-1.5">
                             <button
                               type="button"
-                              disabled={isBusy}
-                              onClick={() => handleToggleStatus(u, 'inactive')}
-                              className="px-3 py-1.5 text-xs font-semibold border border-amber-200 text-amber-800 bg-amber-50 rounded-lg hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                              onClick={() => openPasswordModal(u)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-slate-200 text-slate-700 bg-white rounded-lg hover:bg-slate-50 cursor-pointer"
+                              title="View or Edit Password"
                             >
-                              {isBusy ? 'Updating...' : 'Deactivate'}
+                              <KeyRound className="w-3.5 h-3.5" /> Password
                             </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleToggleStatus(u, 'active')}
-                              className="px-3 py-1.5 text-xs font-semibold border border-emerald-200 text-emerald-800 bg-emerald-50 rounded-lg hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
-                            >
-                              {isBusy ? 'Updating...' : 'Activate'}
-                            </button>
-                          )}
+                            {u.status === 'active' ? (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleToggleStatus(u, 'inactive')}
+                                className="px-3 py-1.5 text-xs font-semibold border border-amber-200 text-amber-800 bg-amber-50 rounded-lg hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                              >
+                                {isBusy ? 'Updating...' : 'Deactivate'}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleToggleStatus(u, 'active')}
+                                className="px-3 py-1.5 text-xs font-semibold border border-emerald-200 text-emerald-800 bg-emerald-50 rounded-lg hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                              >
+                                {isBusy ? 'Updating...' : 'Activate'}
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -419,6 +524,99 @@ export default function PlatformUsers() {
           )}
         </div>
       )}
+
+      {/* View & Reset User Password Modal */}
+      <Modal
+        open={Boolean(passwordTarget)}
+        onClose={() => setPasswordTarget(null)}
+        title={passwordTarget ? `Manage Password — ${passwordTarget.full_name}` : 'Manage Password'}
+        size="sm"
+      >
+        <form onSubmit={handleSavePassword} className="space-y-4">
+          {passwordTarget && (
+            <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-600 space-y-0.5">
+              <div className="font-semibold text-slate-800">{passwordTarget.email}</div>
+              {passwordTarget.tenant_id?.tenant_name && (
+                <div>
+                  Tenant: <span className="font-medium text-slate-700">{passwordTarget.tenant_id.tenant_name}</span>
+                  {passwordTarget.tenant_id.tenant_code ? ` (${passwordTarget.tenant_id.tenant_code})` : ''}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Current Password</label>
+            <div className="relative">
+              <input
+                type="text"
+                readOnly
+                value={
+                  loadingCurrentPassword
+                    ? 'Loading...'
+                    : showCurrentPassword
+                      ? currentPasswordAvailable && currentPassword
+                        ? currentPassword
+                        : 'Not stored (set a new password below)'
+                      : '••••••••••••'
+                }
+                className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-md bg-slate-50 text-slate-800"
+              />
+              <button
+                type="button"
+                disabled={loadingCurrentPassword}
+                onClick={handleToggleCurrentPassword}
+                aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'}
+                title={showCurrentPassword ? 'Hide current password' : 'Show current password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 disabled:opacity-50 cursor-pointer"
+              >
+                {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">New Password *</label>
+            <div className="relative">
+              <input
+                type={showNewPassword ? 'text' : 'password'}
+                required
+                minLength={6}
+                placeholder="Enter new password (min 6 characters)"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-md"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewPassword((prev) => !prev)}
+                aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                title={showNewPassword ? 'Hide new password' : 'Show new password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={() => setPasswordTarget(null)}
+              className="px-4 py-2 text-xs font-medium border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingPassword}
+              className="px-4 py-2 text-xs font-semibold bg-teal-600 text-white rounded-md hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
+            >
+              {savingPassword ? 'Updating...' : 'Save New Password'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

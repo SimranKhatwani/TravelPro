@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, Eye, Plus, Search } from 'lucide-react';
+import { Building2, Eye, EyeOff, Plus, Search } from 'lucide-react';
 import { platformApi } from '../../services/apiClient.js';
 import { useSuperAdmin } from '../../context/SuperAdminContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
@@ -50,6 +50,7 @@ export default function Tenants() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_ONBOARD);
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Load filtered tenants and available SaaS plans via `platformApi`
@@ -402,14 +403,25 @@ export default function Tenants() {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Initial Admin Password *</label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={form.admin_password}
-                onChange={(e) => setForm({ ...form, admin_password: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-              />
+              <div className="relative">
+                <input
+                  type={showAdminPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={form.admin_password}
+                  onChange={(e) => setForm({ ...form, admin_password: e.target.value })}
+                  className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-md"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowAdminPassword((prev) => !prev)}
+                  aria-label={showAdminPassword ? 'Hide password' : 'Show password'}
+                  title={showAdminPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  {showAdminPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Initial Branch Code *</label>
