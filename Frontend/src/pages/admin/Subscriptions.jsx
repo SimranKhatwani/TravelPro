@@ -7,6 +7,10 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate, formatINR } from '../../utils/formatters.js';
 
+/**
+ * Tenant Admin portal page for viewing the agency's active SaaS subscription,
+ * enabled module entitlements, and billing history, and for cancelling active plans.
+ */
 export default function Subscriptions() {
   const { hasPermission, refreshBootstrap, showToast } = useERP();
   const canManageTenant = hasPermission('administration.manage');
@@ -16,6 +20,7 @@ export default function Subscriptions() {
   const [currentSub, setCurrentSub] = useState(null);
   const [history, setHistory] = useState([]);
 
+  // Fetch current active subscription and historical records via tenant-scoped `api`
   const loadData = async () => {
     setLoading(true);
     setError('');
@@ -37,6 +42,7 @@ export default function Subscriptions() {
     loadData();
   }, []);
 
+  // Cancel active subscription via tenant `api` and refresh bootstrap entitlements
   const handleCancelSub = async (subId) => {
     try {
       await api.patch(`/subscriptions/${subId}/cancel`, {});

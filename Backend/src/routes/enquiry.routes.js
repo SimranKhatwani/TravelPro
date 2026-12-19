@@ -1,3 +1,21 @@
+/**
+ * @file Travel Enquiry and Requirement Line-Item routes.
+ * @module routes/enquiry
+ *
+ * Mount path: `/api/v1/enquiries`
+ *
+ * Global router middlewares:
+ * - `authenticate`: Validates the tenant user's JWT access token.
+ * - `enforceTenantAccess`: Enforces strict tenant isolation.
+ * - `enforceBranchAccess()`: Scopes enquiry access to the user's assigned branch when restricted.
+ *
+ * RBAC permission boundaries (`travel_operations` module):
+ * - Create enquiry (`POST /`): `travel_operations.create`.
+ * - Read (`GET /`, `GET /:id`): `travel_operations.view`.
+ * - Update enquiry, status, or items (`PUT /:id`, `PATCH /:id/status`, `POST /:id/items`,
+ *   `PUT /:id/items/:itemId`): `travel_operations.edit`.
+ * - Delete draft enquiry or item (`DELETE /:id`, `DELETE /:id/items/:itemId`): `travel_operations.delete`.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -21,6 +39,7 @@ const router = Router();
 
 router.use(authenticate, enforceTenantAccess, enforceBranchAccess());
 
+// Create a new customer travel enquiry (`travel_operations.create`)
 router.post(
   '/',
   authorizePermission(MODULES.TRAVEL_OPERATIONS, ACTIONS.CREATE),
@@ -39,6 +58,7 @@ router.post(
   }
 );
 
+// Paginated list of enquiries within tenant and branch scope (`travel_operations.view`)
 router.get(
   '/',
   authorizePermission(MODULES.TRAVEL_OPERATIONS, ACTIONS.VIEW),
@@ -56,6 +76,7 @@ router.get(
   }
 );
 
+// Retrieve a single enquiry with its line items by ObjectId (`id`) (`travel_operations.view`)
 router.get(
   '/:id',
   validateObjectId('id'),
@@ -74,6 +95,7 @@ router.get(
   }
 );
 
+// Append a travel requirement line item to an enquiry (`travel_operations.edit`)
 router.post(
   '/:id/items',
   validateObjectId('id'),
@@ -93,6 +115,7 @@ router.post(
   }
 );
 
+// Update enquiry header details by ObjectId (`id`) (`travel_operations.edit`)
 router.put(
   '/:id',
   validateObjectId('id'),
@@ -113,6 +136,7 @@ router.put(
   }
 );
 
+// Transition enquiry status (`body.status`) (`travel_operations.edit`)
 router.patch(
   '/:id/status',
   validateObjectId('id'),
@@ -133,6 +157,7 @@ router.patch(
   }
 );
 
+// Update a specific enquiry line item (`itemId`) (`travel_operations.edit`)
 router.put(
   '/:id/items/:itemId',
   validateObjectId('id'),
@@ -155,6 +180,7 @@ router.put(
   }
 );
 
+// Remove a line item (`itemId`) from an enquiry (`travel_operations.delete`)
 router.delete(
   '/:id/items/:itemId',
   validateObjectId('id'),
@@ -176,6 +202,7 @@ router.delete(
   }
 );
 
+// Delete a draft enquiry by ObjectId (`id`) (`travel_operations.delete`)
 router.delete(
   '/:id',
   validateObjectId('id'),

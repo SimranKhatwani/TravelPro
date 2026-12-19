@@ -1,3 +1,18 @@
+/**
+ * @file Credit and Debit Adjustment Note routes.
+ * @module routes/adjustmentNote
+ *
+ * Mount path: `/api/v1/adjustment-notes`
+ *
+ * Global router middlewares:
+ * - `authenticate`: Validates the tenant user's JWT access token.
+ * - `enforceTenantAccess`: Enforces strict tenant isolation.
+ * - `enforceBranchAccess()`: Scopes reads and writes to the user's assigned branch when branch-restricted.
+ *
+ * RBAC permission boundaries:
+ * - Create (`POST /`): `sales_purchases.create`.
+ * - List (`GET /`): `sales_purchases.view`.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -10,6 +25,7 @@ const router = Router();
 
 router.use(authenticate, enforceTenantAccess, enforceBranchAccess());
 
+// Issue a new credit or debit adjustment note (`sales_purchases.create` required)
 router.post(
   '/',
   authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.CREATE),
@@ -28,6 +44,7 @@ router.post(
   }
 );
 
+// List adjustment notes within tenant and branch scope (`sales_purchases.view` required)
 router.get(
   '/',
   authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.VIEW),

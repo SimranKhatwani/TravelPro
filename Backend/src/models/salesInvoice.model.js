@@ -1,3 +1,9 @@
+/**
+ * SalesInvoice model (`sales_invoices` collection).
+ * Tenant- and branch-scoped customer tax invoice header linked to `Party` and
+ * optionally `Booking`. Captures GST breakup, TCS (`tcs_rate`/`tcs_amount`),
+ * rounding, `amount_paid`, `credited_amount`, and live `outstanding_amount`.
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 

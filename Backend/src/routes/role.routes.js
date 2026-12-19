@@ -1,3 +1,9 @@
+/**
+ * Role & Permission routes (`/api/v1/roles`).
+ * Module: Administration (RBAC).
+ * Enforces JWT auth and tenant isolation. Separates `Role` CRUD from normalized
+ * `Permission` matrix reads/updates and exposes the centralized 8-module catalog.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';

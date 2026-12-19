@@ -1,3 +1,8 @@
+/**
+ * @file Permission service managing RBAC permission normalization, role-permission CRUD,
+ * and idempotent seeding of default system roles for newly provisioned tenants.
+ */
+
 import {
   DEFAULT_ROLE_DEFINITIONS,
   getPermissionDescriptor,
@@ -8,9 +13,12 @@ import { Role } from '../models/role.model.js';
 import { Permission } from '../models/permission.model.js';
 
 /**
- * Normalize and validate a list of permission inputs (string keys or {module, action} objects).
- * Rejects invalid keys and duplicate keys in the payload.
+ * Normalize and validate a list of permission inputs (string keys or `{ module, action }` objects)
+ * against the canonical permission catalog. Rejects unknown keys and duplicates in the payload
+ * so role permission sets remain deterministic.
+ *
  * @param {Array<string | { permission_key?: string, module?: string, action?: string }>} items
+ * @returns {Array<object>} Deduplicated permission descriptor objects from the catalog.
  */
 export function normalizeAndValidatePermissions(items) {
   if (!Array.isArray(items)) {
@@ -57,10 +65,13 @@ export function normalizeAndValidatePermissions(items) {
 }
 
 /**
- * Verify that a role belongs to the given tenant before any permission operation.
+ * Verify that a role belongs to the given tenant before any permission read or mutation.
+ * Prevents cross-tenant permission tampering via raw role IDs.
+ *
  * @param {string | import('mongoose').Types.ObjectId} roleId
  * @param {string | import('mongoose').Types.ObjectId} tenantId
- * @param {import('mongoose').ClientSession | null} [session]
+ * @param {import('mongoose').ClientSession | null} [session=null]
+ * @returns {Promise<object>} Matching Role document.
  */
 async function assertRoleBelongsToTenant(roleId, tenantId, session = null) {
   const query = Role.findOne({ _id: toObjectId(roleId), tenant_id: toObjectId(tenantId) });
@@ -73,7 +84,12 @@ async function assertRoleBelongsToTenant(roleId, tenantId, session = null) {
 }
 
 /**
- * Fetch all Permission documents for a tenant-owned role.
+ * Fetch all Permission documents assigned to a tenant-owned role, sorted by `permission_key`.
+ *
+ * @param {string | import('mongoose').Types.ObjectId} roleId
+ * @param {string | import('mongoose').Types.ObjectId} tenantId
+ * @param {import('mongoose').ClientSession | null} [session=null]
+ * @returns {Promise<Array<object>>} Permission documents.
  */
 export async function getPermissionsForRole(roleId, tenantId, session = null) {
   await assertRoleBelongsToTenant(roleId, tenantId, session);
@@ -83,7 +99,14 @@ export async function getPermissionsForRole(roleId, tenantId, session = null) {
 }
 
 /**
- * Replace all Permission documents for a role inside a tenant.
+ * Atomically replace all Permission documents for a role inside a tenant.
+ * Clears existing permissions and inserts the validated descriptor set in the same session.
+ *
+ * @param {string | import('mongoose').Types.ObjectId} roleId
+ * @param {string | import('mongoose').Types.ObjectId} tenantId
+ * @param {Array<string | object>} permissionInputs
+ * @param {import('mongoose').ClientSession | null} [session=null]
+ * @returns {Promise<Array<object>>} Newly inserted Permission documents.
  */
 export async function replacePermissionsForRole(
   roleId,
@@ -115,8 +138,13 @@ export async function replacePermissionsForRole(
 }
 
 /**
- * Assign a single Permission document to a tenant-owned role.
- * Rejects duplicates via unique index (role_id + permission_key).
+ * Assign a single Permission document to a tenant-owned role, rejecting duplicates.
+ *
+ * @param {string | import('mongoose').Types.ObjectId} roleId
+ * @param {string | import('mongoose').Types.ObjectId} tenantId
+ * @param {string | object} permissionInput
+ * @param {import('mongoose').ClientSession | null} [session=null]
+ * @returns {Promise<object>} Created Permission document.
  */
 export async function assignPermissionToRole(roleId, tenantId, permissionInput, session = null) {
   const role = await assertRoleBelongsToTenant(roleId, tenantId, session);
@@ -154,7 +182,12 @@ export async function assignPermissionToRole(roleId, tenantId, permissionInput, 
 }
 
 /**
- * Delete all Permission documents belonging to a role.
+ * Delete all Permission documents belonging to a tenant-owned role (used during role deletion).
+ *
+ * @param {string | import('mongoose').Types.ObjectId} roleId
+ * @param {string | import('mongoose').Types.ObjectId} tenantId
+ * @param {import('mongoose').ClientSession | null} [session=null]
+ * @returns {Promise<object>} Mongoose deleteMany result.
  */
 export async function deletePermissionsForRole(roleId, tenantId, session = null) {
   const role = await assertRoleBelongsToTenant(roleId, tenantId, session);
@@ -164,7 +197,13 @@ export async function deletePermissionsForRole(roleId, tenantId, session = null)
 
 /**
  * Idempotently provision default system roles and their Permission documents for a tenant.
- * Re-running this function will never duplicate roles or permissions.
+ * Uses `$setOnInsert` upserts so re-running during onboarding retries or migrations never
+ * duplicates roles or overwrites customized permissions on existing roles.
+ *
+ * @param {string | import('mongoose').Types.ObjectId} tenantId
+ * @param {string | import('mongoose').Types.ObjectId | null} [createdBy=null]
+ * @param {import('mongoose').ClientSession | null} [session=null]
+ * @returns {Promise<Record<string, object>>} Map of `role_name` to provisioned Role document.
  */
 export async function seedDefaultRolesForTenant(tenantId, createdBy = null, session = null) {
   const tid = toObjectId(tenantId);

@@ -1,3 +1,9 @@
+/**
+ * PurchaseBill model (`purchase_bills` collection).
+ * Tenant- and branch-scoped supplier/vendor bill header storing GST breakup
+ * (CGST/SGST intra-state or IGST inter-state), TDS deduction, `net_payable_amount`,
+ * and live payment/debit-note balances. `bill_number` is unique per tenant.
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 

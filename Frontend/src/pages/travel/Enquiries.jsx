@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Travel Enquiries page in the Travel Operations module.
+ * Captures customer travel leads, requirement items, pax counts, and optional budget
+ * criteria (`TOTAL_TRIP` or `PER_PERSON`), manages status transitions, and converts
+ * enquiries directly into formal Quotations.
+ */
 import { useEffect, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Plus, Eye, Pencil, Trash2, ArrowRightLeft } from 'lucide-react';
@@ -16,6 +22,7 @@ const BUDGET_TYPE_OPTIONS = [
   { value: 'PER_PERSON', label: 'Per Person' },
 ];
 
+/** Formats optional estimated budget and budget-type label for table/detail display. */
 function formatBudgetDisplay(estimatedBudget, budgetType) {
   if (estimatedBudget === null || estimatedBudget === undefined || estimatedBudget === '') {
     return null;
@@ -39,6 +46,7 @@ function formatBudgetDisplay(estimatedBudget, budgetType) {
 
 const EMPTY_BUDGET_FILTER = { budget_type: '', min_budget: '', max_budget: '' };
 
+// Allowed enquiry lifecycle transitions enforced in the detail drawer
 const STATUS_TRANSITIONS = {
   new: ['in_progress', 'quoted', 'lost', 'cancelled'],
   in_progress: ['quoted', 'converted', 'lost', 'cancelled'],
@@ -48,6 +56,10 @@ const STATUS_TRANSITIONS = {
   cancelled: [],
 };
 
+/**
+ * Travel Enquiries management view with budget filters, create/edit modals,
+ * requirement item management, and Enquiry -> Quotation conversion workflow.
+ */
 export default function Enquiries() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -103,6 +115,7 @@ export default function Enquiries() {
   const defaultBranchId =
     activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
 
+  /** Fetches paginated enquiries (with branch and budget filters), customers, and staff. */
   const loadEnquiries = async (targetPage = page, activeFilter = budgetFilter) => {
     setLoading(true);
     setError('');
@@ -138,6 +151,7 @@ export default function Enquiries() {
     setPage(1);
   }, [activeBranchId]);
 
+  /** Opens the enquiry creation modal with default travel dates and starter item. */
   const openCreateModal = () => {
     setBudgetError('');
     setForm({
@@ -165,6 +179,7 @@ export default function Enquiries() {
     }
   }, [searchParams]);
 
+  /** Loads full enquiry details and requirement line items into the detail drawer. */
   const openDetails = async (enquiryId) => {
     try {
       const res = await api.get(`/enquiries/${enquiryId}`);
@@ -174,6 +189,10 @@ export default function Enquiries() {
     }
   };
 
+  /**
+   * Validates optional estimated budget (> 0) and required budget type pairing,
+   * then creates a new enquiry or updates an existing open enquiry.
+   */
   const handleSaveEnquiry = async (e) => {
     e.preventDefault();
     const rawBudget = String(form.estimatedBudget ?? '').trim();
@@ -242,6 +261,7 @@ export default function Enquiries() {
     }
   };
 
+  /** Applies an allowed enquiry status transition (`in_progress`, `quoted`, `lost`, etc.). */
   const handleStatusChange = async (enquiryId, status) => {
     try {
       await api.patch(`/enquiries/${enquiryId}/status`, { status });
@@ -253,6 +273,7 @@ export default function Enquiries() {
     }
   };
 
+  /** Appends a service requirement line item to an open enquiry. */
   const handleAddItem = async (e) => {
     e.preventDefault();
     if (!viewEnq) return;
@@ -269,6 +290,7 @@ export default function Enquiries() {
     }
   };
 
+  /** Deletes a service requirement line item from an open enquiry. */
   const handleDeleteItem = async (itemId) => {
     if (!viewEnq) return;
     try {
@@ -280,6 +302,10 @@ export default function Enquiries() {
     }
   };
 
+  /**
+   * Fetches full enquiry items and seeds pricing rows (`cost_price`, `selling_price`, `tax_rate`)
+   * to initiate the Enquiry -> Quotation conversion modal.
+   */
   const openConvertToQuotation = async (row) => {
     try {
       const res = await api.get(`/enquiries/${row.enquiry_id}`);
@@ -304,6 +330,7 @@ export default function Enquiries() {
     }
   };
 
+  /** Posts a new Quotation linked to the source enquiry and navigates to `/quotations`. */
   const handleCreateQuotationFromEnquiry = async (e) => {
     e.preventDefault();
     if (!convertEnq) return;

@@ -8,6 +8,10 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate } from '../../utils/formatters.js';
 
+/**
+ * Tenant Admin portal page for viewing in-app, email, and SMS notifications.
+ * Consumes tenant notification state and read-acknowledgement actions from `useERP`.
+ */
 export function NotificationsPage() {
   const { notifications, unreadCount, refreshNotifications, markNotificationRead, markAllNotificationsRead } = useERP();
   const [loading, setLoading] = useState(false);
@@ -87,6 +91,10 @@ export function NotificationsPage() {
   );
 }
 
+/**
+ * Tenant Admin portal page for inspecting paginated tenant audit logs.
+ * Fetches sanitized financial, RBAC, and operational events via tenant-scoped `api`.
+ */
 export function AuditLogsPage() {
   const [rows, setRows] = useState([]);
   const [pagination, setPagination] = useState(null);
@@ -94,6 +102,7 @@ export function AuditLogsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Load server-paginated audit logs for the current tenant workspace
   const loadLogs = async (targetPage = page) => {
     setLoading(true);
     setError('');

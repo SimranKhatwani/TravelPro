@@ -1,3 +1,9 @@
+/**
+ * Party model (`parties` collection).
+ * Unified tenant-scoped master directory for customers, vendors, suppliers,
+ * agents, and corporate accounts referenced by enquiries, quotations, bookings,
+ * sales invoices, purchase bills, receipts, payments, and commissions.
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 import { phoneSchemaValidator } from '../utils/phone.js';

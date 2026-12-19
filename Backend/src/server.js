@@ -8,6 +8,13 @@ import { closeSocket, initializeSocket } from './realtime/socket.js';
 const PORT = Number(process.env.PORT || 5000);
 const HOST = process.env.HOST || '0.0.0.0';
 
+/**
+ * Bootstrap the TravelPro Backend process:
+ * 1. Validate required environment variables (fail fast in production).
+ * 2. Connect to MongoDB via Mongoose.
+ * 3. Create HTTP server, attach Socket.IO real-time notification transport, and bind PORT.
+ * 4. Register SIGINT/SIGTERM handlers so sockets and MongoDB close cleanly on shutdown.
+ */
 async function startServer() {
   try {
     validateEnvironment();

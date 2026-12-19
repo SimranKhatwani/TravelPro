@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Isolated React context for Platform Super Admin (`/sd`) authentication and notifications.
+ * Uses separate platform token storage (`travelpro_platform_token`) so tenant and platform sessions never collide.
+ */
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   getStoredToken,
@@ -9,6 +13,12 @@ import { generateId } from '../utils/formatters.js';
 
 const SuperAdminContext = createContext(null);
 
+/**
+ * Provides Platform Super Admin authentication state, toast helpers, and login/logout actions.
+ * @param {object} props
+ * @param {React.ReactNode} props.children
+ * @returns {JSX.Element}
+ */
 export function SuperAdminProvider({ children }) {
   const [authLoading, setAuthLoading] = useState(true);
   const [superAdmin, setSuperAdmin] = useState(null);
@@ -26,11 +36,13 @@ export function SuperAdminProvider({ children }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  // Clears only the platform token (`platform = true`) without affecting any open tenant session.
   const clearSessionState = useCallback(() => {
     setStoredToken('', true);
     setSuperAdmin(null);
   }, []);
 
+  // Registers global 401 handler for `platformApi` calls.
   useEffect(() => {
     setPlatformUnauthorizedHandler((msg) => {
       clearSessionState();
@@ -38,6 +50,7 @@ export function SuperAdminProvider({ children }) {
     });
   }, [clearSessionState, showToast]);
 
+  // Restores and verifies `PLATFORM_SUPER_ADMIN` role from sessionStorage on mount.
   useEffect(() => {
     let mounted = true;
     async function restorePlatformSession() {
@@ -114,6 +127,10 @@ export function SuperAdminProvider({ children }) {
   );
 }
 
+/**
+ * Hook to consume `SuperAdminContext` within `SuperAdminProvider`.
+ * @returns {object} Platform Super Admin context value.
+ */
 export function useSuperAdmin() {
   const ctx = useContext(SuperAdminContext);
   if (!ctx) throw new Error('useSuperAdmin must be used within SuperAdminProvider');

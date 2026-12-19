@@ -1,3 +1,26 @@
+/**
+ * @file Platform Super Admin Management routes.
+ * @module routes/platform
+ *
+ * Mount path: `/api/v1/platform` (rate-limited by `createAuthRateLimiter()` in `app.js`).
+ *
+ * Global router middlewares & Super Admin vs Tenant separation:
+ * - `POST /auth/login` is public and verifies Platform Super Admin credentials, issuing a
+ *   `PLATFORM_SUPER_ADMIN` JWT (`scope: 'platform_super_admin'`).
+ * - `router.use(authenticatePlatformAdmin)` protects all subsequent endpoints on this router.
+ *   Tenant-scoped JWTs are explicitly rejected with `403 PLATFORM_ADMIN_REQUIRED`, and no
+ *   tenant or branch isolation middlewares are used because this module operates cross-tenant.
+ *
+ * Capabilities:
+ * - Platform auth session inspection & logout (`/auth/me`, `/auth/logout`)
+ * - SaaS metrics dashboard (`/dashboard`)
+ * - Tenant onboarding, inspection, and status lifecycle (`/tenants/*`)
+ * - Subscription plan catalog CRUD (`/plans/*`)
+ * - Tenant subscription provisioning, activation, and status updates (`/subscriptions/*`)
+ * - Global booking provider catalog CRUD (`/providers/*`)
+ * - Cross-tenant user directory & status moderation (`/users/*`)
+ * - Platform-level audit log inspection (`/audit-logs`)
+ */
 import { Router } from 'express';
 import {
   authenticatePlatformAdmin,
@@ -36,6 +59,7 @@ import { AppError } from '../utils/AppError.js';
 const router = Router();
 
 // ---------- Platform Super Admin Authentication ----------
+// Public Platform Super Admin login; validates credentials and returns a platform-scoped Bearer JWT
 router.post('/auth/login', async (req, res, next) => {
   try {
     const { email, password } = req.body || {};
@@ -72,8 +96,10 @@ router.post('/auth/login', async (req, res, next) => {
   }
 });
 
+// All routes below require Platform Super Admin JWT or `x-platform-admin-key` (tenant JWTs rejected)
 router.use(authenticatePlatformAdmin);
 
+// Return the active Platform Super Admin identity and scope
 router.get('/auth/me', (req, res) => {
   res.status(200).json({
     success: true,
@@ -85,6 +111,7 @@ router.get('/auth/me', (req, res) => {
   });
 });
 
+// Record Super Admin sign-out in platform audit logs
 router.post('/auth/logout', async (req, res, next) => {
   try {
     await recordPlatformAuditLog({
@@ -102,6 +129,7 @@ router.post('/auth/logout', async (req, res, next) => {
 });
 
 // ---------- Platform Dashboard ----------
+// Aggregate cross-tenant SaaS KPIs (tenants, subscriptions, users, revenue)
 router.get('/dashboard', async (req, res, next) => {
   try {
     const data = await getPlatformDashboard();
@@ -112,6 +140,7 @@ router.get('/dashboard', async (req, res, next) => {
 });
 
 // ---------- Platform Tenant Management ----------
+// Paginated list of all platform tenants with search/status query filters
 router.get('/tenants', async (req, res, next) => {
   try {
     const result = await listPlatformTenants(req.query);
@@ -121,6 +150,7 @@ router.get('/tenants', async (req, res, next) => {
   }
 });
 
+// Onboard a new tenant organization along with its initial admin user and setup
 router.post('/tenants', async (req, res, next) => {
   try {
     const data = await onboardPlatformTenant({
@@ -133,6 +163,7 @@ router.post('/tenants', async (req, res, next) => {
   }
 });
 
+// Fetch detailed tenant profile, branches, and subscription summary by ObjectId (`id`)
 router.get('/tenants/:id', validateObjectId('id'), async (req, res, next) => {
   try {
     const data = await getPlatformTenantDetails(req.params.id);
@@ -142,6 +173,7 @@ router.get('/tenants/:id', validateObjectId('id'), async (req, res, next) => {
   }
 });
 
+// Activate, suspend, or update status (`body.status`) for tenant `id`
 router.patch('/tenants/:id/status', validateObjectId('id'), async (req, res, next) => {
   try {
     const data = await updatePlatformTenantStatus({
@@ -156,6 +188,7 @@ router.patch('/tenants/:id/status', validateObjectId('id'), async (req, res, nex
 });
 
 // ---------- Platform Plan Management ----------
+// List SaaS subscription plans (optionally filtered by `query.status`)
 router.get('/plans', async (req, res, next) => {
   try {
     const plans = await listPlans({ status: req.query?.status });
@@ -165,6 +198,7 @@ router.get('/plans', async (req, res, next) => {
   }
 });
 
+// Create a new SaaS subscription plan and record a platform audit entry
 router.post('/plans', async (req, res, next) => {
   try {
     const plan = await createPlan(req.body);
@@ -182,6 +216,7 @@ router.post('/plans', async (req, res, next) => {
   }
 });
 
+// Update SaaS plan pricing, quotas, or feature flags by ObjectId (`id`)
 router.put('/plans/:id', validateObjectId('id'), async (req, res, next) => {
   try {
     const plan = await updatePlan(req.params.id, req.body);
@@ -199,6 +234,7 @@ router.put('/plans/:id', validateObjectId('id'), async (req, res, next) => {
   }
 });
 
+// Toggle or update plan status (`body.status`) by ObjectId (`id`)
 router.patch('/plans/:id/status', validateObjectId('id'), async (req, res, next) => {
   try {
     const plan = await updatePlan(req.params.id, { status: req.body?.status });
@@ -208,6 +244,7 @@ router.patch('/plans/:id/status', validateObjectId('id'), async (req, res, next)
   }
 });
 
+// Delete a SaaS subscription plan by ObjectId (`id`) and log audit event
 router.delete('/plans/:id', validateObjectId('id'), async (req, res, next) => {
   try {
     const result = await deletePlan(req.params.id);
@@ -226,6 +263,7 @@ router.delete('/plans/:id', validateObjectId('id'), async (req, res, next) => {
 });
 
 // ---------- Platform Subscription Management ----------
+// Paginated list of tenant subscriptions across the platform
 router.get('/subscriptions', async (req, res, next) => {
   try {
     const result = await listPlatformSubscriptions(req.query);
@@ -235,6 +273,7 @@ router.get('/subscriptions', async (req, res, next) => {
   }
 });
 
+// Provision a new subscription record for `body.tenant_id`
 router.post('/subscriptions', async (req, res, next) => {
   try {
     const sub = await createSubscriptionForTenant({
@@ -256,6 +295,7 @@ router.post('/subscriptions', async (req, res, next) => {
   }
 });
 
+// Activate a pending subscription (`id`), replacing prior active subscription unless `replace_active === false`
 router.patch('/subscriptions/:id/activate', validateObjectId('id'), async (req, res, next) => {
   try {
     const sub = await activateSubscriptionByPlatformAdmin({
@@ -277,6 +317,7 @@ router.patch('/subscriptions/:id/activate', validateObjectId('id'), async (req, 
   }
 });
 
+// Update subscription status (`body.status`) by ObjectId (`id`)
 router.patch('/subscriptions/:id/status', validateObjectId('id'), async (req, res, next) => {
   try {
     const sub = await updatePlatformSubscriptionStatus({
@@ -291,6 +332,7 @@ router.patch('/subscriptions/:id/status', validateObjectId('id'), async (req, re
 });
 
 // ---------- Platform Global Booking Providers ----------
+// List all global external booking providers (filterable via `query.status`)
 router.get('/providers', async (req, res, next) => {
   try {
     const providers = await listProviders({ status: req.query?.status });
@@ -300,6 +342,7 @@ router.get('/providers', async (req, res, next) => {
   }
 });
 
+// Register a new global booking provider in the platform catalog
 router.post('/providers', async (req, res, next) => {
   try {
     const provider = await createProvider(req.body);
@@ -317,6 +360,7 @@ router.post('/providers', async (req, res, next) => {
   }
 });
 
+// Update global booking provider metadata by ObjectId (`id`)
 router.put('/providers/:id', validateObjectId('id'), async (req, res, next) => {
   try {
     const provider = await updateProvider(req.params.id, req.body);
@@ -326,6 +370,7 @@ router.put('/providers/:id', validateObjectId('id'), async (req, res, next) => {
   }
 });
 
+// Toggle global booking provider status (`body.status`) by ObjectId (`id`)
 router.patch('/providers/:id/status', validateObjectId('id'), async (req, res, next) => {
   try {
     const provider = await updateProvider(req.params.id, { status: req.body?.status });
@@ -335,6 +380,7 @@ router.patch('/providers/:id/status', validateObjectId('id'), async (req, res, n
   }
 });
 
+// Delete a global booking provider by ObjectId (`id`) and log audit event
 router.delete('/providers/:id', validateObjectId('id'), async (req, res, next) => {
   try {
     const result = await deleteProvider(req.params.id);
@@ -353,6 +399,7 @@ router.delete('/providers/:id', validateObjectId('id'), async (req, res, next) =
 });
 
 // ---------- Platform Users Management ----------
+// Paginated cross-tenant user directory with summary counts
 router.get('/users', async (req, res, next) => {
   try {
     const result = await listPlatformUsers(req.query);
@@ -367,6 +414,7 @@ router.get('/users', async (req, res, next) => {
   }
 });
 
+// Suspend or activate any tenant user account (`body.status`) by ObjectId (`id`)
 router.patch('/users/:id/status', validateObjectId('id'), async (req, res, next) => {
   try {
     const data = await updatePlatformUserStatus({
@@ -381,6 +429,7 @@ router.patch('/users/:id/status', validateObjectId('id'), async (req, res, next)
 });
 
 // ---------- Platform Audit Logs ----------
+// Paginated platform-level audit log stream across Super Admin actions
 router.get('/audit-logs', async (req, res, next) => {
   try {
     const result = await listPlatformAuditLogs({ queryParams: req.query });

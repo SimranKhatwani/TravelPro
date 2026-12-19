@@ -1,3 +1,6 @@
+/**
+ * @fileoverview Shell layout for the Platform Super Admin (`/sd/*`) control plane.
+ */
 import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
@@ -19,6 +22,9 @@ import {
 } from 'lucide-react';
 import { useSuperAdmin } from '../context/SuperAdminContext.jsx';
 
+/**
+ * Navigation items for the Platform Super Admin sidebar.
+ */
 const SUPERADMIN_NAV = [
   { label: 'Platform Overview', path: '/sd/dashboard', icon: LayoutDashboard },
   { label: 'Tenants', path: '/sd/tenants', icon: Building2 },
@@ -29,6 +35,12 @@ const SUPERADMIN_NAV = [
   { label: 'Platform Audit Logs', path: '/sd/audit-logs', icon: History },
 ];
 
+/**
+ * Provides responsive collapsible sidebar, header bar, and Super Admin toast stack.
+ * @param {object} props
+ * @param {React.ReactNode} props.children - Active Super Admin page content.
+ * @returns {JSX.Element}
+ */
 export default function SuperAdminLayout({ children }) {
   const navigate = useNavigate();
   const { superAdmin, logout, toasts, dismissToast } = useSuperAdmin();

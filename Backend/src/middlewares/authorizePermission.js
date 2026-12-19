@@ -1,3 +1,10 @@
+/**
+ * @fileoverview Role-Based Access Control (RBAC) middleware factories.
+ * Must run after `authenticate` (which populates `req.permissionSet` and `req.rawPermissionSet`).
+ * Supports two-tier permissions: coarse `module.action` keys and optional 3-segment
+ * `module.submodule.action` keys mapped from `req.baseUrl` and transaction type.
+ */
+
 import { ACTIONS, isValidPermission, MODULES } from '../constants/permissions.js';
 import { AppError } from '../utils/AppError.js';
 
@@ -8,6 +15,14 @@ const TX_TYPE_TO_SUBMODULE = {
   refund: 'refunds',
 };
 
+/**
+ * Infer the RBAC submodule key corresponding to the mounted Express router (`req.baseUrl`).
+ * Returns `null` when the route has no finer-grained submodule mapping.
+ *
+ * @param {import('express').Request} req
+ * @param {string} moduleName
+ * @returns {string | null}
+ */
 function resolveRequestSubmodule(req, moduleName) {
   const base = String(req.baseUrl || '').toLowerCase();
 
@@ -57,6 +72,15 @@ function resolveRequestSubmodule(req, moduleName) {
   return null;
 }
 
+/**
+ * Evaluate submodule-level access when the role defines explicit 3-segment keys (`module.submodule.action`).
+ * Roles with only coarse `module.action` keys are granted access across all submodules of that module.
+ *
+ * @param {import('express').Request} req
+ * @param {string} moduleName
+ * @param {string} actionName
+ * @returns {boolean}
+ */
 function hasSubmoduleAccess(req, moduleName, actionName) {
   const rawSet = req.rawPermissionSet || req.permissionSet;
   const subPrefix = `${moduleName}.`;
@@ -72,13 +96,19 @@ function hasSubmoduleAccess(req, moduleName, actionName) {
   const submod = resolveRequestSubmodule(req, moduleName);
   if (!submod) return true;
 
+  // Submodule permissions collapse create/update/delete/approve into `write` while preserving `view`.
   const requiredAction = actionName === ACTIONS.VIEW ? ACTIONS.VIEW : ACTIONS.WRITE;
   return req.permissionSet.has(`${moduleName}.${submod}.${requiredAction}`);
 }
 
 /**
  * Require the authenticated user's role to hold a specific module + action permission.
+ * Fails fast at route registration time if an invalid permission pair is configured.
  * When submodule-level permissions are configured on the role, also enforces submodule access.
+ *
+ * @param {string} moduleName - Module identifier from `MODULES`.
+ * @param {string} actionName - Action identifier from `ACTIONS`.
+ * @returns {import('express').RequestHandler}
  */
 export function authorizePermission(moduleName, actionName) {
   if (!isValidPermission(moduleName, actionName)) {
@@ -107,7 +137,11 @@ export function authorizePermission(moduleName, actionName) {
 }
 
 /**
- * Require the authenticated user's role to hold at least one of the listed [module, action] pairs.
+ * Require the authenticated user's role to hold at least one of the listed `[module, action]` pairs.
+ * Useful for shared endpoints accessible by multiple functional roles.
+ *
+ * @param {Array<[string, string]>} pairs - Non-empty list of `[moduleName, actionName]` tuples.
+ * @returns {import('express').RequestHandler}
  */
 export function authorizeAnyPermission(pairs) {
   const normalizedPairs = pairs.map(([mod, act]) => {

@@ -1,3 +1,10 @@
+/**
+ * TransactionAllocation model (`transaction_allocations` collection).
+ * Auditable ledger mapping `FinancialTransaction` receipts/payments to `SalesInvoice`
+ * or `PurchaseBill` documents. During refunds, original allocations remain immutable
+ * and explicit negative `refund_reversal` records are inserted; the partial unique index
+ * prevents duplicate reversals for the same refund transaction and parent allocation.
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 

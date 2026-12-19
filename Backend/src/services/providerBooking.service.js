@@ -1,3 +1,8 @@
+/**
+ * @file Provider booking service orchestrating external travel supplier bookings (create, sync,
+ * list, cancel) via decrypted tenant integration credentials and resolved provider adapters.
+ */
+
 import { AppError } from '../utils/AppError.js';
 import { decryptCredentials } from '../utils/crypto.js';
 import { isValidObjectId, toObjectId } from '../utils/objectId.js';
@@ -7,6 +12,18 @@ import { resolveProviderAdapter } from './adapters/providerAdapter.js';
 import { CompanyIntegration } from '../models/companyIntegration.model.js';
 import { ProviderBooking } from '../models/providerBooking.model.js';
 
+/**
+ * Push a local booking to an active external supplier integration.
+ * Prevents duplicate active (`synced`) bookings for the same booking/provider pair, records a
+ * `pending` `ProviderBooking` audit record before calling the adapter, and tracks retry/error
+ * metadata on both the provider booking and the integration if the upstream call fails.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - `{ integration_id, booking_id, service_details }`.
+ * @returns {Promise<object>} Persisted `ProviderBooking` JSON.
+ */
 export async function createExternalProviderBooking({ tenantId, actorUserId, payload = {} }) {
   const { integration_id, booking_id, service_details = {} } = payload;
   if (!isValidObjectId(integration_id) || !isValidObjectId(booking_id)) {
@@ -105,6 +122,17 @@ export async function createExternalProviderBooking({ tenantId, actorUserId, pay
   }
 }
 
+/**
+ * Re-synchronize an existing `ProviderBooking` with the upstream provider.
+ * Polls remote status when `external_reference` already exists; otherwise retries initial
+ * external booking creation (clearing any earlier `simulate_error` flag).
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.providerBookingId - ProviderBooking ID.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @returns {Promise<object>} Updated `ProviderBooking` JSON.
+ */
 export async function syncProviderBooking({ tenantId, providerBookingId, actorUserId }) {
   const record = await ProviderBooking.findOne({
     _id: toObjectId(providerBookingId),
@@ -171,6 +199,15 @@ export async function syncProviderBooking({ tenantId, providerBookingId, actorUs
   }
 }
 
+/**
+ * List external provider booking records for a tenant, optionally filtered by `booking_id`
+ * or `sync_status`.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {object} [params.queryParams={}] - Optional `booking_id` and `sync_status` filters.
+ * @returns {Promise<object[]>} Sorted list of `ProviderBooking` records.
+ */
 export async function listProviderBookings({ tenantId, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (queryParams.booking_id && isValidObjectId(queryParams.booking_id)) {
@@ -185,6 +222,17 @@ export async function listProviderBookings({ tenantId, queryParams = {} }) {
   return items.map((i) => i.toJSON());
 }
 
+/**
+ * Cancel an external provider booking through its configured adapter and mark `sync_status`
+ * as `cancelled`. Rejects bookings that are already cancelled or lack an active integration.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.providerBookingId - ProviderBooking ID.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {string} [params.reason=''] - Optional cancellation reason passed upstream.
+ * @returns {Promise<object>} Updated `ProviderBooking` JSON.
+ */
 export async function cancelExternalProviderBooking({
   tenantId,
   providerBookingId,

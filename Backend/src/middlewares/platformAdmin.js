@@ -1,7 +1,21 @@
+/**
+ * @fileoverview Platform Super Admin authentication and credential helpers.
+ * Isolates cross-tenant SaaS administration routes from tenant-scoped authentication:
+ * supports either a static `x-platform-admin-key` header or a dedicated JWT signed with
+ * `PLATFORM_ADMIN_SECRET` containing `scope: 'platform_super_admin'` and no `tenant_id`.
+ */
+
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { AppError } from '../utils/AppError.js';
 
+/**
+ * Constant-time string comparison to mitigate timing side-channels on API keys and credentials.
+ *
+ * @param {string} [a='']
+ * @param {string} [b='']
+ * @returns {boolean}
+ */
 function safeStringEqual(a = '', b = '') {
   const bufA = Buffer.from(String(a));
   const bufB = Buffer.from(String(b));
@@ -9,6 +23,12 @@ function safeStringEqual(a = '', b = '') {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+/**
+ * Resolve Platform Super Admin configuration from environment variables, falling back to
+ * development defaults only when `NODE_ENV !== 'production'`.
+ *
+ * @returns {{ email: string, password: string, secret: string, apiKey: string }}
+ */
 export function getPlatformAdminConfig() {
   const isProd = process.env.NODE_ENV === 'production';
   return {
@@ -22,6 +42,12 @@ export function getPlatformAdminConfig() {
   };
 }
 
+/**
+ * Issue a signed JWT for an authenticated Platform Super Admin session.
+ *
+ * @param {string} email
+ * @returns {string} Signed JWT token.
+ */
 export function issuePlatformAdminToken(email) {
   const cfg = getPlatformAdminConfig();
   if (!cfg.secret) {
@@ -40,8 +66,13 @@ export function issuePlatformAdminToken(email) {
 }
 
 /**
- * Restrict access strictly to Platform Super Admin callers.
- * Tenant-scoped JWTs are always rejected with 403 PLATFORM_ADMIN_REQUIRED.
+ * Restrict access strictly to Platform Super Admin callers via `x-platform-admin-key` or Bearer JWT.
+ * Tenant-scoped JWTs are always rejected with `403 PLATFORM_ADMIN_REQUIRED`.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {void}
  */
 export function authenticatePlatformAdmin(req, res, next) {
   const cfg = getPlatformAdminConfig();
@@ -113,6 +144,13 @@ export function authenticatePlatformAdmin(req, res, next) {
   return next();
 }
 
+/**
+ * Verify Platform Super Admin login credentials in constant time.
+ *
+ * @param {string} email
+ * @param {string} password
+ * @returns {boolean}
+ */
 export function verifyPlatformAdminCredentials(email, password) {
   const cfg = getPlatformAdminConfig();
   if (!cfg.email || !cfg.password) {

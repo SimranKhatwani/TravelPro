@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Adjustment Notes page in the Sales & Purchases billing module.
+ * Issues Credit Notes against open Sales Invoices (reversing Output GST & AR) and
+ * Debit Notes against open Purchase Bills (reversing Input ITC & AP).
+ */
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
@@ -10,6 +15,10 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
 import { formatDate, formatINR } from '../../utils/formatters.js';
 
+/**
+ * Tabbed Credit/Debit Adjustment Notes view synchronized with `?type=debit_note`.
+ * Filters target invoices/bills to non-draft, non-cancelled documents with open balances.
+ */
 export default function AdjustmentNotes() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { hasPermission, activeBranchId, scopeQuery, showToast } = useERP();
@@ -31,6 +40,7 @@ export default function AdjustmentNotes() {
     reason: '',
   });
 
+  /** Loads adjustment notes for the active type alongside open invoices and bills. */
   const loadData = async (activeType = noteType) => {
     setLoading(true);
     setError('');
@@ -65,11 +75,13 @@ export default function AdjustmentNotes() {
     loadData(noteType);
   }, [noteType, activeBranchId]);
 
+  /** Switches between Credit Note and Debit Note tabs and updates `?type=`. */
   const handleTabSwitch = (nextType) => {
     setNoteType(nextType);
     setSearchParams(nextType === 'debit_note' ? { type: 'debit_note' } : {}, { replace: true });
   };
 
+  /** Posts a new Credit or Debit Note with taxable subtotal and GST rate against its target doc. */
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {

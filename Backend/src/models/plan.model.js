@@ -1,3 +1,9 @@
+/**
+ * Plan model (`plans` collection).
+ * Global SaaS subscription catalog managed exclusively by Platform Super Admins.
+ * Defines pricing, billing cycle, branch/user quotas (`user_limit: null` = unlimited),
+ * and feature keys referenced by tenant `Subscription` records.
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 

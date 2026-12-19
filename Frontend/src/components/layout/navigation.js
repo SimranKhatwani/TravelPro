@@ -1,3 +1,6 @@
+/**
+ * @fileoverview Central navigation registry mapping TravelPro's 8 modules to routes and RBAC permissions.
+ */
 import {
   LayoutDashboard,
   Compass,
@@ -153,6 +156,9 @@ export const NAV_GROUPS = [
   },
 ];
 
+/**
+ * Flattened list of all navigation items with parent group labels for global topbar search.
+ */
 export const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) =>
   g.items.map((item) => ({ ...item, group: g.label }))
 );

@@ -1,3 +1,22 @@
+/**
+ * @file Travel Booking lifecycle routes.
+ * @module routes/booking
+ *
+ * Mount path: `/api/v1/bookings`
+ *
+ * Global router middlewares:
+ * - `authenticate`: Validates the tenant user's JWT access token.
+ * - `enforceTenantAccess`: Enforces strict tenant isolation.
+ * - `enforceBranchAccess()`: Restricts branch-scoped users to bookings within their branch.
+ *
+ * RBAC permission boundaries & subscription gates:
+ * - Create booking (`POST /`): Requires `travel_operations.create` and `requireActiveSubscription`.
+ * - Read booking / history (`GET /`, `GET /:id`, `GET /:id/history`): `travel_operations.view`.
+ * - Read booking payments (`GET /:id/payments`): `financial_management.view`.
+ * - Mutate status, services, and passengers (`PATCH /:id/status`, `POST /:id/services`,
+ *   `PATCH /:id/services/:serviceId/status`, `POST /:id/passengers`, `DELETE /:id/passengers/:passengerId`):
+ *   `travel_operations.edit`.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -23,6 +42,7 @@ const router = Router();
 
 router.use(authenticate, enforceTenantAccess, enforceBranchAccess());
 
+// Create a travel booking (`travel_operations.create` + active subscription required)
 router.post(
   '/',
   authorizePermission(MODULES.TRAVEL_OPERATIONS, ACTIONS.CREATE),
@@ -42,6 +62,7 @@ router.post(
   }
 );
 
+// Paginated list of bookings within tenant and branch scope (`travel_operations.view`)
 router.get(
   '/',
   authorizePermission(MODULES.TRAVEL_OPERATIONS, ACTIONS.VIEW),
@@ -59,6 +80,7 @@ router.get(
   }
 );
 
+// Retrieve full booking details, services, and passengers by ObjectId (`id`)
 router.get(
   '/:id',
   validateObjectId('id'),
@@ -77,6 +99,7 @@ router.get(
   }
 );
 
+// List payment records linked to a booking (`financial_management.view` required)
 router.get(
   '/:id/payments',
   validateObjectId('id'),
@@ -95,6 +118,7 @@ router.get(
   }
 );
 
+// Retrieve chronological status/audit history for a booking (`travel_operations.view`)
 router.get(
   '/:id/history',
   validateObjectId('id'),
@@ -113,6 +137,7 @@ router.get(
   }
 );
 
+// Transition booking workflow status with optional `body.remark` (`travel_operations.edit`)
 router.patch(
   '/:id/status',
   validateObjectId('id'),
@@ -134,6 +159,7 @@ router.patch(
   }
 );
 
+// Append a travel service line item (flight, hotel, visa, etc.) to a booking (`travel_operations.edit`)
 router.post(
   '/:id/services',
   validateObjectId('id'),
@@ -154,6 +180,7 @@ router.post(
   }
 );
 
+// Update fulfillment status (`body.service_status`) of a booking service (`serviceId`)
 router.patch(
   '/:id/services/:serviceId/status',
   validateObjectId('id'),
@@ -176,6 +203,7 @@ router.patch(
   }
 );
 
+// Attach a passenger record to an existing booking (`travel_operations.edit`)
 router.post(
   '/:id/passengers',
   validateObjectId('id'),
@@ -195,6 +223,7 @@ router.post(
   }
 );
 
+// Detach a passenger (`passengerId`) from a booking (`travel_operations.edit`)
 router.delete(
   '/:id/passengers/:passengerId',
   validateObjectId('id'),

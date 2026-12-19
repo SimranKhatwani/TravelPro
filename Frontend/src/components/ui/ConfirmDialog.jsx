@@ -1,7 +1,25 @@
+/**
+ * @fileoverview Reusable confirmation modal with optional mandatory reason input for destructive or audit actions.
+ */
 import { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import Modal from './Modal.jsx';
 
+/**
+ * Displays a confirmation dialog before executing irreversible or audited operations.
+ * @param {object} props
+ * @param {boolean} props.open - Controls modal visibility.
+ * @param {Function} props.onClose - Callback invoked on cancel/dismiss.
+ * @param {Function} props.onConfirm - Callback invoked with trimmed reason string on confirmation.
+ * @param {string} [props.title='Confirm Action']
+ * @param {string} [props.message='Are you sure you want to proceed?']
+ * @param {string} [props.confirmLabel='Confirm']
+ * @param {'danger'|'primary'} [props.confirmVariant='danger']
+ * @param {boolean} [props.requireReason=false] - Requires non-empty reason text before confirming.
+ * @param {string} [props.reasonLabel='Reason']
+ * @param {string} [props.reasonPlaceholder='Enter reason...']
+ * @returns {JSX.Element}
+ */
 export default function ConfirmDialog({
   open,
   onClose,

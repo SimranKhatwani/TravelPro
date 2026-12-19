@@ -4,6 +4,20 @@ import { TRAVEL_SERVICE_TYPES } from './enquiryItem.model.js';
 
 const { Schema } = mongoose;
 
+/**
+ * Booking Service line item model (`booking_services` collection).
+ *
+ * Domain role: Represents an individual bookable travel component (Flight, Hotel, Visa, etc.)
+ * within a `Booking`, tracking supplier cost, customer selling price, tax snapshot, and fulfillment status.
+ *
+ * References:
+ * - Child of `booking_id` (`Booking`), scoped by `tenant_id` (`Tenant`).
+ * - Optional links to `quotation_item_id` (`QuotationItem`) and `supplier_party_id` (`Party`).
+ *
+ * Isolation & constraints:
+ * - Multi-tenant isolated via `tenant_id`.
+ * - Compound indexes support filtering booking services by status and reconciling supplier payables.
+ */
 const bookingServiceSchema = createEntitySchema(
   {
     tenant_id: {
@@ -99,6 +113,7 @@ const bookingServiceSchema = createEntitySchema(
   { pk: 'booking_service_id', collection: 'booking_services' }
 );
 
+// Optimize booking line-item status lookups and supplier-level service queries per tenant
 bookingServiceSchema.index({ tenant_id: 1, booking_id: 1, service_status: 1 });
 bookingServiceSchema.index({ tenant_id: 1, supplier_party_id: 1 });
 

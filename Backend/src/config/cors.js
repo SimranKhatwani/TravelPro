@@ -1,3 +1,7 @@
+/**
+ * Origin whitelist builder combining local dev URLs, deployed production Vercel origin,
+ * and optional comma-separated overrides from CORS_ORIGIN / *_URL env variables.
+ */
 const DEFAULT_DEPLOYED_ORIGINS = ['https://travel-pro-flax.vercel.app'];
 const DEFAULT_LOCAL_ORIGINS = [
   'http://localhost:3000',
@@ -16,6 +20,10 @@ function toOrigin(raw) {
   }
 }
 
+/**
+ * Resolve the complete Set of allowed browser origins for Express CORS and Socket.IO.
+ * @returns {Set<string>}
+ */
 export function resolveAllowedOrigins() {
   const envOrigins = [
     process.env.CORS_ORIGIN,

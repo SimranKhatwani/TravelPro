@@ -1,6 +1,31 @@
+/**
+ * @fileoverview Responsive data table supporting client-side search/filter/sort, mobile card rendering,
+ * and both client-side and server-side pagination.
+ */
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Search, ArrowUpDown, Loader2 } from 'lucide-react';
 
+/**
+ * Reusable tabular data grid with toolbar filters, sortable columns, and responsive mobile card layout.
+ * @param {object} props
+ * @param {Array<object>} [props.data=[]] - Row objects to display.
+ * @param {Array<object>} [props.columns=[]] - Column definitions (`key`, `header`, `sortable`, `align`, `render`).
+ * @param {boolean} [props.loading=false] - Shows loading spinner instead of rows/empty state.
+ * @param {string} [props.searchPlaceholder='Search records...']
+ * @param {string[]} [props.searchKeys=[]] - Object keys searched client-side; defaults to all row keys.
+ * @param {Array<object>} [props.filters=[]] - Dropdown filter configs (`key`, `label`, `options`).
+ * @param {number[]} [props.pageSizeOptions=[10, 25, 50]]
+ * @param {number} [props.defaultPageSize=10]
+ * @param {string} [props.emptyTitle='No records found']
+ * @param {string} [props.emptyDescription]
+ * @param {React.ReactNode} [props.emptyAction=null]
+ * @param {React.ReactNode} [props.toolbarExtra=null]
+ * @param {object|null} [props.serverPagination=null] - Optional `{ page, total, limit, total_pages, onPageChange }`.
+ * @param {string|null} [props.rowKey=null] - Row property used as React key.
+ * @param {boolean} [props.compact=false]
+ * @param {boolean} [props.noHorizontalScroll=false]
+ * @returns {JSX.Element}
+ */
 export default function DataTable({
   data = [],
   columns = [],

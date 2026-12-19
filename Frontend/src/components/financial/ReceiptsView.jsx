@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Financial Management view for booking payment receipts (with PDF download/print)
+ * and direct customer receipt / advance ledger entries.
+ */
 import { useEffect, useState } from 'react';
 import { FileDown, Plus, Printer } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
@@ -8,6 +12,13 @@ import StatusLabel from '../ui/StatusLabel.jsx';
 import { ErrorState } from '../ui/StateBanner.jsx';
 import { PAYMENT_MODES, formatDate, formatINR } from '../../utils/formatters.js';
 
+/**
+ * Manages customer payment receipts, PDF receipt downloads/printing, and invoice-allocated receipts.
+ * @param {object} props
+ * @param {boolean} [props.openNew=false] - Auto-opens the receipt modal when triggered via Quick Create.
+ * @param {Function} [props.onConsumeNew] - Callback invoked after consuming `openNew`.
+ * @returns {JSX.Element}
+ */
 export default function ReceiptsView({ openNew = false, onConsumeNew }) {
   const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
   const canCreate = hasPermission('financial_management.create');
@@ -39,6 +50,7 @@ export default function ReceiptsView({ openNew = false, onConsumeNew }) {
   const defaultBranchId =
     activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
 
+  // Loads booking payments, receipt/advance transactions, customer parties, open invoices, and cash/bank accounts.
   const loadData = async () => {
     setLoading(true);
     setError('');
@@ -79,6 +91,7 @@ export default function ReceiptsView({ openNew = false, onConsumeNew }) {
     }
   }, [openNew]);
 
+  // Posts a direct customer receipt or advance, optionally allocating the amount to an open SalesInvoice.
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);

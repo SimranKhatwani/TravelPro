@@ -1,3 +1,8 @@
+/**
+ * @file Purchase bill service handling vendor bill creation, draft updates/deletion,
+ * GST (CGST+SGST vs IGST) and TDS calculation, balanced Purchase journal posting, and PDF generation.
+ */
+
 import { AppError } from '../utils/AppError.js';
 import { buildDateRangeFilter } from '../utils/financialYear.js';
 import { round2 } from '../utils/numbers.js';
@@ -18,6 +23,16 @@ import { Tenant } from '../models/tenant.model.js';
 import { PurchaseBill } from '../models/purchaseBill.model.js';
 import { PurchaseBillItem } from '../models/purchaseBillItem.model.js';
 
+/**
+ * Build and post a balanced double-entry Purchase journal for a posted `PurchaseBill`.
+ * Debits Travel Service Cost (`5001`, taxable + round-off) and Input GST ITC (`1103` when > 0),
+ * and credits Vendor Payable (`2001`, net payable after TDS) and TDS Payable (`2005` when > 0).
+ *
+ * @param {object} bill - Persisted `PurchaseBill` document.
+ * @param {string} actorUserId - Acting user ID.
+ * @param {import('mongoose').ClientSession | null} session - Active transaction session.
+ * @returns {Promise<object>} Result from `createAndPostSystemJournal`.
+ */
 async function postPurchaseBillJournal(bill, actorUserId, session) {
   const taxable = round2(Number(bill.taxable_amount || 0) + Number(bill.round_off || 0));
   const gst = round2(bill.total_tax || 0);
@@ -70,6 +85,19 @@ async function postPurchaseBillJournal(bill, actorUserId, session) {
   });
 }
 
+/**
+ * Create a new vendor `PurchaseBill` (draft or posted) inside a database transaction.
+ * Computes line-level and document-level GST (intra-state CGST+SGST vs inter-state IGST) and
+ * TDS deduction (`net_payable_after_tds`), persists `PurchaseBillItem` rows, and posts the
+ * Purchase journal immediately when created in `posted` status.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Vendor, booking, items, place of supply, TDS rate, and status.
+ * @returns {Promise<object>} Created bill JSON with `items` and posted `journal` (null if draft).
+ */
 export async function createPurchaseBill({
   tenantId,
   branchScope,
@@ -198,6 +226,15 @@ export async function createPurchaseBill({
   });
 }
 
+/**
+ * List purchase bills for a tenant with branch, status, vendor (`party_id`), and date-range filters.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {object} [params.queryParams={}] - Pagination, filter, and sort options.
+ * @returns {Promise<{ items: object[], pagination: object }>} Paginated bills.
+ */
 export async function listPurchaseBills({ tenantId, branchScope, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (branchScope) filter.branch_id = toObjectId(branchScope);
@@ -226,6 +263,15 @@ export async function listPurchaseBills({ tenantId, branchScope, queryParams = {
   };
 }
 
+/**
+ * Fetch a single purchase bill and its line items within tenant and branch scope.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.billId - PurchaseBill ID.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @returns {Promise<object>} Purchase bill JSON with `items`.
+ */
 export async function getPurchaseBillById({ tenantId, billId, branchScope }) {
   const bill = await PurchaseBill.findOne({
     _id: toObjectId(billId),
@@ -243,6 +289,18 @@ export async function getPurchaseBillById({ tenantId, billId, branchScope }) {
   return { ...bill.toJSON(), items: items.map((i) => i.toJSON()) };
 }
 
+/**
+ * Update a `draft` purchase bill inside a transaction, recalculating GST and TDS totals and
+ * replacing line items. Posted bills are immutable and must be adjusted via debit/credit notes.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.billId - PurchaseBill ID.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Fields and/or replacement `items` to update.
+ * @returns {Promise<object>} Updated draft bill JSON with `items`.
+ */
 export async function updateDraftPurchaseBill({
   tenantId,
   billId,
@@ -385,6 +443,17 @@ export async function updateDraftPurchaseBill({
   });
 }
 
+/**
+ * Finalize and post a `draft` purchase bill inside a transaction.
+ * Sets `outstanding_amount` to `net_payable_amount` and posts the balanced Purchase journal entry.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.billId - Draft PurchaseBill ID.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @returns {Promise<object>} Posted bill JSON with `items` and `journal`.
+ */
 export async function issueDraftPurchaseBill({
   tenantId,
   billId,
@@ -437,6 +506,15 @@ export async function issueDraftPurchaseBill({
   });
 }
 
+/**
+ * Generate a downloadable PDF representation of a purchase bill.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.billId - PurchaseBill ID.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @returns {Promise<{ buffer: Buffer, filename: string }>} PDF buffer and filename.
+ */
 export async function buildPurchaseBillPdf({ tenantId, billId, branchScope }) {
   const bill = await getPurchaseBillById({ tenantId, billId, branchScope });
   const [tenant, branch, party] = await Promise.all([
@@ -459,6 +537,17 @@ export async function buildPurchaseBillPdf({ tenantId, billId, branchScope }) {
   };
 }
 
+/**
+ * Permanently delete an unposted `draft` purchase bill and its line items inside a transaction.
+ * Rejects bills that are posted, have payments recorded, or already link to a journal entry.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.billId - Draft PurchaseBill ID.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @returns {Promise<{ deleted: boolean, bill_id: string }>} Deletion confirmation.
+ */
 export async function deleteDraftPurchaseBill({ tenantId, billId, branchScope, actorUserId }) {
   const tid = toObjectId(tenantId);
   const bid = toObjectId(billId);

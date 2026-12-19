@@ -1,3 +1,6 @@
+/**
+ * @fileoverview Platform Super Admin (`/sd/*`) route tree and authentication shell.
+ */
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { SuperAdminProvider, useSuperAdmin } from '../context/SuperAdminContext.jsx';
 import SuperAdminLayout from '../layouts/SuperAdminLayout.jsx';
@@ -11,6 +14,10 @@ import Subscriptions from '../pages/superadmin/Subscriptions.jsx';
 import Providers from '../pages/superadmin/Providers.jsx';
 import AuditLogs from '../pages/superadmin/AuditLogs.jsx';
 
+/**
+ * Guards `/sd/*` routes behind the isolated `SuperAdminContext` session.
+ * @returns {JSX.Element}
+ */
 function SuperAdminShell() {
   const { authLoading, isAuthenticated } = useSuperAdmin();
 
@@ -52,6 +59,10 @@ function SuperAdminShell() {
   );
 }
 
+/**
+ * Platform Super Admin routes wrapped in `SuperAdminProvider` for separate session & token storage.
+ * @returns {JSX.Element}
+ */
 export default function SuperAdminRoutes() {
   return (
     <SuperAdminProvider>

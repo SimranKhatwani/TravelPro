@@ -1,3 +1,9 @@
+/**
+ * Setting model (`settings` collection).
+ * One-per-tenant configuration document (`{ tenant_id }` unique index) storing
+ * active financial year, origin state code (for GST intra/inter-state rules),
+ * GST/TCS toggles and thresholds, and document numbering prefixes.
+ */
 import mongoose from 'mongoose';
 import { getCurrentFinancialYear } from '../utils/financialYear.js';
 import { createEntitySchema } from '../utils/schemaHelper.js';

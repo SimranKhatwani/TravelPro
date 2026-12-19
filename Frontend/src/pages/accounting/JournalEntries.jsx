@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Double-Entry Journal Entries page in the Accounting & Taxation module.
+ * Supports viewing immutable journals, creating balanced manual vouchers (draft or posted),
+ * posting drafts, and issuing equal-and-opposite reversal entries.
+ */
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus, Eye, RotateCcw, CheckCircle2 } from 'lucide-react';
@@ -11,6 +16,10 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
 import { formatDate, formatINR, round2, toISODate } from '../../utils/formatters.js';
 
+/**
+ * Journal Entries ledger view with server-side pagination, balanced line validation,
+ * draft posting, and formal journal reversal confirmation.
+ */
 export default function JournalEntries() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
@@ -44,6 +53,7 @@ export default function JournalEntries() {
     ],
   });
 
+  /** Loads paginated journal entries and Chart of Accounts options for manual entry lines. */
   const loadData = async (targetPage = page) => {
     setLoading(true);
     setError('');
@@ -85,10 +95,12 @@ export default function JournalEntries() {
     }
   }, [searchParams]);
 
+  // Compute live debit/credit totals and enforce double-entry balance within ₹0.01
   const totalDr = round2(form.lines.reduce((s, l) => s + Number(l.debit_amount || 0), 0));
   const totalCr = round2(form.lines.reduce((s, l) => s + Number(l.credit_amount || 0), 0));
   const isBalanced = Math.abs(totalDr - totalCr) <= 0.01 && totalDr > 0;
 
+  /** Creates a manual journal entry as either a draft or immediately posted voucher. */
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -116,6 +128,7 @@ export default function JournalEntries() {
     }
   };
 
+  /** Fetches full journal header and line items for the detail inspection modal. */
   const openDetail = async (id) => {
     try {
       const res = await api.get(`/journal-entries/${id}`);
@@ -125,6 +138,7 @@ export default function JournalEntries() {
     }
   };
 
+  /** Posts an existing draft journal entry into the immutable general ledger. */
   const handlePostDraft = async (id) => {
     try {
       await api.post(`/journal-entries/${id}/post`, {});

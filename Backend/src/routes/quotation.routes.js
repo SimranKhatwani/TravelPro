@@ -1,3 +1,10 @@
+/**
+ * Quotation routes (`/api/v1/quotations`).
+ * Module: Travel Operations.
+ * Enforces JWT auth, tenant isolation, and branch scoping.
+ * Supports draft CRUD, PDF export (`/:id/pdf`), revision creation, approval status
+ * transitions, and atomic conversion into a confirmed `Booking`.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';

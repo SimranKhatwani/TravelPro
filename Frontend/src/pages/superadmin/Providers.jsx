@@ -18,6 +18,10 @@ const EMPTY_PROVIDER = {
   status: 'active',
 };
 
+/**
+ * Platform Super Admin (`/sd`) page for managing the global booking provider catalog.
+ * Registers GDS networks, travel suppliers, and sandbox adapters via `platformApi`.
+ */
 export default function Providers() {
   const { showToast } = useSuperAdmin();
   const [providers, setProviders] = useState([]);
@@ -27,6 +31,7 @@ export default function Providers() {
   const [form, setForm] = useState(EMPTY_PROVIDER);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  // Fetch global provider catalog via `platformApi`
   const loadProviders = async () => {
     setLoading(true);
     setError('');
@@ -44,6 +49,7 @@ export default function Providers() {
     loadProviders();
   }, []);
 
+  // Parse comma-separated `supported_services` and create/update provider via `platformApi`
   const handleSave = async (e) => {
     e.preventDefault();
     try {
@@ -68,6 +74,7 @@ export default function Providers() {
     }
   };
 
+  // Enable or disable a global booking provider across the platform
   const handleToggleStatus = async (provider) => {
     const next = provider.status === 'active' ? 'inactive' : 'active';
     try {
@@ -79,6 +86,7 @@ export default function Providers() {
     }
   };
 
+  // Delete an unlinked global provider via `platformApi`
   const handleDeleteProvider = async () => {
     if (!deleteTarget?.provider_id) return;
     try {

@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Travel & Client Documents Vault page in the Travel Operations module.
+ * Groups passenger/booking documents collectively by booking, supports single and batch
+ * multipart uploads to MongoDB GridFS, live authenticated Blob image/PDF previews,
+ * metadata editing/re-upload, verification status updates, and file downloads.
+ */
 import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -50,11 +56,16 @@ function formatBytes(bytes) {
   return `${(n / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+/**
+ * Renders an authenticated GridFS image thumbnail via Blob URL (revoked on unmount)
+ * or a clickable file-type tile for PDFs and non-image documents.
+ */
 function DocumentPreviewThumb({ doc, onClick }) {
   const isImage = String(doc?.mime_type || '').startsWith('image/');
   const [thumbUrl, setThumbUrl] = useState('');
   const [failed, setFailed] = useState(false);
 
+  // Fetch authenticated Blob URL for the full-size image/PDF preview modal and revoke on cleanup
   useEffect(() => {
     if (!isImage || !doc?.document_id || doc.storage_provider === 'external') return undefined;
     let active = true;
@@ -115,6 +126,10 @@ function DocumentPreviewThumb({ doc, onClick }) {
   );
 }
 
+/**
+ * Travel Documents Vault component managing GridFS multi-document upload,
+ * collective booking grouping, Blob preview modal, and edit/re-upload workflows.
+ */
 export default function TravelDocuments() {
   const { hasPermission, activeBranchId, scopeQuery, showToast } = useERP();
   const canCreate = hasPermission('travel_operations.create');
@@ -162,6 +177,7 @@ export default function TravelDocuments() {
 
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  /** Loads travel documents (branch-scoped) and bookings for upload/grouping association. */
   const loadData = async () => {
     setLoading(true);
     setError('');
@@ -183,11 +199,12 @@ export default function TravelDocuments() {
     }
   };
 
+  // Fetch authenticated Blob URL for the full-size image/PDF preview modal and revoke on cleanup
   useEffect(() => {
     loadData();
   }, [activeBranchId]);
 
-  // Collective grouping by Client + Booking
+  // Group individual document records by booking/client for the collective vault table
   const collectiveGroups = useMemo(() => {
     const map = new Map();
     for (const doc of rows) {
@@ -248,6 +265,7 @@ export default function TravelDocuments() {
     [collectiveGroups, activeGroupBookingId]
   );
 
+  // Fetch authenticated Blob URL for the full-size image/PDF preview modal and revoke on cleanup
   useEffect(() => {
     if (!previewDoc?.document_id) {
       setPreviewBlobUrl('');
@@ -279,12 +297,14 @@ export default function TravelDocuments() {
     };
   }, [previewDoc?.document_id, previewDoc?.storage_key]);
 
+  // Fetch authenticated Blob URL for the full-size image/PDF preview modal and revoke on cleanup
   useEffect(() => {
     return () => {
       if (editLocalPreviewUrl) URL.revokeObjectURL(editLocalPreviewUrl);
     };
   }, [editLocalPreviewUrl]);
 
+  /** Opens the upload modal pre-targeted to a specific booking (or first available). */
   const openUploadModal = (bookingId = '') => {
     setForm({
       booking_id: bookingId || bookings[0]?.booking_id || '',
@@ -297,6 +317,10 @@ export default function TravelDocuments() {
     setFormOpen(true);
   };
 
+  /**
+   * Uploads one file (`POST /travel-documents`) or multiple files (`POST /travel-documents/batch`)
+   * via FormData into MongoDB GridFS, then opens that booking's collective vault modal.
+   */
   const handleUpload = async (e) => {
     e.preventDefault();
     if (!form.files.length || !form.booking_id) {
@@ -334,6 +358,7 @@ export default function TravelDocuments() {
     }
   };
 
+  /** Populates the edit/re-upload modal for an existing document and clears prior local previews. */
   const openEditModal = (doc) => {
     if (editLocalPreviewUrl) {
       URL.revokeObjectURL(editLocalPreviewUrl);
@@ -351,6 +376,7 @@ export default function TravelDocuments() {
     });
   };
 
+  /** Submits multipart metadata updates and optional replacement file to GridFS (`PUT /travel-documents/:id`). */
   const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editDoc) return;
@@ -393,6 +419,7 @@ export default function TravelDocuments() {
     }
   };
 
+  /** Marks a pending travel document as `verified` via `PATCH .../status`. */
   const handleVerify = async (docId) => {
     try {
       await api.patch(`/travel-documents/${docId}/status`, { status: 'verified' });

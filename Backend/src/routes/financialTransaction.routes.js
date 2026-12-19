@@ -1,3 +1,20 @@
+/**
+ * @file Financial Transaction Ledger routes.
+ * @module routes/financialTransaction
+ *
+ * Mount path: `/api/v1/transactions`
+ *
+ * Global router middlewares:
+ * - `authenticate`: Validates the tenant user's JWT access token.
+ * - `enforceTenantAccess`: Enforces strict tenant isolation.
+ * - `enforceBranchAccess()`: Applies branch-level scoping to queries, inserts, and guard checks.
+ *
+ * RBAC permission boundaries (`financial_management` module):
+ * - Read summary & list (`GET /summary`, `GET /`): `financial_management.view`.
+ * - Create receipt/payment/expense transaction (`POST /`): `financial_management.create`.
+ * - Delete (`DELETE /:id`): Checks `financial_management.delete`, tenant/branch ownership, and
+ *   always rejects deletion (`403 FINANCIAL_RECORD_IMMUTABLE`) to preserve ledger immutability.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -18,6 +35,7 @@ const router = Router();
 
 router.use(authenticate, enforceTenantAccess, enforceBranchAccess());
 
+// Aggregated cashflow/transaction summary within tenant & branch scope (registered before `/:id`)
 router.get(
   '/summary',
   authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.VIEW),
@@ -35,6 +53,7 @@ router.get(
   }
 );
 
+// Record a financial transaction (receipt, payout, expense, or refund) (`financial_management.create`)
 router.post(
   '/',
   authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.CREATE),
@@ -53,6 +72,7 @@ router.post(
   }
 );
 
+// Paginated list of financial transactions (`financial_management.view`)
 router.get(
   '/',
   authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.VIEW),
@@ -70,6 +90,7 @@ router.get(
   }
 );
 
+// Immutability guard: verifies record & branch ownership, then rejects deletion with 403
 router.delete(
   '/:id',
   validateObjectId('id'),

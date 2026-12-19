@@ -63,6 +63,10 @@ export async function closeSocket() {
   });
 }
 
+/**
+ * Enforce strict tenant, module-permission, branch, and optional user targeting
+ * before delivering any real-time notification event to a connected client socket.
+ */
 function canSocketReceiveNotification(socketAuth, notif) {
   if (!socketAuth || !notif) return false;
   if (String(socketAuth.tenantId) !== String(notif.tenant_id)) return false;
@@ -76,6 +80,10 @@ function canSocketReceiveNotification(socketAuth, notif) {
   return true;
 }
 
+/**
+ * Broadcast a newly created notification only to authorized tenant sockets whose
+ * assigned role permissions include the notification's target module and branch.
+ */
 export async function emitNotificationNew(notif) {
   if (!io || !notif?.tenant_id) return;
   try {
@@ -90,6 +98,9 @@ export async function emitNotificationNew(notif) {
   }
 }
 
+/**
+ * Notify eligible sockets that a specific notification was marked as read.
+ */
 export async function emitNotificationRead(notif) {
   if (!io || !notif?.tenant_id) return;
   try {
@@ -107,6 +118,10 @@ export async function emitNotificationRead(notif) {
   }
 }
 
+/**
+ * Sync bulk "mark all as read" state across open tabs for the acting user or
+ * users sharing the acknowledged modules within the tenant.
+ */
 export async function emitNotificationsReadAll({ tenantId, userId, allowedModules = [] }) {
   if (!io || !tenantId) return;
   try {

@@ -1,3 +1,8 @@
+/**
+ * @file Platform Super Admin service for cross-tenant analytics, tenant onboarding and lifecycle
+ * management, subscription activation/overrides, and global user status administration.
+ */
+
 import { AppError } from '../utils/AppError.js';
 import { isValidObjectId, toObjectId } from '../utils/objectId.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
@@ -20,6 +25,13 @@ import { Subscription } from '../models/subscription.model.js';
 import { Tenant } from '../models/tenant.model.js';
 import { User } from '../models/user.model.js';
 
+/**
+ * Aggregate cross-tenant KPIs for the Platform Super Admin dashboard: tenant statuses,
+ * subscription states (checking `end_date` for real-time expiry), plan/provider counts,
+ * 12-month registration growth, and recent audit activity.
+ *
+ * @returns {Promise<object>} Platform-wide summary metrics and recent activity lists.
+ */
 export async function getPlatformDashboard() {
   const [
     totalTenants,
@@ -103,6 +115,13 @@ export async function getPlatformDashboard() {
   };
 }
 
+/**
+ * List all tenants on the platform with branch counts, user counts, and each tenant's
+ * current active (or latest) subscription.
+ *
+ * @param {object} [queryParams={}] - Optional `status`, `search`, and pagination/sort params.
+ * @returns {Promise<{ items: object[], pagination: object }>} Paginated tenant directory.
+ */
 export async function listPlatformTenants(queryParams = {}) {
   const filter = {};
   if (queryParams.status && ['active', 'inactive', 'suspended'].includes(queryParams.status)) {
@@ -170,6 +189,13 @@ export async function listPlatformTenants(queryParams = {}) {
   };
 }
 
+/**
+ * Retrieve full platform-level details for a single tenant including its branches,
+ * subscription history, and user count.
+ *
+ * @param {string} tenantId - Target tenant ObjectId string.
+ * @returns {Promise<{ tenant: object, branches: object[], subscriptions: object[], user_count: number }>}
+ */
 export async function getPlatformTenantDetails(tenantId) {
   if (!isValidObjectId(tenantId)) {
     throw new AppError('Invalid tenant_id format', 400, 'INVALID_OBJECT_ID');
@@ -194,6 +220,16 @@ export async function getPlatformTenantDetails(tenantId) {
   };
 }
 
+/**
+ * Transition a tenant's operational status (`active`, `inactive`, or `suspended`) and record
+ * a platform-level audit entry.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Target tenant ID.
+ * @param {'active'|'inactive'|'suspended'} params.status - New tenant status.
+ * @param {string} [params.actorEmail=''] - Super Admin email for audit trail attribution.
+ * @returns {Promise<object>} Updated tenant JSON.
+ */
 export async function updatePlatformTenantStatus({ tenantId, status, actorEmail = '' }) {
   if (!['active', 'inactive', 'suspended'].includes(status)) {
     throw new AppError('status must be active, inactive, or suspended', 400, 'VALIDATION_ERROR');
@@ -218,6 +254,17 @@ export async function updatePlatformTenantStatus({ tenantId, status, actorEmail 
   return tenant.toJSON();
 }
 
+/**
+ * Onboard a new tenant organization from the Platform Super Admin console.
+ * Atomically creates the `Tenant` and its initial HQ `Branch`, normalizes tax IDs (PAN/GSTIN),
+ * seeds default RBAC roles, tenant settings, and Chart of Accounts, creates the initial
+ * Tenant Admin user, and optionally activates an initial subscription plan.
+ *
+ * @param {object} params
+ * @param {object} [params.payload={}] - Onboarding details (`tenant_code`, `tenant_name`, `owner_name`, `email`, tax IDs, HQ branch, `plan_id`, etc.).
+ * @param {string} [params.actorEmail=''] - Super Admin email for audit attribution.
+ * @returns {Promise<{ tenant: object, branch: object, subscription: object|null }>}
+ */
 export async function onboardPlatformTenant({ payload = {}, actorEmail = '' }) {
   const {
     tenant_code,
@@ -337,6 +384,12 @@ export async function onboardPlatformTenant({ payload = {}, actorEmail = '' }) {
   };
 }
 
+/**
+ * List subscriptions across all tenants with optional tenant, plan, and status filters.
+ *
+ * @param {object} [queryParams={}] - Filter and pagination parameters.
+ * @returns {Promise<{ items: object[], pagination: object }>} Paginated subscriptions.
+ */
 export async function listPlatformSubscriptions(queryParams = {}) {
   const filter = {};
   if (queryParams.tenant_id && isValidObjectId(queryParams.tenant_id)) {
@@ -369,6 +422,17 @@ export async function listPlatformSubscriptions(queryParams = {}) {
   };
 }
 
+/**
+ * Update a tenant subscription's status from the Platform Super Admin console.
+ * Activating a `pending` subscription delegates to `activateSubscriptionByPlatformAdmin` so
+ * any overlapping active subscription is atomically superseded and `payment_status` becomes `paid`.
+ *
+ * @param {object} params
+ * @param {string} params.subscriptionId - Target subscription ID.
+ * @param {'active'|'cancelled'|'expired'|'pending'} params.status - Target status.
+ * @param {string} [params.actorEmail=''] - Super Admin email for audit attribution.
+ * @returns {Promise<object>} Updated subscription JSON.
+ */
 export async function updatePlatformSubscriptionStatus({
   subscriptionId,
   status,
@@ -415,6 +479,13 @@ export async function updatePlatformSubscriptionStatus({
   return sub.toJSON();
 }
 
+/**
+ * List users across all tenants with optional status, tenant, and text search (matching
+ * user fields or tenant code/name) plus global active/inactive summary counts.
+ *
+ * @param {object} [queryParams={}] - Filter and pagination parameters.
+ * @returns {Promise<{ items: object[], pagination: object, summary: { total: number, active: number, inactive: number } }>}
+ */
 export async function listPlatformUsers(queryParams = {}) {
   const filter = {};
   if (queryParams.status && ['active', 'inactive'].includes(queryParams.status)) {
@@ -466,6 +537,16 @@ export async function listPlatformUsers(queryParams = {}) {
   };
 }
 
+/**
+ * Activate or deactivate any tenant user from the Platform Super Admin console.
+ * Increments `token_version` when deactivating so active JWTs are immediately invalidated.
+ *
+ * @param {object} params
+ * @param {string} params.userId - Target user ID.
+ * @param {'active'|'inactive'} params.status - New user status.
+ * @param {string} [params.actorEmail=''] - Super Admin email for audit attribution.
+ * @returns {Promise<object>} Updated, populated user JSON.
+ */
 export async function updatePlatformUserStatus({ userId, status, actorEmail = '' }) {
   if (!['active', 'inactive'].includes(status)) {
     throw new AppError('status must be active or inactive', 400, 'VALIDATION_ERROR');

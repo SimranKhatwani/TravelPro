@@ -1,3 +1,11 @@
+/**
+ * @fileoverview Financial Transaction service managing receipts, vendor payments,
+ * operating expenses, refunds, and customer/vendor advances.
+ *
+ * Every transaction atomically records the `FinancialTransaction`, applies optional
+ * invoice/bill allocations, posts a balanced double-entry journal entry to the general
+ * ledger, and writes an audit log entry.
+ */
 import { AppError } from '../utils/AppError.js';
 import { buildDateRangeFilter } from '../utils/financialYear.js';
 import { assertNonNegativeAmount, assertPositiveAmount, round2 } from '../utils/numbers.js';
@@ -15,6 +23,13 @@ import { getOrCreateTenantSettings } from './setting.service.js';
 import { applyAllocationInSession } from './transactionAllocation.service.js';
 import { FinancialTransaction } from '../models/financialTransaction.model.js';
 
+/**
+ * Maps a free-form `expense_category` string to the corresponding Chart of Accounts
+ * expense code (5003 Salaries, 5005 Marketing, 5006 Bank/Gateway, or 5002 Office/Admin).
+ *
+ * @param {string} [category=''] - Expense category label.
+ * @returns {string} System expense account code.
+ */
 function resolveExpenseAccountCode(category = '') {
   const cat = String(category).toLowerCase();
   if (cat.includes('salary') || cat.includes('incentive')) return '5003';
@@ -23,6 +38,13 @@ function resolveExpenseAccountCode(category = '') {
   return '5002';
 }
 
+/**
+ * Resolves the tenant settings `number_prefixes` key and fallback prefix for a
+ * financial transaction type.
+ *
+ * @param {string} type - Transaction type ('receipt' | 'payment' | 'expense' | 'refund' | 'advance_received' | 'advance_paid').
+ * @returns {{key: string, fallback: string}} Sequence key and fallback prefix.
+ */
 function resolvePrefixKey(type) {
   switch (type) {
     case 'receipt':
@@ -41,6 +63,22 @@ function resolvePrefixKey(type) {
   }
 }
 
+/**
+ * Posts the double-entry journal corresponding to a `FinancialTransaction`:
+ * - `receipt`: Dr Bank/Cash / Cr Accounts Receivable (1101)
+ * - `advance_received`: Dr Bank/Cash / Cr Customer Advances (2004)
+ * - `payment`: Dr Accounts Payable (2001) / Cr Bank/Cash
+ * - `advance_paid`: Dr Vendor Advances (1102) / Cr Bank/Cash
+ * - `expense`: Dr Expense (5002–5006) [+ Dr Input GST (1103) if tax > 0] / Cr Bank/Cash
+ * - `refund`: Dr Accounts Receivable (1101 when `refundAgainstAr`) or Cancellation/Refund Charges (5007) / Cr Bank/Cash
+ *
+ * @param {object} tx - Persisted FinancialTransaction document.
+ * @param {string|import('mongoose').Types.ObjectId} actorUserId - Acting user ID.
+ * @param {object} [options={}]
+ * @param {boolean} [options.refundAgainstAr=false] - Whether a refund reverses an AR credit rather than booking refund expense.
+ * @param {import('mongoose').ClientSession|null} [session=null] - Optional Mongoose session.
+ * @returns {Promise<{entry: object, lines: Array<object>}>} Posted journal entry and lines.
+ */
 async function postTransactionJournal(tx, actorUserId, { refundAgainstAr = false } = {}, session = null) {
   const bankAccId = tx.account_id;
   const total = tx.total_amount;
@@ -112,8 +150,18 @@ async function postTransactionJournal(tx, actorUserId, { refundAgainstAr = false
 }
 
 /**
- * Create a FinancialTransaction, optionally apply allocations, and post its balanced journal
- * inside an existing Mongoose session.
+ * Creates a `FinancialTransaction`, applies any inline invoice/bill allocations,
+ * posts its balanced double-entry journal, and records an audit log inside an
+ * existing Mongoose session. Exposed separately so upstream flows (such as payment
+ * gateway webhooks/verification) can compose it atomically with other writes.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.branchScope=null] - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Transaction attributes and optional `allocations[]`.
+ * @param {import('mongoose').ClientSession|null} [params.session=null] - Active Mongoose transaction session.
+ * @returns {Promise<{transactionDoc: object, transaction: object}>} Mongoose doc and serialized payload with allocations and journal.
  */
 export async function createFinancialTransactionInSession({
   tenantId,
@@ -267,6 +315,17 @@ export async function createFinancialTransactionInSession({
   };
 }
 
+/**
+ * Creates and posts a `FinancialTransaction` (with optional allocations and journal)
+ * inside a self-managed atomic database transaction.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Transaction payload.
+ * @returns {Promise<object>} Serialized transaction with `allocations` and `journal`.
+ */
 export async function createFinancialTransaction({
   tenantId,
   branchScope,
@@ -285,6 +344,16 @@ export async function createFinancialTransaction({
   });
 }
 
+/**
+ * Lists paginated financial transactions for a tenant, supporting branch scope,
+ * `transaction_type`, `party_id`, `status`, and transaction date range filters.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {object} [params.queryParams={}] - Pagination and filter parameters.
+ * @returns {Promise<{items: Array<object>, pagination: object}>} Paginated FinancialTransaction list.
+ */
 export async function listFinancialTransactions({ tenantId, branchScope, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (branchScope) filter.branch_id = toObjectId(branchScope);
@@ -314,6 +383,16 @@ export async function listFinancialTransactions({ tenantId, branchScope, queryPa
   };
 }
 
+/**
+ * Aggregates posted financial transactions grouped by `transaction_type`, returning
+ * transaction counts and rounded total, allocated, and unallocated amounts.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {object} [params.queryParams={}] - Optional date range filter parameters.
+ * @returns {Promise<Record<string, {count: number, total_amount: number, allocated_amount: number, unallocated_amount: number}>>} Totals keyed by transaction type.
+ */
 export async function getFinancialSummary({ tenantId, branchScope, queryParams = {} }) {
   const match = { tenant_id: toObjectId(tenantId), status: 'posted' };
   if (branchScope) match.branch_id = toObjectId(branchScope);

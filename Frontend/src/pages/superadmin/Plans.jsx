@@ -20,6 +20,10 @@ const EMPTY_PLAN = {
   status: 'active',
 };
 
+/**
+ * Platform Super Admin (`/sd`) page for configuring global SaaS subscription plans.
+ * Manages pricing, billing cycles, branch/user quotas, and module entitlements via `platformApi`.
+ */
 export default function Plans() {
   const { showToast } = useSuperAdmin();
   const [plans, setPlans] = useState([]);
@@ -30,6 +34,7 @@ export default function Plans() {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  // Load global SaaS plan catalog via `platformApi`
   const loadPlans = async () => {
     setLoading(true);
     setError('');
@@ -47,6 +52,7 @@ export default function Plans() {
     loadPlans();
   }, []);
 
+  // Normalize numeric quotas and comma-separated module features, then create/update plan
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -80,6 +86,7 @@ export default function Plans() {
     }
   };
 
+  // Toggle plan availability (`active` <-> `inactive`) via `platformApi`
   const handleToggleStatus = async (plan) => {
     const next = plan.status === 'active' ? 'inactive' : 'active';
     try {
@@ -91,6 +98,7 @@ export default function Plans() {
     }
   };
 
+  // Delete an unassigned SaaS plan via `platformApi`
   const handleDeletePlan = async () => {
     if (!deleteTarget?.plan_id) return;
     try {

@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Central Tenant ERP React context managing authentication, RBAC permissions,
+ * branch/financial-year scoping, Socket.IO real-time notifications, and toast alerts.
+ */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import {
@@ -12,6 +16,12 @@ import { generateId, getCurrentFinancialYear, isPastFinancialYear } from '../uti
 
 const ERPContext = createContext(null);
 
+/**
+ * Provides tenant workspace state and actions to all authenticated and public tenant routes.
+ * @param {object} props
+ * @param {React.ReactNode} props.children
+ * @returns {JSX.Element}
+ */
 export function ERPProvider({ children }) {
   const [authLoading, setAuthLoading] = useState(true);
   const [user, setUser] = useState(null);
@@ -42,6 +52,7 @@ export function ERPProvider({ children }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  // Clears tenant session state and disconnects Socket.IO; leaves Platform Super Admin token untouched.
   const clearSessionState = useCallback(() => {
     if (socketRef.current) {
       socketRef.current.disconnect();
@@ -63,6 +74,7 @@ export function ERPProvider({ children }) {
     setAvailableFinancialYears([curFy]);
   }, []);
 
+  // Fetches active financial years from tenant settings and keeps the current FY available.
   const refreshFinancialYears = useCallback(async () => {
     const currentFy = getCurrentFinancialYear();
     try {
@@ -80,6 +92,7 @@ export function ERPProvider({ children }) {
     }
   }, []);
 
+  // Register global 401 session-expiry handler and post-mutation FY refresh listener on the API client.
   useEffect(() => {
     setTenantUnauthorizedHandler((msg) => {
       clearSessionState();
@@ -99,6 +112,7 @@ export function ERPProvider({ children }) {
 
   const permissionSet = useMemo(() => new Set(permissions || []), [permissions]);
 
+  // Checks whether any granular 3-part submodule permissions (`module.submodule.action`) exist for `mod`.
   const hasSubmoduleConfig = useCallback(
     (mod) => {
       const prefix = `${mod}.`;
@@ -110,6 +124,7 @@ export function ERPProvider({ children }) {
     [permissionSet]
   );
 
+  // Infers the active submodule key from the current URL path/tab to bridge legacy 2-part permission checks.
   const resolveCurrentSubmodule = useCallback((mod) => {
     const path = typeof window !== 'undefined' ? window.location.pathname : '';
     const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -158,6 +173,10 @@ export function ERPProvider({ children }) {
     return null;
   }, []);
 
+  /**
+   * Evaluates RBAC permissions supporting both granular 3-part keys (`module.submodule.action`)
+   * and legacy 2-part keys (`module.view` / `module.create`).
+   */
   const hasPermission = useCallback(
     (perm) => {
       if (!perm || perm === 'authenticated') return Boolean(user);
@@ -189,6 +208,7 @@ export function ERPProvider({ children }) {
     [hasSubmoduleConfig, permissionSet, resolveCurrentSubmodule, user]
   );
 
+  // Loads branches, recent notifications, FY options, and admin subscription/settings upon login or restore.
   const loadWorkspaceBootstrap = useCallback(async (meData) => {
     const perms = new Set(meData?.permissions || []);
     const [brRes, notifRes, fyRes, subRes, setRes] = await Promise.all([
@@ -239,6 +259,7 @@ export function ERPProvider({ children }) {
     }
   }, [loadWorkspaceBootstrap]);
 
+  // Restores an existing tenant session from sessionStorage on initial mount.
   useEffect(() => {
     let mounted = true;
     async function restoreSession() {
@@ -269,6 +290,7 @@ export function ERPProvider({ children }) {
     };
   }, [clearSessionState, loadWorkspaceBootstrap]);
 
+  // Maintains a live Socket.IO connection scoped to the tenant user's JWT for real-time notification updates.
   useEffect(() => {
     const token = getStoredToken(false);
     if (!user?.user_id || !token) {
@@ -324,6 +346,7 @@ export function ERPProvider({ children }) {
     };
   }, [user?.user_id, user?.branch_id, role?.role_id, permissions]);
 
+  // Authenticates a tenant user, stores the tenant-scoped token, and hydrates workspace bootstrap data.
   const loginTenant = useCallback(
     async ({ tenant_code, email, password }) => {
       const res = await api.post('/auth/login', { tenant_code, email, password });
@@ -402,8 +425,10 @@ export function ERPProvider({ children }) {
     [notifications]
   );
 
+  // Indicates whether the user is locked to a single branch by their user profile.
   const isBranchRestricted = Boolean(user?.branch_id);
 
+  // Builds standard query params (`financial_year` and optional `branch_id`) for tenant API requests.
   const scopeQuery = useCallback(
     (extra = {}) => ({
       financial_year: activeFinancialYear,
@@ -452,6 +477,10 @@ export function ERPProvider({ children }) {
   return <ERPContext.Provider value={value}>{children}</ERPContext.Provider>;
 }
 
+/**
+ * Hook to consume `ERPContext` within `ERPProvider`.
+ * @returns {object} Tenant ERP context value.
+ */
 export function useERP() {
   const ctx = useContext(ERPContext);
   if (!ctx) throw new Error('useERP must be used within ERPProvider');

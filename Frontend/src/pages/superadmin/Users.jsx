@@ -8,10 +8,16 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate } from '../../utils/formatters.js';
 
+/**
+ * Platform Super Admin (`/sd`) cross-tenant user directory.
+ * Provides paginated search, tenant/status filters, summary KPIs,
+ * and user account activation/deactivation controls via `platformApi`.
+ */
 export default function PlatformUsers() {
   const { showToast } = useSuperAdmin();
   const [users, setUsers] = useState([]);
   const [tenants, setTenants] = useState([]);
+  // Aggregate user counts and server pagination metadata returned by `/users`
   const [summary, setSummary] = useState({ total: 0, active: 0, inactive: 0 });
   const [pagination, setPagination] = useState({ page: 1, limit: 25, total: 0, total_pages: 1 });
   const [loading, setLoading] = useState(true);
@@ -21,6 +27,7 @@ export default function PlatformUsers() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [updatingId, setUpdatingId] = useState('');
 
+  // Fetch tenant list for the filter dropdown via `platformApi`
   const loadTenants = async () => {
     try {
       const res = await platformApi.get('/tenants', { limit: 200 });
@@ -30,6 +37,7 @@ export default function PlatformUsers() {
     }
   };
 
+  // Load paginated cross-tenant user records and summary counts via `platformApi`
   const loadUsers = async (targetPage = 1) => {
     setLoading(true);
     setError('');
@@ -64,6 +72,7 @@ export default function PlatformUsers() {
     loadUsers(1);
   };
 
+  // Activate or deactivate a tenant user account and sync summary counters locally
   const handleToggleStatus = async (user, nextStatus) => {
     setUpdatingId(user.user_id);
     try {

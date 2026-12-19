@@ -1,3 +1,22 @@
+/**
+ * @file Bank Reconciliation routes.
+ * @module routes/bankReconciliation
+ *
+ * Mount path: `/api/v1/bank-reconciliations`
+ *
+ * Global router middlewares:
+ * - `authenticate`: Validates the tenant user's JWT access token.
+ * - `enforceTenantAccess`: Enforces strict tenant isolation.
+ * - `enforceBranchAccess()`: Applies branch-level scoping on reconciliation creation.
+ * - `requireFeature(PLAN_FEATURES.BANK_RECONCILIATION)`: Subscription plan feature gate; rejects
+ *   tenants whose active plan does not include bank reconciliation.
+ *
+ * RBAC permission boundaries:
+ * - Create (`POST /`): `accounting_taxation.create`.
+ * - Read (`GET /`, `GET /:id`): `accounting_taxation.view`.
+ * - Match statement items (`PATCH /:id/items/:itemId/match`): `accounting_taxation.edit`.
+ * - Complete reconciliation (`POST /:id/complete`): `accounting_taxation.approve`.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -24,6 +43,7 @@ router.use(
   requireFeature(PLAN_FEATURES.BANK_RECONCILIATION)
 );
 
+// Create a new bank reconciliation statement batch (`accounting_taxation.create`)
 router.post(
   '/',
   authorizePermission(MODULES.ACCOUNTING_TAXATION, ACTIONS.CREATE),
@@ -42,6 +62,7 @@ router.post(
   }
 );
 
+// List bank reconciliations for the authenticated tenant (`accounting_taxation.view`)
 router.get(
   '/',
   authorizePermission(MODULES.ACCOUNTING_TAXATION, ACTIONS.VIEW),
@@ -55,6 +76,7 @@ router.get(
   }
 );
 
+// Retrieve a single bank reconciliation and its statement items by ObjectId (`id`)
 router.get(
   '/:id',
   validateObjectId('id'),
@@ -72,6 +94,7 @@ router.get(
   }
 );
 
+// Match a statement line item (`itemId`) against `body.matched_transaction_id` (`accounting_taxation.edit`)
 router.patch(
   '/:id/items/:itemId/match',
   validateObjectId('id'),
@@ -93,6 +116,7 @@ router.patch(
   }
 );
 
+// Finalize and lock a bank reconciliation once items are reconciled (`accounting_taxation.approve`)
 router.post(
   '/:id/complete',
   validateObjectId('id'),

@@ -1,3 +1,9 @@
+/**
+ * Permission model (`permissions` collection).
+ * Normalized RBAC permission grants linked to a `Role` (`role_id`).
+ * Enforces `module[.submodule].action` consistency via the `pre('validate')` hook
+ * and prevents duplicate grants per role with the unique `{ role_id, permission_key }` index.
+ */
 import mongoose from 'mongoose';
 import {
   ACTION_LIST,

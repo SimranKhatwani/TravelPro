@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Tenant Workspace Sign-In page for TravelPro SaaS ERP.
+ * Authenticates agency users via tenant code, email, and password using ERPContext.
+ */
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -16,6 +20,10 @@ import {
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.jsx';
 
+/**
+ * Tenant login screen featuring a platform overview panel and credential form.
+ * Normalizes tenant code to uppercase before invoking `loginTenant`.
+ */
 export default function Login() {
   const navigate = useNavigate();
   const { loginTenant } = useERP();
@@ -26,6 +34,7 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  /** Submits tenant credentials to ERPContext and redirects to dashboard on success. */
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');

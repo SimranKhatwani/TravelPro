@@ -1,3 +1,10 @@
+/**
+ * Payment model (`payments` collection).
+ * Records booking-level Demo Payment attempts, unique references, receipt numbers,
+ * and idempotency keys. Stores only non-sensitive display metadata (`payment_details`)
+ * — never raw card numbers, CVV, UPI PINs, or banking passwords.
+ * Links to `Booking`, `SalesInvoice`, `Party`, and the resulting `FinancialTransaction`.
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 

@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Party (Customers, Corporates, Agents, Vendors, Suppliers) directory
+ * service handling creation, tax ID (PAN/GSTIN) validation and normalization, search/listing,
+ * updates, and referential integrity guards before deletion.
+ */
 import { AppError } from '../utils/AppError.js';
 import { toObjectId } from '../utils/objectId.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
@@ -14,6 +19,16 @@ import { AdjustmentNote } from '../models/adjustmentNote.model.js';
 import { FinancialTransaction } from '../models/financialTransaction.model.js';
 import { Commission } from '../models/commission.model.js';
 
+/**
+ * Creates a tenant-scoped Party record after validating and normalizing `PAN` and `GSTIN`
+ * against state metadata, and writes an audit log entry.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} params.payload - Party attributes (`party_type` and `party_name` required).
+ * @returns {Promise<object>} Created Party object.
+ */
 export async function createParty({ tenantId, actorUserId, payload }) {
   const { party_type, party_name } = payload || {};
   if (!party_type || !party_name) {
@@ -49,6 +64,15 @@ export async function createParty({ tenantId, actorUserId, payload }) {
   return party.toJSON();
 }
 
+/**
+ * Lists paginated parties for a tenant with optional filtering by `party_type`,
+ * `status`, and case-insensitive search across name, email, phone, and GSTIN.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {object} [params.queryParams={}] - Pagination and filter parameters.
+ * @returns {Promise<{items: Array<object>, pagination: object}>} Paginated Party list.
+ */
 export async function listParties({ tenantId, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (queryParams.party_type) {
@@ -74,6 +98,14 @@ export async function listParties({ tenantId, queryParams = {} }) {
   };
 }
 
+/**
+ * Retrieves a single party by ID within the tenant.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.partyId - Party identifier.
+ * @returns {Promise<object>} Serialized Party object.
+ */
 export async function getPartyById({ tenantId, partyId }) {
   const party = await Party.findOne({ _id: toObjectId(partyId), tenant_id: toObjectId(tenantId) });
   if (!party) {
@@ -82,6 +114,17 @@ export async function getPartyById({ tenantId, partyId }) {
   return party.toJSON();
 }
 
+/**
+ * Updates mutable profile, billing, credit, and tax fields on a party, re-validating
+ * and normalizing `PAN` and `GSTIN` against `state`/`state_code`, and logs an audit entry.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.partyId - Party identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Fields to update.
+ * @returns {Promise<object>} Updated Party object.
+ */
 export async function updateParty({ tenantId, partyId, actorUserId, payload = {} }) {
   const party = await Party.findOne({ _id: toObjectId(partyId), tenant_id: toObjectId(tenantId) });
   if (!party) {
@@ -135,6 +178,18 @@ export async function updateParty({ tenantId, partyId, actorUserId, payload = {}
   return party.toJSON();
 }
 
+/**
+ * Deletes a party only if it has no references in enquiries, quotations, bookings,
+ * booking services, sales invoices, purchase bills, adjustment notes, financial
+ * transactions, or commissions. Linked parties must be marked inactive instead to
+ * preserve financial and operational history.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.partyId - Party identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @returns {Promise<{deleted: boolean, party_id: string}>} Deletion confirmation.
+ */
 export async function deleteParty({ tenantId, partyId, actorUserId }) {
   const tid = toObjectId(tenantId);
   const pid = toObjectId(partyId);

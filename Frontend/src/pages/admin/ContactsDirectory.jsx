@@ -37,6 +37,11 @@ const EMPTY_CONTACT = (defaultType = 'customer') => ({
   status: 'active',
 });
 
+/**
+ * Tenant Admin portal page for managing Customers/Corporates and Vendors/Suppliers/Agents.
+ * Joins party records from tenant-scoped `api` with sales/purchase summary reports
+ * and enforces 10-digit phone, PAN, and state-matched GSTIN validations.
+ */
 export default function ContactsDirectory() {
   const { hasPermission, showToast } = useERP();
   const canWrite =
@@ -44,6 +49,7 @@ export default function ContactsDirectory() {
     hasPermission('travel_operations.create') ||
     hasPermission('administration.manage');
 
+  // Active directory tab determines party type filter and financial report endpoint
   const [tab, setTab] = useState('customers'); // 'customers' | 'vendors'
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -53,6 +59,7 @@ export default function ContactsDirectory() {
   const [form, setForm] = useState(EMPTY_CONTACT('customer'));
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  // Fetch parties and merge total billed/purchase volume and outstanding balances via tenant `api`
   const loadContacts = async (activeTab = tab) => {
     setLoading(true);
     setError('');
@@ -87,11 +94,13 @@ export default function ContactsDirectory() {
     loadContacts(tab);
   }, [tab]);
 
+  // Live PAN and GSTIN format/state-code validation feedback
   const panError = form.PAN ? validatePanInput(form.PAN) : '';
   const gstinError = form.GSTIN
     ? validateGstinInput(form.GSTIN, { pan: form.PAN, stateCode: form.state_code, state: form.state })
     : '';
 
+  // Validate 10-digit phone, PAN, and GSTIN before creating or updating a party via tenant `api`
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!isValidPhone(form.phone)) {
@@ -140,6 +149,7 @@ export default function ContactsDirectory() {
     }
   };
 
+  // Permanently remove unlinked contact record via tenant `api`
   const handleDeleteContact = async () => {
     if (!deleteTarget?.party_id) return;
     try {

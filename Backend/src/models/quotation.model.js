@@ -1,3 +1,9 @@
+/**
+ * Quotation model (`quotations` collection).
+ * Header record for customer travel proposals linked optionally to an `Enquiry`
+ * and required `Party`. Tracks revision history (`revision_number`), GST totals,
+ * approval user, and lifecycle transitions up to `converted` (into a `Booking`).
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 

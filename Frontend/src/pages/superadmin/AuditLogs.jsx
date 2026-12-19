@@ -5,11 +5,16 @@ import PageHeader from '../../components/ui/PageHeader.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate } from '../../utils/formatters.js';
 
+/**
+ * Platform Super Admin (`/sd`) page for inspecting cross-tenant and platform-scope audit logs.
+ * Queries sanitized governance events and tenant filter options via `platformApi`.
+ */
 export default function AuditLogs() {
   const [logs, setLogs] = useState([]);
   const [tenants, setTenants] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // Query filters sent to `/audit-logs` (scope, tenant, action/entity, date window, and search)
   const [filters, setFilters] = useState({
     scope: 'ALL',
     tenant_id: 'ALL',
@@ -20,6 +25,7 @@ export default function AuditLogs() {
     search: '',
   });
 
+  // Fetch filtered audit logs and tenant code options via `platformApi`
   const loadLogs = async () => {
     setLoading(true);
     setError('');
@@ -46,6 +52,7 @@ export default function AuditLogs() {
     }
   };
 
+  // Auto-refresh logs when scope or tenant dropdown filters change
   useEffect(() => {
     loadLogs();
   }, [filters.scope, filters.tenant_id]);

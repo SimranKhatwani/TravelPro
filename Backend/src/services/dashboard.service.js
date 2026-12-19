@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Executive Dashboard aggregation service providing tenant- and branch-scoped
+ * KPIs across CRM enquiries/quotations, travel bookings, sales/purchases, posted ledger
+ * revenue/expenses/profit, recent activity feeds, and pending operational items.
+ */
 import { buildDateRangeFilter } from '../utils/financialYear.js';
 import { round2 } from '../utils/numbers.js';
 import { isValidObjectId, toObjectId } from '../utils/objectId.js';
@@ -10,6 +15,20 @@ import { PurchaseBill } from '../models/purchaseBill.model.js';
 import { Quotation } from '../models/quotation.model.js';
 import { SalesInvoice } from '../models/salesInvoice.model.js';
 
+/**
+ * Aggregates dashboard metrics for a tenant, honoring `branchScope` (for branch-restricted
+ * users) or an optional `queryParams.branch_id` filter and financial date range.
+ *
+ * Revenue and expenses are derived directly from posted `JournalLine` entries joined with
+ * `JournalEntry` and `Account` (Income = credit − debit; Expense = debit − credit) so
+ * P&L figures stay aligned with the general ledger rather than draft/cancelled documents.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Enforced branch ID for branch-restricted users.
+ * @param {object} [params.queryParams={}] - Optional `branch_id` and date range filters.
+ * @returns {Promise<object>} Aggregated dashboard summary across CRM, bookings, financials, and pending tasks.
+ */
 export async function getDashboardMetrics({ tenantId, branchScope, queryParams = {} }) {
   const tid = toObjectId(tenantId);
   const branchId = branchScope

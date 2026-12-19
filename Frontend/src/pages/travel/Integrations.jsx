@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Tenant Provider Integrations page in the Booking Integrations module.
+ * Manages AES-256-GCM encrypted provider configurations (sandbox/live), connection tests,
+ * live/sandbox inventory availability search, and external provider booking sync/cancellation.
+ */
 import { useEffect, useState } from 'react';
 import { Plus, PlugZap, RefreshCw, Search, Power, XCircle, ShieldAlert } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
@@ -8,6 +13,10 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { TRAVEL_SERVICE_TYPES, formatDate } from '../../utils/formatters.js';
 
+/**
+ * Provider Integrations console for attaching global providers, testing adapters,
+ * searching external travel inventory, and syncing external bookings.
+ */
 export default function Integrations() {
   const { hasPermission, showToast } = useERP();
   const canCreate = hasPermission('booking_integrations.create');
@@ -36,6 +45,7 @@ export default function Integrations() {
   });
   const [searchResults, setSearchResults] = useState(null);
 
+  /** Loads global provider catalog, configured tenant integrations, and synced external bookings. */
   const loadData = async () => {
     setLoading(true);
     setError('');
@@ -63,6 +73,7 @@ export default function Integrations() {
     loadData();
   }, []);
 
+  /** Saves a new provider integration; API key/secret are encrypted server-side at rest. */
   const handleSaveIntegration = async (e) => {
     e.preventDefault();
     try {
@@ -84,6 +95,7 @@ export default function Integrations() {
     }
   };
 
+  /** Toggles an integration between `active` and `inactive` status. */
   const handleToggleStatus = async (integ) => {
     const nextStatus = integ.status === 'active' ? 'inactive' : 'active';
     try {
@@ -95,6 +107,7 @@ export default function Integrations() {
     }
   };
 
+  /** Executes a connectivity check against the configured sandbox or live adapter. */
   const handleTestConnection = async (integId) => {
     try {
       const res = await api.post(`/integrations/${integId}/test`, {});
@@ -108,6 +121,7 @@ export default function Integrations() {
     }
   };
 
+  /** Queries the selected integration adapter for service availability (e.g., JAI -> DXB). */
   const handleSearch = async (e) => {
     e.preventDefault();
     if (!searchInteg) return;
@@ -119,6 +133,7 @@ export default function Integrations() {
     }
   };
 
+  /** Synchronizes status/PNR state from the external provider booking record. */
   const handleSyncBooking = async (id) => {
     try {
       await api.post(`/provider-bookings/${id}/sync`, {});
@@ -129,6 +144,7 @@ export default function Integrations() {
     }
   };
 
+  /** Cancels an external provider booking via the provider adapter. */
   const handleCancelBooking = async (id) => {
     try {
       await api.post(`/provider-bookings/${id}/cancel`, {});

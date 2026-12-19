@@ -1,3 +1,6 @@
+/**
+ * @fileoverview Semantic status pill badge mapping ERP workflow statuses to colors and Lucide icons.
+ */
 import { CheckCircle2, Clock, AlertCircle, XCircle, FileText } from 'lucide-react';
 
 const STATUS_MAP = {
@@ -45,6 +48,12 @@ const STATUS_MAP = {
   archived: { label: 'Archived', text: 'text-slate-500', bg: 'bg-slate-100 border-slate-200', icon: XCircle },
 };
 
+/**
+ * Displays a styled badge for normalized entity/transaction status strings.
+ * @param {object} props
+ * @param {string} props.status - Raw status string (case- and space-insensitive).
+ * @returns {JSX.Element}
+ */
 export default function StatusLabel({ status }) {
   const raw = String(status ?? '-');
   const normalized = raw.toLowerCase().replace(/\s+/g, '_');

@@ -3,6 +3,20 @@ import { createEntitySchema } from '../utils/schemaHelper.js';
 
 const { Schema } = mongoose;
 
+/**
+ * Commission Rule model (`commission_rules` collection).
+ *
+ * Domain role: Defines reusable tenant-level commission calculation templates
+ * by beneficiary type, travel service type, and basis (percentage of selling/margin or flat).
+ *
+ * References:
+ * - Tenant-scoped via `tenant_id` (`Tenant`).
+ * - Optionally referenced by `Commission` (`commission_rule_id`) when accruals are auto-computed.
+ *
+ * Isolation & constraints:
+ * - Multi-tenant isolated via `tenant_id`.
+ * - Compound unique index `(tenant_id, rule_name)` prevents duplicate rule names within a tenant.
+ */
 const commissionRuleSchema = createEntitySchema(
   {
     tenant_id: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
@@ -24,6 +38,7 @@ const commissionRuleSchema = createEntitySchema(
   { pk: 'commission_rule_id', collection: 'commission_rules' }
 );
 
+// Enforce unique commission rule names per tenant
 commissionRuleSchema.index({ tenant_id: 1, rule_name: 1 }, { unique: true });
 
 export const CommissionRule =

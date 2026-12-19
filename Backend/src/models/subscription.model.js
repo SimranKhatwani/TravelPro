@@ -1,3 +1,8 @@
+/**
+ * Subscription model (`subscriptions` collection).
+ * Links a `Tenant` to a SaaS `Plan`, tracking validity window (`start_date`..`end_date`),
+ * payment status, and lifecycle (`pending` tenant request -> `active` upon Super Admin approval).
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 

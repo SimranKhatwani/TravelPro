@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Tenant ERP top navigation bar with module search, Financial Year & Branch scope selectors,
+ * RBAC-filtered Quick Create menu, real-time notifications popover, and profile/password actions.
+ */
 import { useMemo, useRef, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -29,6 +33,12 @@ const QUICK_CREATE_LINKS = [
   { label: 'Post Journal Entry', path: '/accounting/journal-entries?new=1', permission: 'accounting_taxation.create' },
 ];
 
+/**
+ * Top bar component rendering global workspace controls and user session actions.
+ * @param {object} props
+ * @param {Function} props.onOpenMobile - Callback to open the mobile sidebar drawer.
+ * @returns {JSX.Element}
+ */
 export default function Topbar({ onOpenMobile }) {
   const navigate = useNavigate();
   const {
@@ -61,6 +71,7 @@ export default function Topbar({ onOpenMobile }) {
   const [pwdSaving, setPwdSaving] = useState(false);
   const containerRef = useRef(null);
 
+  // Close open search, quick-create, notification, or profile popovers when clicking outside.
   useEffect(() => {
     const onDocClick = (e) => {
       if (containerRef.current && !containerRef.current.contains(e.target)) {
@@ -97,6 +108,7 @@ export default function Topbar({ onOpenMobile }) {
       .map((i) => ({ type: 'Module', title: i.label, sub: i.group, path: i.path }));
   }, [query, hasPermission]);
 
+  // Submits the authenticated user's password update request and closes the modal on success.
   const handlePasswordChange = async (e) => {
     e.preventDefault();
     setPwdSaving(true);

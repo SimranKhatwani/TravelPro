@@ -1,3 +1,11 @@
+/**
+ * Travel Document routes (`/api/v1/travel-documents`).
+ * Module: Travel Operations.
+ * Enforces JWT auth, tenant isolation, and branch scoping.
+ * Uses Multer memory storage with MIME allow-list and 10 MB size cap to upload
+ * single (`/`) or batch (`/batch`, max 10 files) documents into GridFS/local/S3
+ * storage, plus inline preview (`/:id/view`) and download (`/:id/download`) streams.
+ */
 import { Router } from 'express';
 import multer from 'multer';
 import { ACTIONS, MODULES } from '../constants/permissions.js';

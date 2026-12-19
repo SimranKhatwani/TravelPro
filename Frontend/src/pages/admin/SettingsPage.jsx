@@ -11,6 +11,10 @@ import {
   isPastFinancialYear,
 } from '../../utils/formatters.js';
 
+/**
+ * Tenant Admin portal page for configuring ERP financial year, GST home state,
+ * default outbound TCS rate, and document numbering prefixes via tenant-scoped `api`.
+ */
 export default function SettingsPage() {
   const { availableFinancialYears, hasPermission, refreshBootstrap, showToast } = useERP();
   const canEdit = hasPermission('administration.manage');
@@ -19,6 +23,7 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const currentFy = getCurrentFinancialYear();
+  // Merge tenant-configured financial years with standard selectable FY options
   const fyOptions = Array.from(
     new Set([...(availableFinancialYears || []), ...getFinancialYearOptions(2)])
   ).sort((a, b) => Number(a.split('-')[0]) - Number(b.split('-')[0]));
@@ -42,6 +47,7 @@ export default function SettingsPage() {
     },
   });
 
+  // Load tenant ERP & tax settings; default past financial years to current FY
   const loadSettings = async () => {
     setLoading(true);
     setError('');
@@ -72,6 +78,7 @@ export default function SettingsPage() {
     loadSettings();
   }, []);
 
+  // Persist updated tax/numbering settings via tenant `api` and refresh ERP bootstrap state
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);

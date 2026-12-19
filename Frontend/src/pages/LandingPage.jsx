@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Public Marketing Landing Page for TravelPro Travel Operations & ERP Cloud.
+ * Showcases core platform capabilities, multi-tenant/multi-branch isolation, RBAC security,
+ * and the eight integrated ERP workspace modules with navigation to tenant login.
+ */
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -16,6 +21,7 @@ import {
   Wallet,
 } from 'lucide-react';
 
+// Static feature cards and module catalog displayed in the landing page sections
 const KEY_FEATURES = [
   {
     icon: Plane,
@@ -50,6 +56,10 @@ const WORKSPACE_MODULES = [
   { num: '08', name: 'Administration', icon: Building2, summary: 'Branches, users, RBAC roles, contacts, employees, subscriptions & audit logs.' },
 ];
 
+/**
+ * Public landing page component with sticky navigation, hero preview,
+ * feature highlights, SaaS architecture overview, and footer.
+ */
 export default function LandingPage() {
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-slate-900 selection:bg-teal-200 selection:text-slate-900">

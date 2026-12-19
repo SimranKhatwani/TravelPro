@@ -3,6 +3,21 @@ import { phoneSchemaValidator } from '../utils/phone.js';
 
 const { Schema } = mongoose;
 
+/**
+ * Branch model (`branches` collection).
+ *
+ * Domain role: Represents a physical or operational office belonging to a `Tenant`.
+ * Used for branch-level data partitioning, staff assignment, and financial/operational reporting.
+ *
+ * References:
+ * - Child of `tenant_id` (`Tenant`).
+ * - Referenced via `branch_id` across operational, HR, and accounting models (`User`, `Employee`, `Booking`, `SalesInvoice`, `JournalEntry`, etc.).
+ *
+ * Isolation & constraints:
+ * - Multi-tenant isolated via `tenant_id`.
+ * - Compound unique index `(tenant_id, branch_code)` prevents duplicate branch codes within a tenant.
+ * - Uses `id: false` with `_id` aliased to `branch_id` and stripped in `toJSON` for API response consistency.
+ */
 const branchSchema = new Schema(
   {
     _id: {
@@ -82,6 +97,7 @@ const branchSchema = new Schema(
   }
 );
 
+// Enforce unique branch codes within each tenant
 branchSchema.index({ tenant_id: 1, branch_code: 1 }, { unique: true });
 
 export const Branch = mongoose.models.Branch || mongoose.model('Branch', branchSchema);

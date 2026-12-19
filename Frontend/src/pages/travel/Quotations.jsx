@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Travel Quotations page in the Travel Operations module.
+ * Supports creating itemized quotes with live supplier-cost/margin/GST breakdowns,
+ * editing drafts, issuing revisions, approving/rejecting, PDF export/printing,
+ * and converting approved quotations into confirmed Bookings.
+ */
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Plus, Eye, Pencil, Trash2, Check, X, ArrowRightLeft, FileDown, Printer, RefreshCw } from 'lucide-react';
@@ -11,6 +17,10 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
 import { TRAVEL_SERVICE_TYPES, formatDate, formatINR, round2, toISODate } from '../../utils/formatters.js';
 
+/**
+ * Computes client-side quotation totals (cost, taxable value, GST, grand total,
+ * agency margin, and service-category share breakdown) for live form and detail previews.
+ */
 function computeClientQuotationBreakdown(items = []) {
   const byCategory = new Map();
   let totalCost = 0;
@@ -88,6 +98,10 @@ function computeClientQuotationBreakdown(items = []) {
   };
 }
 
+/**
+ * Travel Quotations management page handling the Quotation -> Booking workflow,
+ * revision tracking, live margin preview, and customer-facing PDF generation.
+ */
 export default function Quotations() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -124,11 +138,13 @@ export default function Quotations() {
   const [viewQtn, setViewQtn] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  // Live memoized breakdown of supplier costs, agency margin, and GST across line items
   const liveBreakdown = useMemo(() => computeClientQuotationBreakdown(form.items), [form.items]);
 
   const defaultBranchId =
     activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
 
+  /** Loads paginated quotations, customer parties, and linkable enquiries. */
   const loadData = async (targetPage = page) => {
     setLoading(true);
     setError('');
@@ -156,6 +172,7 @@ export default function Quotations() {
     setPage(1);
   }, [activeBranchId]);
 
+  /** Opens the quotation creation modal with default 14-day validity and terms. */
   const openCreateModal = () => {
     setEditMode(null);
     setTargetQuote(null);
@@ -189,6 +206,7 @@ export default function Quotations() {
     }
   }, [searchParams]);
 
+  /** Fetches full quotation line items and breakdown for the read-only detail modal. */
   const openDetails = async (id) => {
     try {
       const res = await api.get(`/quotations/${id}`);
@@ -198,6 +216,10 @@ export default function Quotations() {
     }
   };
 
+  /**
+   * Loads an existing quotation by ID for either in-place draft editing (`edit`)
+   * or creating a new numbered revision (`revise`).
+   */
   const openEditOrRevise = async (row, mode = 'revise') => {
     try {
       const res = await api.get(`/quotations/${row.quotation_id}`);
@@ -231,6 +253,7 @@ export default function Quotations() {
     }
   };
 
+  /** Submits quotation create, draft update, or revision creation payload to `/quotations`. */
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -283,6 +306,7 @@ export default function Quotations() {
     }
   };
 
+  /** Updates quotation lifecycle status (e.g. `approved`, `rejected`). */
   const handleStatusChange = async (id, status) => {
     try {
       await api.patch(`/quotations/${id}/status`, { status });
@@ -293,6 +317,7 @@ export default function Quotations() {
     }
   };
 
+  /** Converts an approved quotation into a confirmed Booking and navigates to `/bookings`. */
   const handleConvertToBooking = async (row) => {
     try {
       const res = await api.post(`/quotations/${row.quotation_id}/convert-to-booking`, {});
@@ -303,6 +328,7 @@ export default function Quotations() {
     }
   };
 
+  /** Downloads the customer-facing quotation PDF. */
   const handleDownloadPdf = async (row) => {
     try {
       await api.download(`/quotations/${row.quotation_id}/pdf`, `${row.quotation_number}.pdf`);
@@ -311,6 +337,7 @@ export default function Quotations() {
     }
   };
 
+  /** Opens the quotation PDF in the browser print dialog. */
   const handlePrintPdf = async (row) => {
     try {
       await api.printPdf(`/quotations/${row.quotation_id}/pdf`);

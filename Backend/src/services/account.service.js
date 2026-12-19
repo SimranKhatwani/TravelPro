@@ -1,3 +1,10 @@
+/**
+ * @fileoverview Chart of Accounts service managing tenant-scoped ledger accounts,
+ * default system account seeding, hierarchical parent validation, and safe deletion guards.
+ *
+ * System accounts (codes 1001–5007) form the backbone of automated double-entry posting
+ * across sales, purchases, expenses, taxes (GST/TCS/TDS), and commissions.
+ */
 import { AppError } from '../utils/AppError.js';
 import { isValidObjectId, sameObjectId, toObjectId } from '../utils/objectId.js';
 import { recordAuditLog } from './auditLog.service.js';
@@ -5,6 +12,11 @@ import { Account } from '../models/account.model.js';
 import { BankReconciliation } from '../models/bankReconciliation.model.js';
 import { JournalLine } from '../models/journalLine.model.js';
 
+/**
+ * Frozen template of default system accounts seeded for every newly provisioned tenant.
+ * Account codes are referenced directly by automated journal-posting services.
+ * @type {ReadonlyArray<object>}
+ */
 export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   // Assets
   { account_code: '1001', account_name: 'Cash in Hand', account_type: 'Asset', account_group: 'Cash & Cash Equivalents', normal_balance: 'Debit', opening_balance: 0 },
@@ -36,12 +48,25 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { account_code: '5007', account_name: 'Cancellation & Refund Charges', account_type: 'Expense', account_group: 'Indirect Expenses', normal_balance: 'Debit', opening_balance: 0 },
 ]);
 
+/**
+ * Derives the standard accounting normal balance ('Debit' or 'Credit') from an account's
+ * primary type when an explicit normal_balance is omitted.
+ *
+ * @param {string} accountType - Account classification ('Asset' | 'Liability' | 'Equity' | 'Income' | 'Expense').
+ * @returns {'Debit'|'Credit'} Normal balance side for double-entry accounting.
+ */
 function inferNormalBalance(accountType) {
   return accountType === 'Asset' || accountType === 'Expense' ? 'Debit' : 'Credit';
 }
 
 /**
- * Idempotently seed default Chart of Accounts for a tenant.
+ * Idempotently seeds the default Chart of Accounts for a tenant using `$setOnInsert`.
+ * Safe to invoke repeatedly during onboarding or repair without overwriting custom names
+ * or balances on existing accounts.
+ *
+ * @param {string|import('mongoose').Types.ObjectId} tenantId - Target tenant identifier.
+ * @param {import('mongoose').ClientSession|null} [session=null] - Optional Mongoose session for atomic transactions.
+ * @returns {Promise<Array<object>>} All tenant accounts sorted by `account_code`.
  */
 export async function seedDefaultChartOfAccounts(tenantId, session = null) {
   const tid = toObjectId(tenantId);
@@ -64,6 +89,17 @@ export async function seedDefaultChartOfAccounts(tenantId, session = null) {
   return accounts;
 }
 
+/**
+ * Resolves a tenant's system account by its fixed `account_code`.
+ * If the account is missing (e.g., on an older tenant created before new system codes were added),
+ * it lazily upserts the account from `DEFAULT_CHART_OF_ACCOUNTS` so automated journal posting
+ * never fails due to an unseeded ledger code.
+ *
+ * @param {string|import('mongoose').Types.ObjectId} tenantId - Tenant identifier.
+ * @param {string} accountCode - Standard system account code (e.g., '1001', '1101', '2001').
+ * @param {import('mongoose').ClientSession|null} [session=null] - Optional Mongoose session.
+ * @returns {Promise<object|null>} The resolved Account document, or null if the code is not a known default.
+ */
 export async function resolveSystemAccount(tenantId, accountCode, session = null) {
   const tid = toObjectId(tenantId);
   let query = Account.findOne({ tenant_id: tid, account_code: accountCode });
@@ -92,6 +128,16 @@ export async function resolveSystemAccount(tenantId, accountCode, session = null
   return acc;
 }
 
+/**
+ * Validates that a candidate `parentAccountId` exists within the same tenant and does not
+ * introduce a self-reference or ancestor cycle in the account tree.
+ *
+ * @param {string|import('mongoose').Types.ObjectId} tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} parentAccountId - Proposed parent account ID.
+ * @param {string|import('mongoose').Types.ObjectId|null} [selfAccountId=null] - Current account ID when updating.
+ * @returns {Promise<object|null>} Resolved parent Account document, or null when unparented.
+ * @throws {AppError} If the ID is invalid, missing in the tenant, or creates a cycle.
+ */
 async function assertValidParentAccount(tenantId, parentAccountId, selfAccountId = null) {
   if (!parentAccountId) return null;
   if (!isValidObjectId(parentAccountId)) {
@@ -124,6 +170,17 @@ async function assertValidParentAccount(tenantId, parentAccountId, selfAccountId
   return parent;
 }
 
+/**
+ * Creates a custom (non-system) account in a tenant's Chart of Accounts and records an audit log.
+ * Inherits `account_group` from the parent account when omitted and infers `normal_balance`
+ * from `account_type` when not explicitly provided.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID for auditing.
+ * @param {object} [params.payload={}] - Account creation fields.
+ * @returns {Promise<object>} Serialized created Account object.
+ */
 export async function createAccount({ tenantId, actorUserId, payload = {} }) {
   const { account_code, account_name, account_type, parent_account_id = null } = payload;
   if (!account_code || !account_name || !account_type) {
@@ -164,6 +221,15 @@ export async function createAccount({ tenantId, actorUserId, payload = {} }) {
   return account.toJSON();
 }
 
+/**
+ * Lists accounts for a tenant with optional `account_type` and `status` filtering,
+ * sorted ascending by `account_code` with parent account summaries populated.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {object} [params.queryParams={}] - Optional filter criteria (`account_type`, `status`).
+ * @returns {Promise<Array<object>>} Serialized Account objects.
+ */
 export async function listAccounts({ tenantId, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (queryParams.account_type) filter.account_type = queryParams.account_type;
@@ -176,6 +242,15 @@ export async function listAccounts({ tenantId, queryParams = {} }) {
   return accounts.map((a) => a.toJSON());
 }
 
+/**
+ * Retrieves a single tenant-scoped account by ID with its parent account summary populated.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.accountId - Account identifier.
+ * @returns {Promise<object>} Serialized Account object.
+ * @throws {AppError} 404 if the account does not exist in the tenant.
+ */
 export async function getAccountById({ tenantId, accountId }) {
   const account = await Account.findOne({
     _id: toObjectId(accountId),
@@ -187,6 +262,18 @@ export async function getAccountById({ tenantId, accountId }) {
   return account.toJSON();
 }
 
+/**
+ * Updates mutable metadata (`account_name`, `account_group`, `description`, `opening_balance`,
+ * `status`, and `parent_account_id`) on a tenant account after cycle-safe parent validation.
+ * Core `account_code` and `account_type` remain immutable to preserve ledger integrity.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.accountId - Account identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID for auditing.
+ * @param {object} [params.payload={}] - Fields to update.
+ * @returns {Promise<object>} Updated serialized Account object.
+ */
 export async function updateAccount({ tenantId, accountId, actorUserId, payload = {} }) {
   const account = await Account.findOne({
     _id: toObjectId(accountId),
@@ -221,6 +308,17 @@ export async function updateAccount({ tenantId, accountId, actorUserId, payload 
   return account.toJSON();
 }
 
+/**
+ * Deletes an account only if it has no journal lines, child sub-accounts, or bank reconciliation
+ * references. Referential checks prevent orphaning historical double-entry ledger lines;
+ * accounts already in use must be marked inactive instead.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.accountId - Account identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID for auditing.
+ * @returns {Promise<{account_id: string, deleted: boolean}>} Deletion confirmation payload.
+ */
 export async function deleteAccount({ tenantId, accountId, actorUserId }) {
   const tid = toObjectId(tenantId);
   const oid = toObjectId(accountId);

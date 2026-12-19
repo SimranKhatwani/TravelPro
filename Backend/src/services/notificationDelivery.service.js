@@ -1,9 +1,26 @@
+/**
+ * @fileoverview Multi-channel (Email & SMS) Notification Delivery service.
+ *
+ * Supports tenant-branded message templates, sandbox vs. live SMTP/webhook transports,
+ * automatic retry loops, per-(tenant, channel, event_key) deduplication to prevent
+ * duplicate customer alerts, and delivery status/error tracking on `Notification` records.
+ */
 import nodemailer from 'nodemailer';
 import { toObjectId } from '../utils/objectId.js';
 import { Tenant } from '../models/tenant.model.js';
 import { Notification } from '../models/notification.model.js';
 import { emitNotificationNew } from '../realtime/socket.js';
 
+/**
+ * Renders tenant-branded email subject, email body, and concise SMS copy for a
+ * recognized `templateKey`, falling back to generic title/message fields.
+ *
+ * @param {string} templateKey - Template identifier (e.g., 'booking_confirmed', 'payment_success').
+ * @param {object} context
+ * @param {string} context.tenantName - Tenant display name for branding.
+ * @param {object} [context.data={}] - Template interpolation fields.
+ * @returns {{subject: string, body: string, sms: string}} Rendered channel payloads.
+ */
 function renderTemplate(templateKey, { tenantName, data = {} }) {
   switch (templateKey) {
     case 'booking_confirmed':
@@ -51,6 +68,17 @@ function renderTemplate(templateKey, { tenantName, data = {} }) {
   }
 }
 
+/**
+ * Sends an email via configured SMTP (`EMAIL_PROVIDER=smtp`) or falls back to
+ * Nodemailer's `jsonTransport` in sandbox mode so dev/test runs succeed without
+ * external SMTP credentials.
+ *
+ * @param {object} params
+ * @param {string} params.to - Recipient email address.
+ * @param {string} params.subject - Email subject line.
+ * @param {string} params.text - Plaintext email body.
+ * @returns {Promise<{status: 'sent'|'sandbox_sent', messageId: string}>} Delivery result.
+ */
 async function deliverEmail({ to, subject, text }) {
   const provider = String(process.env.EMAIL_PROVIDER || 'sandbox').toLowerCase();
   if (provider !== 'smtp' || !process.env.SMTP_HOST) {
@@ -83,6 +111,15 @@ async function deliverEmail({ to, subject, text }) {
   return { status: 'sent', messageId: info.messageId };
 }
 
+/**
+ * Dispatches an SMS via an HTTP webhook (`SMS_PROVIDER=webhook`) with a 5-second abort
+ * timeout, or returns `sandbox_sent` when running in sandbox mode.
+ *
+ * @param {object} params
+ * @param {string} params.to - Validated 10-digit recipient phone number.
+ * @param {string} params.message - SMS message text.
+ * @returns {Promise<{status: 'sent'|'sandbox_sent'}>} Delivery result.
+ */
 async function deliverSms({ to, message }) {
   const provider = String(process.env.SMS_PROVIDER || 'sandbox').toLowerCase();
   if (provider !== 'webhook' || !process.env.SMS_API_URL) {
@@ -114,6 +151,14 @@ async function deliverSms({ to, message }) {
   }
 }
 
+/**
+ * Executes an async delivery function up to `maxRetries + 1` total attempts, capturing
+ * retry count and final error for persistence on the Notification audit log.
+ *
+ * @param {Function} fn - Zero-arg async delivery callback.
+ * @param {number} [maxRetries=2] - Maximum retry attempts after the initial try.
+ * @returns {Promise<{ok: boolean, result?: object, error?: Error, retries: number}>} Delivery outcome.
+ */
 async function deliverWithRetry(fn, maxRetries = 2) {
   let attempt = 0;
   let lastError = null;
@@ -130,8 +175,23 @@ async function deliverWithRetry(fn, maxRetries = 2) {
 }
 
 /**
- * Dispatch Email and/or SMS notifications with duplicate prevention (event_key),
- * tenant-aware templates, retry handling, and delivery failure logging.
+ * Dispatches Email and/or SMS notifications with duplicate prevention via `(tenant_id, channel, event_key)`,
+ * tenant-aware template rendering, 10-digit phone normalization, retry handling,
+ * delivery status/error logging, and real-time Socket.IO emission.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.branchId=null] - Branch identifier.
+ * @param {string} params.module - Functional module key for module-scoped visibility.
+ * @param {string} params.templateKey - Template key passed to `renderTemplate`.
+ * @param {string} [params.eventKey] - Deterministic idempotency key (e.g., `booking_confirmed:<id>`).
+ * @param {string} [params.recipientEmail=''] - Target email address.
+ * @param {string} [params.recipientPhone=''] - Target phone number (normalized to 10 digits).
+ * @param {string} [params.entityType=''] - Related entity type.
+ * @param {string|import('mongoose').Types.ObjectId} [params.entityId=''] - Related entity ID.
+ * @param {object} [params.data={}] - Template variables.
+ * @param {Array<'email'|'sms'>} [params.channels=['email', 'sms']] - Channels to attempt.
+ * @returns {Promise<Array<object>>} Created or previously deduplicated Notification records.
  */
 export async function dispatchChannelNotifications({
   tenantId,

@@ -14,15 +14,22 @@ import {
 } from 'lucide-react';
 import { useSuperAdmin } from '../../context/SuperAdminContext.jsx';
 
+/**
+ * Platform Super Admin (`/sd`) login page.
+ * Authenticates `PLATFORM_SUPER_ADMIN` credentials via `useSuperAdmin().login`
+ * (backed by `platformApi`) and redirects authenticated admins to `/sd/dashboard`.
+ */
 export default function SuperAdminLogin() {
   const navigate = useNavigate();
   const { login } = useSuperAdmin();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  // Toggle plain-text password visibility in the login form
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  // Submit platform super admin credentials and redirect on success
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');

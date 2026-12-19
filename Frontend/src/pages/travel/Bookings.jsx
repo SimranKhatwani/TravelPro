@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Travel Bookings page in the Travel Operations module.
+ * Manages direct booking creation, booked services & passengers, status transitions,
+ * and the multi-step Demo Payment workflow (initiate pending payment, edit/save details,
+ * review, simulate success/failure, auto-post invoice & journal, and print/download PDF receipts).
+ */
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus, Eye, Pencil, CreditCard, FileDown, Printer, Trash2, CheckCircle2, ArrowLeft } from 'lucide-react';
@@ -28,6 +34,7 @@ const EMPTY_PAY_FORM = {
   failure_reason: '',
 };
 
+/** Maps an existing payment record (or null for new) into the Demo Payment modal state. */
 function buildPayFormFromPayment(pm, booking) {
   const details = pm?.payment_details || {};
   return {
@@ -46,6 +53,10 @@ function buildPayFormFromPayment(pm, booking) {
   };
 }
 
+/**
+ * Travel Bookings management view with direct booking creation, detail drawer
+ * (services, passengers, payment history with receipt PDFs), and Demo Payment modal.
+ */
 export default function Bookings() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
@@ -95,6 +106,7 @@ export default function Bookings() {
   const defaultBranchId =
     activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
 
+  /** Fetches paginated bookings, customer/supplier parties, and staff employees. */
   const loadData = async (targetPage = page) => {
     setLoading(true);
     setError('');
@@ -122,6 +134,7 @@ export default function Bookings() {
     setPage(1);
   }, [activeBranchId]);
 
+  /** Opens the direct booking creation modal with default 7-to-12 day travel window. */
   const openCreateModal = () => {
     setForm({
       party_id: customers[0]?.party_id || '',
@@ -144,6 +157,7 @@ export default function Bookings() {
     }
   }, [searchParams]);
 
+  /** Loads full booking record (services, passengers) and associated payments in parallel. */
   const openDetails = async (bookingId) => {
     try {
       const [bRes, payRes] = await Promise.all([
@@ -157,6 +171,7 @@ export default function Bookings() {
     }
   };
 
+  /** Creates a new confirmed direct booking with itemized services and non-empty passengers. */
   const handleCreateBooking = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -190,6 +205,7 @@ export default function Bookings() {
     }
   };
 
+  /** Transitions booking status (e.g. `completed` or `cancelled`) and refreshes details. */
   const handleStatusChange = async (bookingId, status) => {
     try {
       await api.patch(`/bookings/${bookingId}/status`, { status });
@@ -201,6 +217,7 @@ export default function Bookings() {
     }
   };
 
+  /** Appends an additional travel service line item to an active booking. */
   const handleAddService = async (e) => {
     e.preventDefault();
     if (!viewBooking) return;
@@ -221,6 +238,7 @@ export default function Bookings() {
     }
   };
 
+  /** Adds a passenger record to the viewed booking. */
   const handleAddPassenger = async (e) => {
     e.preventDefault();
     if (!viewBooking) return;
@@ -234,6 +252,7 @@ export default function Bookings() {
     }
   };
 
+  /** Removes a passenger record from the viewed booking. */
   const handleDeletePassenger = async (paxId) => {
     if (!viewBooking) return;
     try {
@@ -245,6 +264,7 @@ export default function Bookings() {
     }
   };
 
+  /** Opens the Demo Payment modal for a booking, optionally preloading a pending/finalized payment. */
   const openPayModal = async (booking, selectedPayment = null, initialStep = 'form') => {
     setDemoPayBooking(booking);
     setActivePendingPayment(selectedPayment?.status === 'PENDING' ? selectedPayment : null);
@@ -258,6 +278,7 @@ export default function Bookings() {
     }
   };
 
+  /** Builds sanitized mode-specific payment metadata (UPI, masked card last4, bank, UTR). */
   const buildSafeDetailsPayload = () => ({
     payer_name: payForm.payer_name,
     upi_id: payForm.payment_method === 'UPI' ? payForm.upi_id : '',
@@ -274,6 +295,11 @@ export default function Bookings() {
     notes: payForm.notes,
   });
 
+  /**
+   * Validates card last-4 digits, then either initiates a new idempotent PENDING payment
+   * (`POST /payments/initiate`) or updates an existing payment (`PUT /payments/:id`),
+   * optionally advancing to the `'review'` confirmation step.
+   */
   const handleSaveOrAdvancePayment = async (goToReview = false) => {
     if (!demoPayBooking) return;
     if (['Credit Card', 'Debit Card'].includes(payForm.payment_method) && payForm.card_last4) {
@@ -346,6 +372,10 @@ export default function Bookings() {
     }
   };
 
+  /**
+   * Finalizes a pending payment via `/payments/:id/process-demo` (supporting simulated failure
+   * verification where FAILED creates no accounting entries, or SUCCESS which posts receipt & journal).
+   */
   const handleConfirmProcessPayment = async (e) => {
     e.preventDefault();
     if (!demoPayBooking || !payForm.payment_id) return;

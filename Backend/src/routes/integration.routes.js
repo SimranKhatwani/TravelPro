@@ -1,3 +1,20 @@
+/**
+ * @file Tenant Booking Provider Integration routes.
+ * @module routes/integration
+ *
+ * Mount path: `/api/v1/integrations`
+ *
+ * Global router middlewares:
+ * - `authenticate`: Validates the tenant user's JWT access token.
+ * - `enforceTenantAccess`: Enforces strict tenant isolation.
+ * - `requireFeature(PLAN_FEATURES.BOOKING_INTEGRATIONS)`: Subscription plan feature gate;
+ *   rejects tenants whose active plan does not include external booking integrations.
+ *
+ * RBAC permission boundaries (`booking_integrations` module):
+ * - Configure integration (`POST /`): `booking_integrations.create`.
+ * - List integrations & live availability search (`GET /`, `POST /:id/search`): `booking_integrations.view`.
+ * - Toggle status & test connectivity (`PATCH /:id/status`, `POST /:id/test`): `booking_integrations.manage`.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -22,6 +39,7 @@ router.use(
   requireFeature(PLAN_FEATURES.BOOKING_INTEGRATIONS)
 );
 
+// Configure/save tenant credentials for a global booking provider (`booking_integrations.create`)
 router.post(
   '/',
   authorizePermission(MODULES.BOOKING_INTEGRATIONS, ACTIONS.CREATE),
@@ -39,6 +57,7 @@ router.post(
   }
 );
 
+// List configured provider integrations for the authenticated tenant (`booking_integrations.view`)
 router.get(
   '/',
   authorizePermission(MODULES.BOOKING_INTEGRATIONS, ACTIONS.VIEW),
@@ -52,6 +71,7 @@ router.get(
   }
 );
 
+// Enable or disable an existing integration (`body.status`) (`booking_integrations.manage`)
 router.patch(
   '/:id/status',
   validateObjectId('id'),
@@ -71,6 +91,7 @@ router.patch(
   }
 );
 
+// Verify provider credentials/connectivity for integration `id` (`booking_integrations.manage`)
 router.post(
   '/:id/test',
   validateObjectId('id'),
@@ -88,6 +109,7 @@ router.post(
   }
 );
 
+// Execute an external availability search using criteria in `req.body` (`booking_integrations.view`)
 router.post(
   '/:id/search',
   validateObjectId('id'),

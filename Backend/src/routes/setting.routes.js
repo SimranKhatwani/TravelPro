@@ -1,3 +1,10 @@
+/**
+ * Tenant Settings routes (`/api/v1/settings`).
+ * Module: Administration.
+ * Enforces JWT auth and tenant isolation. Exposes available financial years
+ * (dynamically derived from current year + existing records) and tenant-wide
+ * GST/TCS, origin state, currency, and document numbering configuration.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';

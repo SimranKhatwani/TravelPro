@@ -1,3 +1,20 @@
+/**
+ * @file Commission Rules, Calculations, and Settlement routes.
+ * @module routes/commission
+ *
+ * Mount path: `/api/v1/commissions`
+ *
+ * Global router middlewares:
+ * - `authenticate`: Validates the tenant user's JWT access token.
+ * - `enforceTenantAccess`: Enforces strict tenant isolation.
+ * - `enforceBranchAccess()`: Applies branch-level scoping on commission queries and mutations.
+ *
+ * RBAC permission boundaries (`financial_management` module):
+ * - Rules (`POST /rules`, `GET /rules`, `PUT /rules/:id`, `DELETE /rules/:id`): `create`, `view`, `edit`, `delete`.
+ * - Commissions (`POST /`, `GET /`, `GET /:id`, `PUT /:id`): `create`, `view`, `edit`.
+ * - Settlements & Approvals (`GET /settlements`, `POST /settlements`, `PATCH /:id/status`):
+ *   `view` for listing settlements; `approve` for settling or changing commission approval status.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -23,6 +40,8 @@ const router = Router();
 
 router.use(authenticate, enforceTenantAccess, enforceBranchAccess());
 
+// ---------- Commission Rules ----------
+// Create a commission calculation rule (`financial_management.create`)
 router.post(
   '/rules',
   authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.CREATE),
@@ -39,6 +58,7 @@ router.post(
   }
 );
 
+// List configured commission rules for the tenant (`financial_management.view`)
 router.get(
   '/rules',
   authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.VIEW),
@@ -52,6 +72,7 @@ router.get(
   }
 );
 
+// Update a commission rule by ObjectId (`id`) (`financial_management.edit`)
 router.put(
   '/rules/:id',
   validateObjectId('id'),
@@ -70,6 +91,7 @@ router.put(
   }
 );
 
+// Delete a commission rule by ObjectId (`id`) (`financial_management.delete`)
 router.delete(
   '/rules/:id',
   validateObjectId('id'),
@@ -87,6 +109,8 @@ router.delete(
   }
 );
 
+// ---------- Commission Records & Settlements ----------
+// Calculate and record a new commission entry (`financial_management.create`)
 router.post(
   '/',
   authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.CREATE),
@@ -104,6 +128,7 @@ router.post(
   }
 );
 
+// List commission entries within tenant and branch scope (`financial_management.view`)
 router.get(
   '/',
   authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.VIEW),
@@ -121,6 +146,7 @@ router.get(
   }
 );
 
+// List commission settlement batches (`financial_management.view`; registered before `/:id`)
 router.get(
   '/settlements',
   authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.VIEW),
@@ -137,6 +163,7 @@ router.get(
   }
 );
 
+// Settle approved commission payouts (`financial_management.approve`)
 router.post(
   '/settlements',
   authorizePermission(MODULES.FINANCIAL_MANAGEMENT, ACTIONS.APPROVE),
@@ -154,6 +181,7 @@ router.post(
   }
 );
 
+// Fetch a single commission record by ObjectId (`id`) (`financial_management.view`)
 router.get(
   '/:id',
   validateObjectId('id'),
@@ -172,6 +200,7 @@ router.get(
   }
 );
 
+// Edit a commission record by ObjectId (`id`) (`financial_management.edit`)
 router.put(
   '/:id',
   validateObjectId('id'),
@@ -192,6 +221,7 @@ router.put(
   }
 );
 
+// Approve, reject, or transition commission status with optional `body.reason` (`financial_management.approve`)
 router.patch(
   '/:id/status',
   validateObjectId('id'),

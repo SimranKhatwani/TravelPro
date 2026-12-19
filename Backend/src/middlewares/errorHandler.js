@@ -1,7 +1,18 @@
+/**
+ * @fileoverview Terminal Express middleware for 404 handling and centralized error serialization.
+ * Must be registered after all API routers: `notFoundHandler` first, followed by `errorHandler`.
+ * Normalizes `AppError`, Mongoose validation/cast/duplicate-key errors, and JWT errors into
+ * consistent `{ success: false, code, message, details? }` JSON responses.
+ */
+
 import { AppError } from '../utils/AppError.js';
 
 /**
- * Handle unknown routes with a structured 404 response.
+ * Handle unmatched routes with a structured 404 JSON payload.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @returns {void}
  */
 export function notFoundHandler(req, res) {
   res.status(404).json({
@@ -12,7 +23,16 @@ export function notFoundHandler(req, res) {
 }
 
 /**
- * Global Express error handling middleware.
+ * Global 4-argument Express error handling middleware.
+ * Delegates to Express's default handler if headers were already flushed, otherwise maps known
+ * application, Mongoose, MongoDB (`11000`), and JWT errors to HTTP status codes and redacts
+ * unexpected internal error messages in production.
+ *
+ * @param {any} err
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {any}
  */
 export function errorHandler(err, req, res, next) {
   if (res.headersSent) {
@@ -49,6 +69,7 @@ export function errorHandler(err, req, res, next) {
     });
   }
 
+  // MongoDB E11000 unique index violation
   if (err?.code === 11000) {
     const fields = Object.keys(err.keyPattern || err.keyValue || {});
     return res.status(409).json({

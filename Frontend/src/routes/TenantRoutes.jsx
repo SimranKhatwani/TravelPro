@@ -1,3 +1,6 @@
+/**
+ * @fileoverview Tenant ERP route definitions, session gate, and RBAC permission guard.
+ */
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { ERPProvider, useERP } from '../context/ERPContext.jsx';
 import AppLayout from '../components/layout/AppLayout.jsx';
@@ -32,6 +35,13 @@ import StaffDirectory from '../pages/admin/StaffDirectory.jsx';
 import { NotificationsPage, AuditLogsPage } from '../pages/admin/NotificationsLogs.jsx';
 import SettingsPage from '../pages/admin/SettingsPage.jsx';
 
+/**
+ * Route-level RBAC guard verifying that the active tenant user holds at least one required permission.
+ * @param {object} props
+ * @param {string|string[]} props.permission - Single permission key or array of accepted keys (OR logic).
+ * @param {React.ReactNode} props.children - Protected page component.
+ * @returns {JSX.Element}
+ */
 function PermissionRoute({ permission, children }) {
   const { hasPermission } = useERP();
   if (!hasPermission(permission)) {
@@ -46,6 +56,10 @@ function PermissionRoute({ permission, children }) {
   return children;
 }
 
+/**
+ * Switches between session verification loader, public unauthenticated routes, and authenticated ERP shell.
+ * @returns {JSX.Element}
+ */
 function TenantShell() {
   const { authLoading, isAuthenticated } = useERP();
 
@@ -147,6 +161,10 @@ function TenantShell() {
   );
 }
 
+/**
+ * Tenant route tree wrapped with `ERPProvider` to isolate tenant state from Super Admin state.
+ * @returns {JSX.Element}
+ */
 export default function TenantRoutes() {
   return (
     <ERPProvider>

@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Booking Providers Catalog page in the Booking Integrations module.
+ * Displays platform-certified GDS, airline, hotel, and aggregator providers curated
+ * by Platform Administration for tenant integration setup.
+ */
 import { useEffect, useState } from 'react';
 import { Globe, Eye, RefreshCw } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
@@ -7,12 +12,16 @@ import Modal from '../../components/ui/Modal.jsx';
 import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
 
+/**
+ * Read-only Booking Providers directory with capability and required-credential inspection modal.
+ */
 export default function BookingProviders() {
   const [providers, setProviders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [viewProvider, setViewProvider] = useState(null);
 
+  /** Fetches the global booking provider registry from `/providers`. */
   const loadProviders = async () => {
     setLoading(true);
     setError('');

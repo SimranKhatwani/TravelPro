@@ -1,3 +1,9 @@
+/**
+ * ProviderBooking model (`provider_bookings` collection).
+ * Tracks external booking references, request/response metadata, sync status,
+ * and retry history linking an internal `Booking` to a tenant's `CompanyIntegration`
+ * and global `BookingProvider`.
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 

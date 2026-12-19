@@ -1,3 +1,11 @@
+/**
+ * @fileoverview Adjustment Note service handling Credit Notes (against Sales Invoices)
+ * and Debit Notes (against Purchase Bills).
+ *
+ * All adjustments execute inside an atomic database transaction to update target document
+ * outstanding balances/statuses, split GST (CGST/SGST vs. IGST) according to the target
+ * document's intra-state flag, post balanced reversal journals, and log an audit trail.
+ */
 import { AppError } from '../utils/AppError.js';
 import { assertPositiveAmount, round2 } from '../utils/numbers.js';
 import { isValidObjectId, sameObjectId, toObjectId } from '../utils/objectId.js';
@@ -10,6 +18,23 @@ import { SalesInvoice } from '../models/salesInvoice.model.js';
 import { getOrCreateTenantSettings } from './setting.service.js';
 import { AdjustmentNote } from '../models/adjustmentNote.model.js';
 
+/**
+ * Issues a Credit Note or Debit Note against a posted Sales Invoice or Purchase Bill.
+ *
+ * Business & Accounting Rules:
+ * - Credit Notes must target a non-draft/non-cancelled `SalesInvoice` and cannot exceed its
+ *   `outstanding_amount`. Posts Dr Revenue (4001) + Dr Output GST (2002) / Cr Accounts Receivable (1101).
+ * - Debit Notes must target a non-draft/non-cancelled `PurchaseBill` and cannot exceed its
+ *   `outstanding_amount`. Posts Dr Accounts Payable (2001) / Cr Travel Service Costs (5001) + Cr Input GST ITC (1103).
+ * - Enforces branch scope so branch-restricted users cannot adjust documents of another branch.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Enforced branch ID for branch-restricted actors, or null.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Adjustment note input (`note_type`, target ID, `reason`, `subtotal`/`amount`, `tax_rate`).
+ * @returns {Promise<object>} Serialized AdjustmentNote document.
+ */
 export async function createAdjustmentNote({
   tenantId,
   branchScope,
@@ -309,6 +334,16 @@ export async function createAdjustmentNote({
   });
 }
 
+/**
+ * Lists adjustment notes for a tenant (optionally scoped to a branch and `note_type`),
+ * sorted newest first with party and target invoice/bill references populated.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch filter for branch-restricted users.
+ * @param {object} [params.queryParams={}] - Optional query filters (`note_type`).
+ * @returns {Promise<Array<object>>} Serialized AdjustmentNote records.
+ */
 export async function listAdjustmentNotes({ tenantId, branchScope, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (branchScope) filter.branch_id = toObjectId(branchScope);

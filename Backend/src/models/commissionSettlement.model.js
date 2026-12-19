@@ -3,6 +3,20 @@ import { createEntitySchema } from '../utils/schemaHelper.js';
 
 const { Schema } = mongoose;
 
+/**
+ * Commission Settlement model (`commission_settlements` collection).
+ *
+ * Domain role: Records individual payout disbursements made against a `Commission` accrual,
+ * supporting partial or full settlement across payroll, cash, or bank channels.
+ *
+ * References:
+ * - Tenant-scoped via `tenant_id` (`Tenant`) and optional `branch_id` (`Branch`).
+ * - Child of `commission_id` (`Commission`); links to `payment_account_id` (`Account`) and `created_by` (`User`).
+ *
+ * Isolation & constraints:
+ * - Multi-tenant isolated via `tenant_id`.
+ * - Compound unique index `(tenant_id, settlement_number)` prevents duplicate settlement voucher numbers per tenant.
+ */
 const commissionSettlementSchema = createEntitySchema(
   {
     tenant_id: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
@@ -29,6 +43,7 @@ const commissionSettlementSchema = createEntitySchema(
   { pk: 'settlement_id', collection: 'commission_settlements' }
 );
 
+// Enforce unique settlement voucher numbers per tenant
 commissionSettlementSchema.index({ tenant_id: 1, settlement_number: 1 }, { unique: true });
 
 export const CommissionSettlement =

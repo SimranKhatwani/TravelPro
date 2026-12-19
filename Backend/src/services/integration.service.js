@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Tenant Booking Integration service for configuring external GDS/aggregator
+ * credentials, encrypting secrets at rest, toggling integration status, testing connectivity,
+ * and querying live/sandbox availability through provider adapters.
+ */
 import { AppError } from '../utils/AppError.js';
 import { decryptCredentials, encryptCredentials } from '../utils/crypto.js';
 import { isValidObjectId, toObjectId } from '../utils/objectId.js';
@@ -6,12 +11,30 @@ import { BookingProvider } from '../models/bookingProvider.model.js';
 import { resolveProviderAdapter } from './adapters/providerAdapter.js';
 import { CompanyIntegration } from '../models/companyIntegration.model.js';
 
+/**
+ * Produces a masked display hint (e.g., `****1234`) from the first non-empty credential
+ * value so the UI can confirm credentials are stored without exposing secrets.
+ *
+ * @param {object} [credentials={}] - Raw credential key-value pairs.
+ * @returns {string} Masked credential hint.
+ */
 function maskSecretHint(credentials = {}) {
   const firstVal = Object.values(credentials).find((v) => typeof v === 'string' && v.length > 0);
   if (!firstVal) return '****';
   return `****${firstVal.slice(-4)}`;
 }
 
+/**
+ * Creates or updates a tenant's `CompanyIntegration` for an active `BookingProvider`.
+ * Verifies required credentials via the provider adapter, encrypts them before storage,
+ * stores only a masked hint in plain text, and logs an audit entry.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Integration settings (`provider_id`, `credentials`, `configuration`, `status`).
+ * @returns {Promise<object>} Serialized CompanyIntegration with populated `provider_id`.
+ */
 export async function configureIntegration({ tenantId, actorUserId, payload = {} }) {
   const { provider_id, credentials = {}, configuration = { sandbox_mode: true }, status = 'active' } =
     payload;
@@ -59,6 +82,13 @@ export async function configureIntegration({ tenantId, actorUserId, payload = {}
   return populated.toJSON();
 }
 
+/**
+ * Lists all configured booking integrations for a tenant with their provider definitions.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @returns {Promise<Array<object>>} Serialized CompanyIntegration records.
+ */
 export async function listIntegrations({ tenantId }) {
   const items = await CompanyIntegration.find({ tenant_id: toObjectId(tenantId) })
     .populate('provider_id')
@@ -66,6 +96,16 @@ export async function listIntegrations({ tenantId }) {
   return items.map((i) => i.toJSON());
 }
 
+/**
+ * Activates or deactivates a tenant's configured booking integration and records an audit log.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.integrationId - Integration identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {'active'|'inactive'} params.status - Desired integration status.
+ * @returns {Promise<object>} Updated CompanyIntegration object.
+ */
 export async function toggleIntegrationStatus({ tenantId, integrationId, actorUserId, status }) {
   if (!['active', 'inactive'].includes(status)) {
     throw new AppError('status must be active or inactive', 400, 'VALIDATION_ERROR');
@@ -93,6 +133,17 @@ export async function toggleIntegrationStatus({ tenantId, integrationId, actorUs
   return integration.toJSON();
 }
 
+/**
+ * Queries travel inventory availability through an active integration's adapter,
+ * decrypting stored credentials in memory only for the adapter call and recording
+ * `last_sync_at` or `last_error` on the integration record.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.integrationId - Integration identifier.
+ * @param {object} [params.criteria={}] - Provider search criteria (origin, destination, dates, etc.).
+ * @returns {Promise<object>} Normalized availability response from the provider adapter.
+ */
 export async function searchProviderAvailability({ tenantId, integrationId, criteria = {} }) {
   const integration = await CompanyIntegration.findOne({
     _id: toObjectId(integrationId),
@@ -122,6 +173,16 @@ export async function searchProviderAvailability({ tenantId, integrationId, crit
   }
 }
 
+/**
+ * Executes a connection health check against the provider adapter using decrypted
+ * credentials. Clears `last_error` on success or marks status `'error'` with the failure
+ * message on error.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.integrationId - Integration identifier.
+ * @returns {Promise<object>} Connection test result from the adapter.
+ */
 export async function testTenantIntegration({ tenantId, integrationId }) {
   const integration = await CompanyIntegration.findOne({
     _id: toObjectId(integrationId),

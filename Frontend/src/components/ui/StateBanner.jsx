@@ -1,5 +1,15 @@
+/**
+ * @fileoverview Reusable error alert banner with retry action and workspace loading state spinner.
+ */
 import { AlertCircle, RefreshCw } from 'lucide-react';
 
+/**
+ * Renders an inline error banner with an optional Retry button when `message` is truthy.
+ * @param {object} props
+ * @param {string} props.message - Error message to display; renders nothing when empty.
+ * @param {Function} [props.onRetry] - Optional retry callback.
+ * @returns {JSX.Element|null}
+ */
 export function ErrorState({ message, onRetry }) {
   if (!message) return null;
   return (
@@ -21,6 +31,12 @@ export function ErrorState({ message, onRetry }) {
   );
 }
 
+/**
+ * Renders a centered loading card while workspace data is fetched.
+ * @param {object} [props]
+ * @param {string} [props.label='Loading workspace data...']
+ * @returns {JSX.Element}
+ */
 export function LoadingState({ label = 'Loading workspace data...' }) {
   return (
     <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-12 text-center text-sm text-slate-500">

@@ -8,6 +8,11 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate, formatINR } from '../../utils/formatters.js';
 
+/**
+ * Platform Super Admin (`/sd`) page for managing tenant subscriptions.
+ * Reviews subscription history, approves pending upgrade requests, cancels plans,
+ * and provisions active subscriptions for tenants via `platformApi`.
+ */
 export default function Subscriptions() {
   const { showToast } = useSuperAdmin();
   const [subscriptions, setSubscriptions] = useState([]);
@@ -24,6 +29,7 @@ export default function Subscriptions() {
     replace_active: true,
   });
 
+  // Load status-filtered subscriptions along with tenant and plan lookup lists via `platformApi`
   const loadData = async () => {
     setLoading(true);
     setError('');
@@ -50,6 +56,7 @@ export default function Subscriptions() {
     loadData();
   }, [statusFilter]);
 
+  // Provision a new active subscription for the selected tenant and plan via `platformApi`
   const handleAssign = async (e) => {
     e.preventDefault();
     try {
@@ -65,6 +72,7 @@ export default function Subscriptions() {
     }
   };
 
+  // Approve pending subscription requests via `/activate` or update lifecycle status via `/status`
   const handleUpdateStatus = async (sub, status) => {
     try {
       if (status === 'active' && sub.subscription_status === 'pending') {

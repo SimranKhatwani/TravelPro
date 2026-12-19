@@ -1,3 +1,22 @@
+/**
+ * @file Double-Entry Journal Entry routes.
+ * @module routes/journalEntry
+ *
+ * Mount path: `/api/v1/journal-entries`
+ *
+ * Global router middlewares:
+ * - `authenticate`: Validates the tenant user's JWT access token.
+ * - `enforceTenantAccess`: Enforces strict tenant isolation.
+ * - `enforceBranchAccess()`: Applies branch-level scoping on journal entries.
+ *
+ * RBAC permission boundaries (`accounting_taxation` module):
+ * - Create manual draft entry (`POST /`): `accounting_taxation.create`.
+ * - List / Read (`GET /`, `GET /:id`): `accounting_taxation.view`.
+ * - Edit draft entry (`PUT /:id`): `accounting_taxation.edit`.
+ * - Post, reverse, or delete guard (`POST /:id/post`, `POST /:id/reverse`, `DELETE /:id`):
+ *   `accounting_taxation.approve`. Hard deletion is always forbidden (`403 JOURNAL_DELETION_FORBIDDEN`);
+ *   posted entries must be corrected via `POST /:id/reverse`.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -19,6 +38,7 @@ const router = Router();
 
 router.use(authenticate, enforceTenantAccess, enforceBranchAccess());
 
+// Create a manual draft journal entry (`accounting_taxation.create`)
 router.post(
   '/',
   authorizePermission(MODULES.ACCOUNTING_TAXATION, ACTIONS.CREATE),
@@ -37,6 +57,7 @@ router.post(
   }
 );
 
+// Paginated list of journal entries within tenant and branch scope (`accounting_taxation.view`)
 router.get(
   '/',
   authorizePermission(MODULES.ACCOUNTING_TAXATION, ACTIONS.VIEW),
@@ -54,6 +75,7 @@ router.get(
   }
 );
 
+// Retrieve a single journal entry with debit/credit lines by ObjectId (`id`)
 router.get(
   '/:id',
   validateObjectId('id'),
@@ -72,6 +94,7 @@ router.get(
   }
 );
 
+// Update an unposted draft journal entry (`accounting_taxation.edit`)
 router.put(
   '/:id',
   validateObjectId('id'),
@@ -92,6 +115,7 @@ router.put(
   }
 );
 
+// Immutability guard: verifies existence/access, then rejects deletion with 403 (`accounting_taxation.approve`)
 router.delete(
   '/:id',
   validateObjectId('id'),
@@ -116,6 +140,7 @@ router.delete(
   }
 );
 
+// Post a draft journal entry to the general ledger (`accounting_taxation.approve`)
 router.post(
   '/:id/post',
   validateObjectId('id'),
@@ -135,6 +160,7 @@ router.post(
   }
 );
 
+// Create a contra-reversal entry for a posted journal entry with optional `body.reason` (`accounting_taxation.approve`)
 router.post(
   '/:id/reverse',
   validateObjectId('id'),

@@ -1,3 +1,9 @@
+/**
+ * TravelDocument model (`travel_documents` collection).
+ * Stores metadata for uploaded passenger/booking documents (passport, visa, ticket,
+ * voucher, insurance) linked to `Booking` and optional `BookingPassenger`.
+ * Binary blobs live in MongoDB GridFS (`storage_provider: 'gridfs'`), local disk, or S3.
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 

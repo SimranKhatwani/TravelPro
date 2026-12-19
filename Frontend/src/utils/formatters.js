@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Shared Indian localization, financial-year, currency formatting, phone validation,
+ * and PAN/GSTIN checksum validation utilities.
+ */
 export const INDIAN_STATES = [
   { code: '08', name: 'Rajasthan' },
   { code: '07', name: 'Delhi' },
@@ -74,6 +78,11 @@ export const EXPENSE_CATEGORIES = [
   'Miscellaneous',
 ];
 
+/**
+ * Formats a numeric value in Indian Rupee (`en-IN`) currency notation with two decimal places.
+ * @param {number|string} value
+ * @returns {string}
+ */
 export function formatINR(value) {
   const num = Number(value) || 0;
   return new Intl.NumberFormat('en-IN', {
@@ -84,6 +93,11 @@ export function formatINR(value) {
   }).format(num);
 }
 
+/**
+ * Formats large INR values into compact Cr (Crore), L (Lakh), or K suffixes.
+ * @param {number|string} value
+ * @returns {string}
+ */
 export function formatINRCompact(value) {
   const num = Number(value) || 0;
   const abs = Math.abs(num);
@@ -94,6 +108,11 @@ export function formatINRCompact(value) {
   return formatINR(num);
 }
 
+/**
+ * Formats an ISO date string into `DD MMM YYYY` (`en-IN` locale), returning `'-'` when empty.
+ * @param {string} isoDate
+ * @returns {string}
+ */
 export function formatDate(isoDate) {
   if (!isoDate) return '-';
   const d = new Date(isoDate);
@@ -105,6 +124,11 @@ export function formatDate(isoDate) {
   });
 }
 
+/**
+ * Converts a Date or date-like input to `YYYY-MM-DD` in local time.
+ * @param {Date|string|number} [date=new Date()]
+ * @returns {string}
+ */
 export function toISODate(date = new Date()) {
   const d = date instanceof Date ? date : new Date(date);
   const y = d.getFullYear();
@@ -113,15 +137,30 @@ export function toISODate(date = new Date()) {
   return `${y}-${m}-${day}`;
 }
 
+/**
+ * Rounds a number to two decimal places using `Number.EPSILON` to mitigate floating-point drift.
+ * @param {number|string} val
+ * @returns {number}
+ */
 export function round2(val) {
   return Math.round((Number(val) + Number.EPSILON) * 100) / 100;
 }
 
+/**
+ * Generates a lightweight client-side unique identifier for UI elements (e.g. toast notifications).
+ * @param {string} [prefix='ID']
+ * @returns {string}
+ */
 export function generateId(prefix = 'ID') {
   const rand = Math.random().toString(36).slice(2, 7).toUpperCase();
   return `${prefix}-${Date.now().toString(36).toUpperCase()}-${rand}`;
 }
 
+/**
+ * Computes the Indian Financial Year string (`YYYY-YY`, April–March cycle) for a given date.
+ * @param {Date|string|number} [date=new Date()]
+ * @returns {string}
+ */
 export function getCurrentFinancialYear(date = new Date()) {
   const d = new Date(date);
   const year = d.getFullYear();
@@ -131,6 +170,12 @@ export function getCurrentFinancialYear(date = new Date()) {
   return `${startYear}-${endShort}`;
 }
 
+/**
+ * Generates `count` consecutive financial year options starting from `baseDate`'s FY.
+ * @param {number} [count=3]
+ * @param {Date|string|number} [baseDate=new Date()]
+ * @returns {string[]}
+ */
 export function getFinancialYearOptions(count = 3, baseDate = new Date()) {
   const current = getCurrentFinancialYear(baseDate);
   const startYear = Number(current.split('-')[0]);
@@ -141,6 +186,12 @@ export function getFinancialYearOptions(count = 3, baseDate = new Date()) {
   });
 }
 
+/**
+ * Returns true if the `YYYY-YY` financial year precedes the current financial year.
+ * @param {string} fy
+ * @param {Date|string|number} [baseDate=new Date()]
+ * @returns {boolean}
+ */
 export function isPastFinancialYear(fy, baseDate = new Date()) {
   if (!fy || typeof fy !== 'string') return false;
   const match = fy.trim().match(/^(\d{4})-(\d{2})$/);
@@ -150,16 +201,32 @@ export function isPastFinancialYear(fy, baseDate = new Date()) {
   return fyStartYear < currentStartYear;
 }
 
+/**
+ * Strips non-digit characters and caps input to 10 digits for live Indian mobile inputs.
+ * @param {string|number} value
+ * @returns {string}
+ */
 export function sanitizePhoneInput(value) {
   return String(value || '').replace(/\D/g, '').slice(0, 10);
 }
 
+/**
+ * Normalizes stored phone values (e.g. `+91...`) down to the trailing 10 digits.
+ * @param {string|number} value
+ * @returns {string}
+ */
 export function normalizeLoadedPhone(value) {
   const digits = String(value || '').replace(/\D/g, '');
   if (!digits) return '';
   return digits.length > 10 ? digits.slice(-10) : digits;
 }
 
+/**
+ * Validates a 10-digit Indian phone number (non-zero leading digit, rejects repeated-digit placeholders).
+ * @param {string|number} value
+ * @param {{ required?: boolean }} [options]
+ * @returns {boolean}
+ */
 export function isValidPhone(value, { required = false } = {}) {
   const trimmed = String(value || '').trim();
   if (!trimmed) return !required;
@@ -184,10 +251,20 @@ export const GSTIN_STRUCTURE_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-
 const GSTIN_CHARSET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const VALID_STATE_CODES = new Set([...INDIAN_STATES.map((s) => s.code), '28']);
 
+/**
+ * Uppercases and strips whitespace from PAN/GSTIN strings prior to validation.
+ * @param {string} value
+ * @returns {string}
+ */
 export function normalizeTaxId(value) {
   return String(value || '').replace(/\s+/g, '').toUpperCase();
 }
 
+/**
+ * Resolves an Indian state name, alias, or 2-digit GST state code to its canonical 2-digit code.
+ * @param {string} stateNameOrCode
+ * @returns {string}
+ */
 export function resolveIndianStateCode(stateNameOrCode) {
   const raw = String(stateNameOrCode || '').trim();
   if (!raw) return '';
@@ -207,6 +284,11 @@ export function resolveIndianStateCode(stateNameOrCode) {
   return aliases[raw.toLowerCase()] || '';
 }
 
+/**
+ * Computes the 15th GSTIN checksum character from the first 14 characters using base-36 weighted mod-36.
+ * @param {string} gstinFirst14
+ * @returns {string} Single checksum character or `''` if input is invalid.
+ */
 export function computeGstinCheckChar(gstinFirst14) {
   const str = normalizeTaxId(gstinFirst14);
   if (str.length !== 14) return '';
@@ -224,6 +306,12 @@ export function computeGstinCheckChar(gstinFirst14) {
   return GSTIN_CHARSET[checkCodePoint];
 }
 
+/**
+ * Validates an Indian PAN (10-char `[A-Z]{5}[0-9]{4}[A-Z]`); returns error message or `''` when valid.
+ * @param {string} value
+ * @param {{ required?: boolean }} [options]
+ * @returns {string}
+ */
 export function validatePanInput(value, { required = false } = {}) {
   const pan = normalizeTaxId(value);
   if (!pan) return required ? 'PAN is required (e.g. AABCR1234F)' : '';
@@ -233,6 +321,12 @@ export function validatePanInput(value, { required = false } = {}) {
   return '';
 }
 
+/**
+ * Validates a 15-character GSTIN including structure, state code, mod-36 checksum, and optional PAN/state consistency.
+ * @param {string} value
+ * @param {{ pan?: string, state?: string, stateCode?: string, required?: boolean }} [options]
+ * @returns {string} Error message or `''` when valid.
+ */
 export function validateGstinInput(value, { pan = '', state = '', stateCode = '', required = false } = {}) {
   const gstin = normalizeTaxId(value);
   if (!gstin) return required ? 'GSTIN is required (e.g. 08AABCR1234F1ZS)' : '';
@@ -261,6 +355,11 @@ export function validateGstinInput(value, { pan = '', state = '', stateCode = ''
   return '';
 }
 
+/**
+ * Returns a structurally valid sample GSTIN placeholder for the given state name or code.
+ * @param {string} stateNameOrCode
+ * @returns {string}
+ */
 export function getSampleGstinForState(stateNameOrCode) {
   const code = resolveIndianStateCode(stateNameOrCode) || '08';
   return SAMPLE_TAX_IDS.GSTIN_BY_STATE[code] || SAMPLE_TAX_IDS.DEFAULT_GSTIN;

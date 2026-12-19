@@ -16,6 +16,7 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate } from '../../utils/formatters.js';
 
+/** Summary KPI card for platform-wide tenant, subscription, plan, and provider counts. */
 function StatCard({ title, value, subtitle, icon: Icon }) {
   return (
     <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
@@ -35,11 +36,17 @@ function StatCard({ title, value, subtitle, icon: Icon }) {
   );
 }
 
+/**
+ * Platform Super Admin (`/sd`) overview dashboard.
+ * Fetches SaaS governance telemetry, monthly tenant growth, recent onboardings,
+ * and cross-tenant audit activity from `platformApi.get('/dashboard')`.
+ */
 export default function SuperAdminDashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Load aggregated platform telemetry via `platformApi`
   const loadDashboard = async () => {
     setLoading(true);
     setError('');

@@ -1,3 +1,9 @@
+/**
+ * @fileoverview HTTP request handlers for tenant RBAC roles and module/submodule permissions.
+ * Forwards the acting user's `req.permissionSet` and `req.user.role_name` to the service layer
+ * to prevent privilege escalation (e.g., granting permissions the actor does not hold).
+ */
+
 import {
   createRole,
   deleteRole,
@@ -10,6 +16,14 @@ import {
   updateRoleStatus,
 } from '../services/role.service.js';
 
+/**
+ * Create a custom RBAC role for the authenticated tenant.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function createRoleHandler(req, res, next) {
   try {
     const result = await createRole({
@@ -24,6 +38,14 @@ export async function createRoleHandler(req, res, next) {
   }
 }
 
+/**
+ * List all roles belonging to the authenticated tenant, optionally filtered by status.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function listRolesHandler(req, res, next) {
   try {
     const roles = await listRoles({
@@ -36,6 +58,14 @@ export async function listRolesHandler(req, res, next) {
   }
 }
 
+/**
+ * Retrieve a single tenant role and its assigned permissions by role ID.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function getRoleByIdHandler(req, res, next) {
   try {
     const result = await getRoleById({
@@ -48,6 +78,14 @@ export async function getRoleByIdHandler(req, res, next) {
   }
 }
 
+/**
+ * Update a tenant role's metadata and/or permissions while enforcing privilege-escalation guards.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function updateRoleHandler(req, res, next) {
   try {
     const result = await updateRole({
@@ -64,6 +102,14 @@ export async function updateRoleHandler(req, res, next) {
   }
 }
 
+/**
+ * Activate or deactivate a tenant role (system roles cannot be deactivated).
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function updateRoleStatusHandler(req, res, next) {
   try {
     const role = await updateRoleStatus({
@@ -78,6 +124,14 @@ export async function updateRoleStatusHandler(req, res, next) {
   }
 }
 
+/**
+ * Delete an unused custom role within the authenticated tenant.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function deleteRoleHandler(req, res, next) {
   try {
     const result = await deleteRole({
@@ -90,6 +144,14 @@ export async function deleteRoleHandler(req, res, next) {
   }
 }
 
+/**
+ * Return the catalog of available RBAC permission modules, submodules, and actions.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function listPermissionModulesHandler(req, res, next) {
   try {
     const modules = listPermissionModules();
@@ -99,6 +161,14 @@ export async function listPermissionModulesHandler(req, res, next) {
   }
 }
 
+/**
+ * Fetch the explicit permission keys assigned to a specific tenant role.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function getRolePermissionsHandler(req, res, next) {
   try {
     const permissions = await getRolePermissions({
@@ -111,6 +181,14 @@ export async function getRolePermissionsHandler(req, res, next) {
   }
 }
 
+/**
+ * Replace the permission keys assigned to a tenant role, bounded by the actor's own permissions.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function updateRolePermissionsHandler(req, res, next) {
   try {
     const result = await updateRolePermissions({

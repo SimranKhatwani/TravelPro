@@ -4,6 +4,20 @@ import { phoneSchemaValidator } from '../utils/phone.js';
 
 const { Schema } = mongoose;
 
+/**
+ * Employee model (`employees` collection).
+ *
+ * Domain role: Stores staff HR profiles, branch assignment, compensation, commission eligibility,
+ * and optional linkage to a login `User` account.
+ *
+ * References:
+ * - Tenant-scoped via `tenant_id` (`Tenant`) and optional `branch_id` (`Branch`).
+ * - Optional link to `user_id` (`User`); referenced by `Enquiry`, `Booking` (`assigned_employee_id`), and `Commission`.
+ *
+ * Isolation & constraints:
+ * - Multi-tenant isolated via `tenant_id`.
+ * - Compound unique index `(tenant_id, employee_code)` ensures unique employee codes within each tenant.
+ */
 const employeeSchema = createEntitySchema(
   {
     tenant_id: {
@@ -80,6 +94,7 @@ const employeeSchema = createEntitySchema(
   { pk: 'employee_id', collection: 'employees' }
 );
 
+// Enforce unique employee codes per tenant
 employeeSchema.index({ tenant_id: 1, employee_code: 1 }, { unique: true });
 
 export const Employee =

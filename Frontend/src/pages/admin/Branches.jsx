@@ -22,8 +22,14 @@ const EMPTY_BRANCH = {
   status: 'active',
 };
 
+/**
+ * Tenant Admin portal page for managing organization branches.
+ * Loads branch records and active subscription data via tenant-scoped `api`,
+ * enforces subscription branch quotas, and validates 10-digit phone numbers.
+ */
 export default function Branches() {
   const { hasPermission, refreshBootstrap, showToast, subscription } = useERP();
+  // Gate create/edit/delete controls behind branch administration RBAC permission
   const canManage = hasPermission('administration.manage_branches');
 
   const [branches, setBranches] = useState([]);
@@ -35,6 +41,7 @@ export default function Branches() {
   const [form, setForm] = useState(EMPTY_BRANCH);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  // Fetch branch list alongside current subscription to evaluate branch quota usage
   const loadData = async () => {
     setLoading(true);
     setError('');
@@ -56,10 +63,12 @@ export default function Branches() {
     loadData();
   }, []);
 
+  // Enforce SaaS plan quota against currently active branches
   const branchLimit = subInfo?.plan_id?.branch_limit ?? subInfo?.usage?.branches_limit ?? null;
   const activeCount = branches.filter((b) => b.status === 'active').length;
   const quotaExceeded = branchLimit !== null && activeCount >= branchLimit;
 
+  // Validate 10-digit phone format and persist branch changes via tenant `api`
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!isValidPhone(form.phone)) {
@@ -94,6 +103,7 @@ export default function Branches() {
     }
   };
 
+  // Delete branch via tenant `api` and sync global ERP bootstrap state
   const handleDeleteBranch = async () => {
     if (!deleteTarget?.branch_id) return;
     try {

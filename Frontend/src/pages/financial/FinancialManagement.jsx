@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Unified Financial Management hub page.
+ * Coordinates URL-synchronized tabs for Customer Receipts & Booking Payments,
+ * Vendor Payments, Operating Expenses, Refunds & Reversals, and Commissions.
+ */
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowDownLeft, ArrowUpRight, Percent, RotateCcw, Wallet } from 'lucide-react';
@@ -16,6 +21,10 @@ const TABS = [
   { id: 'commissions', label: 'Commissions & Settlements', icon: Percent },
 ];
 
+/**
+ * Tabbed Financial Management workspace container.
+ * Supports deep linking via `?tab=` and auto-opening creation modals via `?new=1`.
+ */
 export default function FinancialManagement() {
   const [searchParams, setSearchParams] = useSearchParams();
   const paramTab = searchParams.get('tab');
@@ -23,6 +32,7 @@ export default function FinancialManagement() {
   const [activeTab, setActiveTab] = useState(validTab);
   const [openNew, setOpenNew] = useState(searchParams.get('new') === '1');
 
+  // Sync active tab and `new=1` trigger when URL search params change
   useEffect(() => {
     if (TABS.some((t) => t.id === paramTab)) {
       setActiveTab(paramTab);
@@ -32,12 +42,14 @@ export default function FinancialManagement() {
     }
   }, [paramTab, searchParams]);
 
+  /** Switches active financial sub-view and updates URL query parameters. */
   const handleSelectTab = (id) => {
     setActiveTab(id);
     setOpenNew(false);
     setSearchParams({ tab: id }, { replace: true });
   };
 
+  /** Resets the `openNew` flag after a child view consumes the deep-link modal trigger. */
   const consumeNew = () => {
     setOpenNew(false);
     setSearchParams({ tab: activeTab }, { replace: true });

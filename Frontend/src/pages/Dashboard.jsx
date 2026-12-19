@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Executive Dashboard page for the TravelPro ERP workspace.
+ * Aggregates live tenant operational KPIs (enquiries, quotations, bookings) and
+ * double-entry financial metrics (sales, purchases, profit, receivables, payables)
+ * scoped to the active branch, financial year, and optional date range.
+ */
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -37,16 +43,22 @@ import { formatDate, formatINR, formatINRCompact } from '../utils/formatters.js'
 const PIPELINE_COLORS = ['#0d9488', '#0284c7', '#4f46e5', '#10b981', '#e11d48'];
 const BAR_COLORS = ['#0d9488', '#64748b', '#0284c7', '#f59e0b', '#6366f1', '#e11d48'];
 
+/**
+ * Executive Dashboard component displaying KPI cards, cashflow summary tiles,
+ * Recharts financial/pipeline visualizations, and recent activity feeds.
+ */
 export default function Dashboard() {
   const navigate = useNavigate();
   const { activeBranchId, activeFinancialYear, scopeQuery, hasPermission } = useERP();
 
+  // Optional date-range filters and aggregated dashboard payload state
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [data, setData] = useState(null);
 
+  /** Fetches scoped operational and ledger KPIs from `/dashboard`. */
   const loadDashboard = async () => {
     setLoading(true);
     setError('');
@@ -66,10 +78,12 @@ export default function Dashboard() {
     }
   };
 
+  // Reload metrics whenever active branch, financial year, or date bounds change
   useEffect(() => {
     loadDashboard();
   }, [activeBranchId, activeFinancialYear, startDate, endDate]);
 
+  // Shape API response into Recharts datasets for financial bars and pipeline donut
   const fin = data?.financials || {};
   const opsData = data
     ? [

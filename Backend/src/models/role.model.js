@@ -1,3 +1,9 @@
+/**
+ * Role model (`roles` collection).
+ * Tenant-scoped RBAC role entity separate from `Permission` grants.
+ * `is_system_role` protects built-in roles (e.g., Tenant Admin) from deletion;
+ * `role_name` is unique within each tenant.
+ */
 import mongoose from 'mongoose';
 
 const { Schema } = mongoose;

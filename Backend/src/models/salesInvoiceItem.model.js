@@ -1,3 +1,9 @@
+/**
+ * SalesInvoiceItem model (`sales_invoice_items` collection).
+ * Line-item tax snapshot linked to a `SalesInvoice` (`invoice_id`).
+ * Stores SAC code, discount, taxable value, and CGST/SGST/IGST amounts as billed
+ * so historical invoices remain unaffected by future tax-rate updates.
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 

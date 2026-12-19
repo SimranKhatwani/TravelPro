@@ -1,3 +1,6 @@
+/**
+ * @fileoverview Financial Management view for settling supplier purchase bills and recording vendor advances.
+ */
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
@@ -8,6 +11,10 @@ import StatusLabel from '../ui/StatusLabel.jsx';
 import { ErrorState } from '../ui/StateBanner.jsx';
 import { PAYMENT_MODES, formatDate, formatINR } from '../../utils/formatters.js';
 
+/**
+ * Displays vendor payment/advance history and provides a modal to settle open PurchaseBills.
+ * @returns {JSX.Element}
+ */
 export default function VendorPaymentsView() {
   const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
   const canCreate = hasPermission('financial_management.create');
@@ -36,6 +43,7 @@ export default function VendorPaymentsView() {
   const defaultBranchId =
     activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
 
+  // Loads payment/advance transactions, supplier parties, unpaid purchase bills, and cash/bank accounts.
   const loadData = async () => {
     setLoading(true);
     setError('');
@@ -67,6 +75,7 @@ export default function VendorPaymentsView() {
     loadData();
   }, [activeBranchId]);
 
+  // Posts a vendor payment or advance, optionally allocating it against an open PurchaseBill.
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);

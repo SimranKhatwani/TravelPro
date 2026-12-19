@@ -1,6 +1,20 @@
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 
+const { Schema } = mongoose;
+
+/**
+ * Booking Provider catalog model (`booking_providers` collection).
+ *
+ * Domain role: Platform-wide registry of external travel suppliers/aggregators (GDS, Airlines, Hotels, etc.)
+ * defining supported service capabilities and credential schemas for tenant integrations.
+ *
+ * References:
+ * - Global catalog (not tenant-owned); referenced by `CompanyIntegration` and `ProviderBooking` via `provider_id`.
+ *
+ * Isolation & constraints:
+ * - Global unique index on `provider_code` ensures each upstream provider integration adapter has a canonical identifier.
+ */
 const bookingProviderSchema = createEntitySchema(
   {
     provider_code: {
@@ -50,6 +64,7 @@ const bookingProviderSchema = createEntitySchema(
   { pk: 'provider_id', collection: 'booking_providers' }
 );
 
+// Canonical unique provider identifier across the platform catalog
 bookingProviderSchema.index({ provider_code: 1 }, { unique: true });
 
 export const BookingProvider =

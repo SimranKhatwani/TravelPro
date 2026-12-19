@@ -3,6 +3,7 @@ import { createEntitySchema } from '../utils/schemaHelper.js';
 
 const { Schema } = mongoose;
 
+/** Canonical travel service categories shared across enquiry items, quotations, and booking services. */
 export const TRAVEL_SERVICE_TYPES = [
   'Flight',
   'Hotel',
@@ -14,6 +15,20 @@ export const TRAVEL_SERVICE_TYPES = [
   'Other',
 ];
 
+/**
+ * Enquiry Item model (`enquiry_items` collection).
+ *
+ * Domain role: Represents an individual requested travel component (route, dates, quantity, preferences)
+ * inside a customer `Enquiry`.
+ *
+ * References:
+ * - Child of `enquiry_id` (`Enquiry`), scoped by `tenant_id` (`Tenant`).
+ * - Referenced optionally by `QuotationItem` (`enquiry_item_id`) during quote generation.
+ *
+ * Isolation & constraints:
+ * - Multi-tenant isolated via `tenant_id`.
+ * - Compound index `(tenant_id, enquiry_id, service_type)` accelerates item lookups per enquiry and service category.
+ */
 const enquiryItemSchema = createEntitySchema(
   {
     tenant_id: {
@@ -68,6 +83,7 @@ const enquiryItemSchema = createEntitySchema(
   { pk: 'enquiry_item_id', collection: 'enquiry_items' }
 );
 
+// Optimize tenant-scoped retrieval of enquiry items grouped by service type
 enquiryItemSchema.index({ tenant_id: 1, enquiry_id: 1, service_type: 1 });
 
 export const EnquiryItem =

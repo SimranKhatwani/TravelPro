@@ -1,9 +1,21 @@
+/**
+ * @fileoverview RBAC-filtered, collapsible navigation sidebar for the Tenant ERP shell.
+ */
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Compass, LogOut, PanelLeftClose, UserCircle2, X } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.jsx';
 import { NAV_GROUPS } from './navigation.js';
 
+/**
+ * Renders desktop and mobile sidebar drawers, auto-expanding the group matching the active route.
+ * @param {object} props
+ * @param {boolean} props.collapsed - Whether the desktop sidebar is in icon-only collapsed mode.
+ * @param {boolean} props.mobileOpen - Whether the mobile slide-over drawer is open.
+ * @param {Function} props.onCloseMobile - Callback to close the mobile drawer.
+ * @param {Function} props.onToggleCollapse - Callback to toggle desktop collapsed state.
+ * @returns {JSX.Element}
+ */
 export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggleCollapse }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -18,6 +30,7 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
 
   const [openGroupId, setOpenGroupId] = useState(findActiveGroupId);
 
+  // Sync the expanded accordion group whenever the route path changes.
   useEffect(() => {
     const match = NAV_GROUPS.find(
       (g) => !g.direct && g.items.some((item) => pathname === item.path || pathname.startsWith(`${item.path}/`))
@@ -31,6 +44,7 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile, onToggle
     setOpenGroupId((prev) => (prev === id ? null : id));
   };
 
+  // Filter navigation groups and items against the user's effective RBAC permissions.
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => hasPermission(item.permission)),

@@ -3,6 +3,21 @@ import { createEntitySchema } from '../utils/schemaHelper.js';
 
 const { Schema } = mongoose;
 
+/**
+ * Chart of Accounts model (`accounts` collection).
+ *
+ * Domain role: Stores general ledger accounts used for double-entry bookkeeping,
+ * financial transactions, bank reconciliations, and trial balance reporting.
+ *
+ * References & hierarchy:
+ * - Tenant-scoped via `tenant_id` (`Tenant`); self-references `parent_account_id` (`Account`) for hierarchical sub-accounts.
+ * - Referenced by `JournalLine`, `FinancialTransaction`, `BankReconciliation`, and `CommissionSettlement`.
+ *
+ * Isolation & constraints:
+ * - Multi-tenant isolated on `tenant_id`.
+ * - Compound unique index `(tenant_id, account_code)` prevents duplicate account codes within a tenant while allowing reuse across tenants.
+ * - System-seeded accounts (`is_system_account`) and inactive status flags guard core ledger mappings.
+ */
 const accountSchema = createEntitySchema(
   {
     tenant_id: {
@@ -36,7 +51,7 @@ const accountSchema = createEntitySchema(
     normal_balance: {
       type: String,
       enum: ['Debit', 'Credit'],
-      required: true,
+      required: true, // Standard Dr/Cr side that increases this account (Asset/Expense=Debit, Liability/Equity/Income=Credit)
     },
     parent_account_id: {
       type: Schema.Types.ObjectId,
@@ -54,7 +69,7 @@ const accountSchema = createEntitySchema(
     },
     is_system_account: {
       type: Boolean,
-      default: false,
+      default: false, // True for seeded default COA accounts protected from deletion
     },
     status: {
       type: String,
@@ -65,6 +80,7 @@ const accountSchema = createEntitySchema(
   { pk: 'account_id', collection: 'accounts' }
 );
 
+// Enforce unique account codes per tenant and accelerate filtered COA lookups by type
 accountSchema.index({ tenant_id: 1, account_code: 1 }, { unique: true });
 accountSchema.index({ tenant_id: 1, account_type: 1 });
 

@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Bank Reconciliation service for importing bank/cash statement entries,
+ * matching them against posted `FinancialTransaction` ledger records, tracking discrepancies,
+ * and finalizing reconciliation periods.
+ */
 import { AppError } from '../utils/AppError.js';
 import { round2 } from '../utils/numbers.js';
 import { isValidObjectId, sameObjectId, toObjectId } from '../utils/objectId.js';
@@ -9,6 +14,15 @@ import { FinancialTransaction } from '../models/financialTransaction.model.js';
 import { BankReconciliation } from '../models/bankReconciliation.model.js';
 import { ReconciliationItem } from '../models/reconciliationItem.model.js';
 
+/**
+ * Recomputes `matched_total` and `unmatched_total` on a BankReconciliation header
+ * from its child `ReconciliationItem` documents. Discrepancy items remain in `unmatched_total`
+ * until resolved so the reconciliation header highlights remaining variances.
+ *
+ * @param {object} reconciliation - Mongoose BankReconciliation document.
+ * @param {import('mongoose').ClientSession|null} [session=null] - Optional Mongoose session.
+ * @returns {Promise<Array<object>>} All child ReconciliationItem documents.
+ */
 async function recomputeTotals(reconciliation, session = null) {
   const q = ReconciliationItem.find({ reconciliation_id: reconciliation._id });
   if (session) q.session(session);
@@ -26,6 +40,18 @@ async function recomputeTotals(reconciliation, session = null) {
   return items;
 }
 
+/**
+ * Creates a new bank reconciliation session for an active Asset account along with its
+ * initial statement line items inside an atomic transaction, computing initial totals
+ * and writing an audit log.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Statement metadata (`account_id`, dates, balances, `items`).
+ * @returns {Promise<object>} Serialized BankReconciliation with created `items`.
+ */
 export async function createBankReconciliation({
   tenantId,
   branchScope,
@@ -121,6 +147,19 @@ export async function createBankReconciliation({
   });
 }
 
+/**
+ * Links a statement line item to a posted `FinancialTransaction` on the exact same
+ * bank/cash account. Marks the item `matched` when amounts agree within a 0.05 tolerance
+ * (accommodating minor rounding), or `discrepancy` otherwise, then recalculates totals.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.reconciliationId - Reconciliation ID.
+ * @param {string|import('mongoose').Types.ObjectId} params.itemId - Statement item ID.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {string|import('mongoose').Types.ObjectId} params.transactionId - Posted FinancialTransaction ID.
+ * @returns {Promise<{reconciliation: object, item: object}>} Updated reconciliation and matched item.
+ */
 export async function matchReconciliationItem({
   tenantId,
   reconciliationId,
@@ -194,6 +233,16 @@ export async function matchReconciliationItem({
   });
 }
 
+/**
+ * Finalizes a bank reconciliation after recomputing matched/unmatched totals,
+ * setting `status` to `'completed'` with a completion timestamp and audit entry.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.reconciliationId - Reconciliation ID.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @returns {Promise<object>} Completed BankReconciliation object.
+ */
 export async function completeBankReconciliation({ tenantId, reconciliationId, actorUserId }) {
   const recon = await BankReconciliation.findOne({
     _id: toObjectId(reconciliationId),
@@ -220,6 +269,13 @@ export async function completeBankReconciliation({ tenantId, reconciliationId, a
   return recon.toJSON();
 }
 
+/**
+ * Lists all bank reconciliations for a tenant, sorted newest first with account details populated.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @returns {Promise<Array<object>>} Serialized BankReconciliation records.
+ */
 export async function listBankReconciliations({ tenantId }) {
   const list = await BankReconciliation.find({ tenant_id: toObjectId(tenantId) })
     .populate('account_id', 'account_code account_name')
@@ -227,6 +283,15 @@ export async function listBankReconciliations({ tenantId }) {
   return list.map((r) => r.toJSON());
 }
 
+/**
+ * Fetches a single bank reconciliation with its account details, statement items, and
+ * populated matched `FinancialTransaction` summaries.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.reconciliationId - Reconciliation ID.
+ * @returns {Promise<object>} BankReconciliation object with nested `items`.
+ */
 export async function getBankReconciliationById({ tenantId, reconciliationId }) {
   const recon = await BankReconciliation.findOne({
     _id: toObjectId(reconciliationId),

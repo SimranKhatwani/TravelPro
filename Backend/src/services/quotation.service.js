@@ -1,3 +1,9 @@
+/**
+ * @file Quotation service handling travel quote creation (with optional enquiry linkage),
+ * cost/margin breakdown computation, draft edits, revisions, lifecycle state transitions,
+ * conversion of approved quotations into confirmed bookings, and PDF generation.
+ */
+
 import { AppError } from '../utils/AppError.js';
 import { buildDateRangeFilter } from '../utils/financialYear.js';
 import { isValidObjectId, sameObjectId, toObjectId } from '../utils/objectId.js';
@@ -31,6 +37,15 @@ const ALLOWED_QUOTATION_TRANSITIONS = {
   converted: [],
 };
 
+/**
+ * Compute a category-grouped cost, tax, revenue share, and estimated margin breakdown for a
+ * quotation and its line items. Margin is evaluated on pre-tax net selling value
+ * (`taxable_amount - cost_amount`) so collected GST does not inflate agency profit metrics.
+ *
+ * @param {object} [quotation={}] - Quotation header object.
+ * @param {Array<object>} [items=[]] - Quotation line items.
+ * @returns {{ categories: object[], totals: object }} Category breakdown and overall margin totals.
+ */
 export function computeQuotationBreakdown(quotation = {}, items = []) {
   const byCategory = new Map();
   let totalCost = 0;
@@ -105,6 +120,18 @@ export function computeQuotationBreakdown(quotation = {}, items = []) {
   };
 }
 
+/**
+ * Create a new quotation (draft or sent) inside a transaction, optionally linked to an `Enquiry`.
+ * Computes GST based on place of supply, validates any referenced `enquiry_item_id` belongs to
+ * the linked enquiry, and advances `new`/`in_progress` enquiries to `quoted`.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Quotation header fields and `items`.
+ * @returns {Promise<object>} Created quotation JSON with `items` and `breakdown`.
+ */
 export async function createQuotation({ tenantId, branchScope, actorUserId, payload = {} }) {
   const { enquiry_id = null, party_id, branch_id = null, items = [] } = payload;
 
@@ -256,6 +283,15 @@ export async function createQuotation({ tenantId, branchScope, actorUserId, payl
   });
 }
 
+/**
+ * List quotations for a tenant with optional branch, status, enquiry, and date-range filters.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {object} [params.queryParams={}] - Pagination and filter parameters.
+ * @returns {Promise<{ items: object[], pagination: object }>} Paginated quotations.
+ */
 export async function listQuotations({ tenantId, branchScope, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (branchScope) filter.branch_id = toObjectId(branchScope);
@@ -282,6 +318,15 @@ export async function listQuotations({ tenantId, branchScope, queryParams = {} }
   };
 }
 
+/**
+ * Retrieve a single quotation with its line items and computed cost/margin breakdown.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.quotationId - Quotation ID.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @returns {Promise<object>} Quotation JSON with `items` and `breakdown`.
+ */
 export async function getQuotationById({ tenantId, quotationId, branchScope }) {
   const quotation = await Quotation.findOne({
     _id: toObjectId(quotationId),
@@ -305,6 +350,19 @@ export async function getQuotationById({ tenantId, quotationId, branchScope }) {
   };
 }
 
+/**
+ * Update a `draft` quotation in-place inside a transaction.
+ * Non-draft quotations cannot be edited directly and must go through `reviseQuotation` so
+ * revision history is incremented.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.quotationId - Quotation ID.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Updated fields and/or replacement `items`.
+ * @returns {Promise<object>} Updated quotation JSON with `items` and `breakdown`.
+ */
 export async function updateDraftQuotation({
   tenantId,
   quotationId,
@@ -428,6 +486,18 @@ export async function updateDraftQuotation({
   });
 }
 
+/**
+ * Revise any non-converted quotation inside a transaction, recalculating taxes if items are
+ * provided, incrementing `revision_number`, and setting `quotation_status` to `revised`.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.quotationId - Quotation ID.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Revised items, validity date, and/or terms.
+ * @returns {Promise<object>} Revised quotation JSON with `items` and `breakdown`.
+ */
 export async function reviseQuotation({ tenantId, quotationId, branchScope, actorUserId, payload = {} }) {
   return withTransaction(async (session) => {
     const qQuery = Quotation.findOne({ _id: toObjectId(quotationId), tenant_id: toObjectId(tenantId) });
@@ -522,6 +592,18 @@ export async function reviseQuotation({ tenantId, quotationId, branchScope, acto
   });
 }
 
+/**
+ * Transition a quotation's status according to `ALLOWED_QUOTATION_TRANSITIONS`, recording
+ * `approved_by` and `approved_at` when marked `approved`.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.quotationId - Quotation ID.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {string} params.status - Target quotation status.
+ * @returns {Promise<object>} Updated quotation JSON.
+ */
 export async function updateQuotationStatus({
   tenantId,
   quotationId,
@@ -568,6 +650,20 @@ export async function updateQuotationStatus({
   return quotation.toJSON();
 }
 
+/**
+ * Convert an `approved` quotation into a confirmed `Booking` and `BookingService` line items
+ * inside a single database transaction.
+ * Locks the quotation as `converted`, marks any linked enquiry as `converted`, copies travel
+ * dates/destination/assigned staff from the enquiry if omitted, and emits a notification.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.quotationId - Approved Quotation ID.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Optional overrides (`booking_date`, travel dates, `destination`, `notes`).
+ * @returns {Promise<{ booking: object, services: object[] }>} Created booking and services.
+ */
 export async function convertQuotationToBooking({
   tenantId,
   quotationId,
@@ -702,6 +798,15 @@ export async function convertQuotationToBooking({
   });
 }
 
+/**
+ * Render a downloadable PDF quotation document for a tenant-scoped quotation.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.quotationId - Quotation ID.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @returns {Promise<{ buffer: Buffer, filename: string }>} PDF buffer and filename.
+ */
 export async function buildQuotationPdf({ tenantId, quotationId, branchScope }) {
   const quotation = await getQuotationById({ tenantId, quotationId, branchScope });
   const [tenant, branch, party] = await Promise.all([
@@ -729,6 +834,17 @@ export async function buildQuotationPdf({ tenantId, quotationId, branchScope }) 
   };
 }
 
+/**
+ * Delete a `draft` quotation and its line items inside a transaction, ensuring it is not
+ * linked to any existing booking.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.quotationId - Draft Quotation ID.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @returns {Promise<{ deleted: boolean, quotation_id: string }>} Deletion confirmation.
+ */
 export async function deleteDraftQuotation({
   tenantId,
   quotationId,

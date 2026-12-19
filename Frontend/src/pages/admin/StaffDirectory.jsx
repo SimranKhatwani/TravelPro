@@ -23,6 +23,7 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate, isValidPhone, normalizeLoadedPhone, sanitizePhoneInput } from '../../utils/formatters.js';
 
+// Fallback sub-module definitions used when backend permission catalog omits granular sub-modules
 const MODULE_SUBMODULES = {
   dashboard: [
     { key: 'executive_dashboard', label: 'Executive Dashboard & KPIs' },
@@ -70,6 +71,7 @@ const MODULE_SUBMODULES = {
   ],
 };
 
+/** Accessible switch control for module and sub-module Read/Write RBAC toggles. */
 function ToggleSwitch({ checked, disabled, onChange, label, activeColor = 'bg-teal-600' }) {
   return (
     <button
@@ -122,8 +124,14 @@ const EMPTY_STAFF_FORM = {
   enable_employee: true,
 };
 
+/**
+ * Tenant Admin portal page for unified Staff management and module-level RBAC.
+ * Manages user login accounts, HR employee profiles, password reveal/reset,
+ * status toggles, and the Read Only / Write permission matrix via tenant `api`.
+ */
 export default function StaffDirectory() {
   const [searchParams, setSearchParams] = useSearchParams();
+  // Sync active category tab (`staff` | `permissions`) with URL query parameter
   const initialTab = searchParams.get('tab') === 'permissions' ? 'permissions' : 'staff';
   const [activeTab, setActiveTab] = useState(initialTab);
 
@@ -168,6 +176,7 @@ export default function StaffDirectory() {
   const [savingPerms, setSavingPerms] = useState(false);
   const [expandedModules, setExpandedModules] = useState({});
 
+  // Fetch permission keys assigned to the selected user's role via tenant `api`
   const loadPermissionsForStaff = async (userId) => {
     if (!userId) {
       setRolePerms([]);
@@ -184,6 +193,7 @@ export default function StaffDirectory() {
     }
   };
 
+  // Load unified staff, user accounts, roles, and RBAC module catalog scoped to active branch
   const loadAll = async () => {
     setLoading(true);
     setError('');
@@ -263,6 +273,7 @@ export default function StaffDirectory() {
     setStaffModalOpen(true);
   };
 
+  // Validate 10-digit phone and 6+ char password rules, then create/update user or employee record
   const handleSaveStaff = async (e) => {
     e.preventDefault();
     if (!isValidPhone(staffForm.phone)) {
@@ -328,6 +339,7 @@ export default function StaffDirectory() {
     }
   };
 
+  // Reveal or hide existing user password on demand via `/staff/:id/password`
   const handleToggleCurrentPassword = async () => {
     if (showCurrentPassword) {
       setShowCurrentPassword(false);
@@ -354,6 +366,7 @@ export default function StaffDirectory() {
     }
   };
 
+  // Toggle login status (`active`/`inactive`) or employee-only status (`active`/`resigned`)
   const handleToggleStaffStatus = async (row) => {
     try {
       if (row.has_login && row.user_id) {
@@ -427,6 +440,7 @@ export default function StaffDirectory() {
     return { subRead: modRead, subWrite: modWrite };
   };
 
+  // Ensure sub-module keys are explicitly populated before toggling individual sub-modules
   const materializeModuleSubmodules = (mod, currentPerms) => {
     const { submodules } = getModuleKeys(mod);
     const hasExplicitSub = submodules.some(
@@ -446,6 +460,7 @@ export default function StaffDirectory() {
     return Array.from(next);
   };
 
+  // Roll up sub-module Read/Write states to keep parent module-level keys synchronized
   const syncModuleKeysFromSubmodules = (mod, permsList) => {
     const { readKeys, writeKeys, submodules } = getModuleKeys(mod);
     const anyRead = submodules.some(
@@ -555,6 +570,7 @@ export default function StaffDirectory() {
     });
   };
 
+  // Persist updated RBAC permission keys for the selected user/role via tenant `api`
   const handleSavePermissions = async () => {
     if (!selectedUserId) return;
     setSavingPerms(true);
@@ -574,6 +590,7 @@ export default function StaffDirectory() {
 
   const selectedUser = users.find((u) => u.user_id === selectedUserId) || null;
   const selectedRole = roles.find((r) => r.role_id === selectedRoleId) || null;
+  // Lock RBAC edits for the built-in Tenant Admin role or users lacking role-management rights
   const isSystemTenantAdmin = selectedRole?.role_name === 'Tenant Admin';
   const permEditDisabled = !canManageRoles || isSystemTenantAdmin;
 

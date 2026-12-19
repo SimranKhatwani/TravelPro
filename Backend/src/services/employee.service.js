@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Employee directory service managing HR/staff records, optional linking
+ * to login `User` accounts, branch-scoped access control, and referential deletion guards.
+ */
 import { AppError } from '../utils/AppError.js';
 import { isValidObjectId, sameObjectId, toObjectId } from '../utils/objectId.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
@@ -11,6 +15,16 @@ import { Enquiry } from '../models/enquiry.model.js';
 import { Booking } from '../models/booking.model.js';
 import { Commission } from '../models/commission.model.js';
 
+/**
+ * Validates optional `branch_id` and `user_id` references within the tenant and enforces
+ * that branch-restricted actors cannot assign employees to another branch.
+ *
+ * @param {string|import('mongoose').Types.ObjectId} tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null|undefined} branchId - Candidate branch ID.
+ * @param {string|import('mongoose').Types.ObjectId|null|undefined} userId - Candidate linked login User ID.
+ * @param {string|import('mongoose').Types.ObjectId|null} branchScope - Enforced branch scope, if any.
+ * @returns {Promise<{resolvedBranchId: object|null, resolvedUserId: object|null}>} Validated ObjectIds.
+ */
 async function validateBranchAndUserRefs(tenantId, branchId, userId, branchScope) {
   let resolvedBranchId = branchScope || null;
   if (branchId !== undefined && branchId !== null && branchId !== '') {
@@ -42,6 +56,17 @@ async function validateBranchAndUserRefs(tenantId, branchId, userId, branchScope
   return { resolvedBranchId, resolvedUserId };
 }
 
+/**
+ * Creates a tenant employee record (auto-generating `EMP-` codes when omitted),
+ * links optional branch/user references, and logs an audit entry.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Employee attributes (`employee_name` required).
+ * @returns {Promise<object>} Serialized Employee object.
+ */
 export async function createEmployee({ tenantId, branchScope, actorUserId, payload = {} }) {
   const { employee_name, employee_code, branch_id, user_id } = payload;
   if (!employee_name) {
@@ -82,6 +107,18 @@ export async function createEmployee({ tenantId, branchScope, actorUserId, paylo
   return employee.toJSON();
 }
 
+/**
+ * Lists paginated employees for a tenant with branch and user/role details populated.
+ * When `queryParams.include_staff === 'true'`, merges active login `User` accounts that
+ * lack an `Employee` profile (deduplicated by `user_id` and email) so assignment dropdowns
+ * include all active staff members.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {object} [params.queryParams={}] - Pagination and filter options (`branch_id`, `employment_status`, `include_staff`).
+ * @returns {Promise<{items: Array<object>, pagination: object}>} Paginated employee/staff list.
+ */
 export async function listEmployees({ tenantId, branchScope, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (branchScope) filter.branch_id = toObjectId(branchScope);
@@ -174,6 +211,16 @@ export async function listEmployees({ tenantId, branchScope, queryParams = {} })
   };
 }
 
+/**
+ * Retrieves a single employee record by ID with branch and user populated, enforcing
+ * branch scope for branch-restricted callers.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.employeeId - Employee identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @returns {Promise<object>} Serialized Employee object.
+ */
 export async function getEmployeeById({ tenantId, employeeId, branchScope }) {
   const employee = await Employee.findOne({
     _id: toObjectId(employeeId),
@@ -191,6 +238,18 @@ export async function getEmployeeById({ tenantId, employeeId, branchScope }) {
   return employee.toJSON();
 }
 
+/**
+ * Updates mutable employee profile and assignment fields after validating branch scope
+ * and optional branch/user re-assignments, and records an audit log.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.employeeId - Employee identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Fields to update.
+ * @returns {Promise<object>} Updated Employee object.
+ */
 export async function updateEmployee({ tenantId, employeeId, branchScope, actorUserId, payload = {} }) {
   const employee = await Employee.findOne({
     _id: toObjectId(employeeId),
@@ -245,6 +304,17 @@ export async function updateEmployee({ tenantId, employeeId, branchScope, actorU
   return employee.toJSON();
 }
 
+/**
+ * Deletes an employee record only when not referenced by any enquiry, booking, or
+ * commission within the tenant, preventing broken historical assignments.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.employeeId - Employee identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @returns {Promise<{deleted: boolean, employee_id: string}>} Deletion confirmation.
+ */
 export async function deleteEmployee({ tenantId, employeeId, branchScope, actorUserId }) {
   const tid = toObjectId(tenantId);
   const eid = toObjectId(employeeId);

@@ -1,3 +1,9 @@
+/**
+ * Staff Directory orchestration service.
+ * Unifies `User` login accounts, `Employee` HR records, `Role` assignments, and
+ * per-module/sub-module Read-Only / Write `Permission` matrices into a single
+ * tenant-scoped API surface for the Staff Directory screen.
+ */
 import {
   DEFAULT_ROLE_NAMES,
   expandEffectivePermissions,
@@ -25,6 +31,11 @@ import {
   updateUserPassword,
 } from './user.service.js';
 
+/**
+ * Combine `User` accounts and `Employee` records (matching by `user_id` first,
+ * then case-insensitive email fallback) so the Staff Directory renders one row
+ * per staff member with unified branch label, role, and login/HR presence flags.
+ */
 function mergeStaffRecords(users = [], employees = []) {
   const matchedEmpIds = new Set();
   const empByUserId = new Map();

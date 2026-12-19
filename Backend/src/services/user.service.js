@@ -1,3 +1,10 @@
+/**
+ * User Management service.
+ * Manages tenant-scoped user accounts, single-role assignments, branch scoping,
+ * privilege-escalation guards (actors cannot assign roles exceeding their own
+ * permissions), status toggles, password updates (bcrypt), and encrypted password
+ * reveal for authorized tenant admins.
+ */
 import { AppError } from '../utils/AppError.js';
 import { decryptCredentials } from '../utils/crypto.js';
 import { isValidObjectId, sameObjectId, toObjectId } from '../utils/objectId.js';
@@ -6,6 +13,9 @@ import { Permission } from '../models/permission.model.js';
 import { Role } from '../models/role.model.js';
 import { User } from '../models/user.model.js';
 
+/**
+ * Verify that the target role exists within the tenant and is active before assignment.
+ */
 async function validateTenantRole(roleId, tenantId) {
   if (!isValidObjectId(roleId)) {
     throw new AppError('Invalid role_id format', 400, 'INVALID_OBJECT_ID');
@@ -27,6 +37,10 @@ async function validateTenantRole(roleId, tenantId) {
   return role;
 }
 
+/**
+ * Prevent privilege escalation by ensuring every permission grant attached to
+ * the target role is also held by the acting user.
+ */
 async function assertRoleWithinActorAuthority(roleId, actingPermissionSet) {
   const rolePerms = await Permission.find({ role_id: toObjectId(roleId) });
   const unauthorized = rolePerms

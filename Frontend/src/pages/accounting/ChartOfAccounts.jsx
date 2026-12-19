@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Chart of Accounts page in the Accounting & Taxation module.
+ * Lists tenant ledger accounts merged with live Trial Balance period/closing figures,
+ * and supports creating, editing, deleting non-system accounts, and drilling into ledgers.
+ */
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
@@ -21,6 +26,10 @@ const EMPTY_ACC = {
   status: 'active',
 };
 
+/**
+ * Chart of Accounts management component with RBAC-gated CRUD modals and
+ * Trial Balance reconciliation.
+ */
 export default function ChartOfAccounts() {
   const navigate = useNavigate();
   const { hasPermission, activeBranchId, activeFinancialYear, scopeQuery, showToast } = useERP();
@@ -35,6 +44,10 @@ export default function ChartOfAccounts() {
   const [form, setForm] = useState(EMPTY_ACC);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  /**
+   * Fetches `/accounts` and `/reports/accounting/trial-balance` in parallel, then merges
+   * period Dr/Cr and closing Dr/Cr totals onto each account row by `account_id`.
+   */
   const loadAccounts = async () => {
     setLoading(true);
     setError('');
@@ -66,6 +79,7 @@ export default function ChartOfAccounts() {
     loadAccounts();
   }, [activeBranchId, activeFinancialYear]);
 
+  /** Creates a new ledger account or updates an existing account (status/name/opening). */
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -95,6 +109,7 @@ export default function ChartOfAccounts() {
     }
   };
 
+  /** Permanently deletes an account that has no posted journal entries. */
   const handleDeleteAccount = async () => {
     if (!deleteTarget) return;
     try {

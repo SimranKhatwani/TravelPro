@@ -1,3 +1,8 @@
+/**
+ * @fileoverview In-app Notification service managing persistence, real-time Socket.IO
+ * broadcast events, and multi-dimensional visibility scoping (tenant, branch, user,
+ * and RBAC `allowedModules` so users only see alerts for modules they have access to).
+ */
 import { AppError } from '../utils/AppError.js';
 import { sameObjectId, toObjectId } from '../utils/objectId.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
@@ -8,6 +13,23 @@ import {
   emitNotificationsReadAll,
 } from '../realtime/socket.js';
 
+/**
+ * Persists an in-app notification (optionally within an active Mongoose transaction)
+ * and emits a real-time `notification:new` event via Socket.IO.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.branchId=null] - Branch scope (null for tenant-wide).
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.userId=null] - Target user (null for role/branch broadcast).
+ * @param {string} params.module - Functional module key for RBAC module-scoped filtering.
+ * @param {string} [params.type='info'] - Severity/style ('info' | 'success' | 'warning' | 'error').
+ * @param {string} params.title - Short notification heading.
+ * @param {string} params.message - Notification body text.
+ * @param {string} [params.entityType=''] - Related entity type.
+ * @param {string|import('mongoose').Types.ObjectId} [params.entityId=''] - Related entity ID.
+ * @param {import('mongoose').ClientSession|null} [params.session=null] - Optional Mongoose session.
+ * @returns {Promise<object>} Created Notification document.
+ */
 export async function createNotification({
   tenantId,
   branchId = null,
@@ -42,6 +64,20 @@ export async function createNotification({
   return created;
 }
 
+/**
+ * Lists paginated notifications visible to a user.
+ * Filters by tenant, user-targeted or broadcast (`user_id: null`), branch-targeted or
+ * tenant-wide (`branch_id: null` when `branchScope` is set), and `allowedModules` so
+ * users never see alerts belonging to modules outside their role permissions.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.userId - Current user ID.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {Array<string>|null} [params.allowedModules=null] - Module keys permitted for the caller's role.
+ * @param {object} [params.queryParams={}] - Pagination and `is_read` filters.
+ * @returns {Promise<{items: Array<object>, pagination: object}>} Paginated Notification records.
+ */
 export async function listNotifications({
   tenantId,
   userId,
@@ -85,6 +121,17 @@ export async function listNotifications({
   };
 }
 
+/**
+ * Marks a single notification as read after verifying tenant ownership, branch scope,
+ * and module-level authorization (`allowedModules`), then emits a Socket.IO read event.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.notificationId - Notification identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.branchScope=null] - Optional branch restriction.
+ * @param {Array<string>|null} [params.allowedModules=null] - Permitted module keys for the caller.
+ * @returns {Promise<object>} Updated Notification object.
+ */
 export async function markNotificationRead({
   tenantId,
   notificationId,
@@ -113,6 +160,18 @@ export async function markNotificationRead({
   return json;
 }
 
+/**
+ * Bulk-marks all unread notifications visible to the caller (respecting user, branch,
+ * and `allowedModules` scopes) as read and broadcasts a Socket.IO read-all event when
+ * any records were modified.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.userId - Current user ID.
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.branchScope=null] - Optional branch restriction.
+ * @param {Array<string>|null} [params.allowedModules=null] - Permitted module keys for the caller.
+ * @returns {Promise<{modified_count: number}>} Count of updated notifications.
+ */
 export async function markAllNotificationsRead({
   tenantId,
   userId,

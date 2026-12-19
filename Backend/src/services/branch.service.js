@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Tenant branch management service providing CRUD operations,
+ * branch-scoped access enforcement, last-branch retention protection, and
+ * referential integrity checks prior to branch deletion.
+ */
 import { AppError } from '../utils/AppError.js';
 import { sameObjectId, toObjectId } from '../utils/objectId.js';
 import { Tenant } from '../models/tenant.model.js';
@@ -12,6 +17,15 @@ import { PurchaseBill } from '../models/purchaseBill.model.js';
 import { FinancialTransaction } from '../models/financialTransaction.model.js';
 import { JournalEntry } from '../models/journalEntry.model.js';
 
+/**
+ * Creates a new branch under an active tenant after enforcing per-tenant uniqueness
+ * on the uppercase-normalized `branch_code`.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {object} params.payload - Branch details (`branch_code` and `branch_name` required).
+ * @returns {Promise<object>} Created Branch object.
+ */
 export async function createBranch({ tenantId, payload }) {
   const {
     branch_code,
@@ -63,6 +77,15 @@ export async function createBranch({ tenantId, payload }) {
   return branch.toJSON();
 }
 
+/**
+ * Lists branches for a tenant, restricting results to `branchScope` when the caller
+ * is bound to a single branch.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional enforced branch ID.
+ * @returns {Promise<Array<object>>} Serialized Branch records sorted by `branch_code`.
+ */
 export async function listBranches({ tenantId, branchScope }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (branchScope) {
@@ -72,6 +95,16 @@ export async function listBranches({ tenantId, branchScope }) {
   return branches.map((b) => b.toJSON());
 }
 
+/**
+ * Retrieves a single branch by ID within the tenant while rejecting cross-branch reads
+ * for branch-restricted users.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.branchId - Branch identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional enforced branch ID.
+ * @returns {Promise<object>} Serialized Branch object.
+ */
 export async function getBranchById({ tenantId, branchId, branchScope }) {
   const branch = await Branch.findOne({
     _id: toObjectId(branchId),
@@ -90,6 +123,17 @@ export async function getBranchById({ tenantId, branchId, branchScope }) {
   return branch.toJSON();
 }
 
+/**
+ * Updates mutable profile and status fields on a branch, ensuring branch-restricted
+ * callers cannot modify a different branch.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.branchId - Branch identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional enforced branch ID.
+ * @param {object} params.payload - Branch fields to update.
+ * @returns {Promise<object>} Updated Branch object.
+ */
 export async function updateBranch({ tenantId, branchId, branchScope, payload }) {
   if (branchScope && !sameObjectId(branchId, branchScope)) {
     throw new AppError(
@@ -121,6 +165,17 @@ export async function updateBranch({ tenantId, branchId, branchScope, payload })
   return branch.toJSON();
 }
 
+/**
+ * Deletes a branch only if it is not the tenant's sole remaining branch and has no
+ * linked operational or accounting records (users, employees, enquiries, quotations,
+ * bookings, invoices, bills, financial transactions, or journal entries).
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.branchId - Branch identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional enforced branch ID.
+ * @returns {Promise<{deleted: boolean, branch_id: string}>} Deletion confirmation.
+ */
 export async function deleteBranch({ tenantId, branchId, branchScope }) {
   if (branchScope && !sameObjectId(branchId, branchScope)) {
     throw new AppError(

@@ -1,3 +1,9 @@
+/**
+ * Tenant model (`tenants` collection).
+ * Root organization entity in TravelPro's multi-tenant SaaS hierarchy
+ * (Platform Super Admin -> Tenant -> Branches -> Users/ERP Data).
+ * Validates optional Indian 10-digit phone, PAN, and GSTIN formats.
+ */
 import mongoose from 'mongoose';
 import { phoneSchemaValidator } from '../utils/phone.js';
 import { gstinSchemaValidator, panSchemaValidator } from '../utils/taxId.js';

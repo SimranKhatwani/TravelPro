@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Centralized HTTP/fetch client for both Tenant ERP (`api`) and Platform Super Admin (`platformApi`),
+ * enforcing strict bearer-token separation, global 401 handlers, multipart uploads, and PDF download/print helpers.
+ */
 export const TOKEN_STORAGE_KEY = 'travelpro_auth_token';
 export const PLATFORM_TOKEN_STORAGE_KEY = 'travelpro_platform_token';
 
@@ -27,10 +31,17 @@ export function resolveApiV1BaseUrl() {
 
 export const API_V1_BASE = resolveApiV1BaseUrl();
 
+/**
+ * Derives the Socket.IO server origin by stripping the `/api/v1` or `/api` suffix from `API_V1_BASE`.
+ * @returns {string}
+ */
 export function resolveSocketBaseUrl() {
   return API_V1_BASE.replace(/\/api\/v1$/, '').replace(/\/api$/, '');
 }
 
+/**
+ * Structured HTTP error raised for network failures or non-2xx API responses.
+ */
 export class ApiError extends Error {
   constructor(message, status = 500, code = 'API_ERROR', details = null) {
     super(message);
@@ -57,6 +68,11 @@ export function setPlatformUnauthorizedHandler(fn) {
   platformUnauthorizedHandler = fn;
 }
 
+/**
+ * Reads the JWT bearer token from `sessionStorage` for either the tenant or platform scope.
+ * @param {boolean} [platform=false] - True for Super Admin token, false for Tenant token.
+ * @returns {string}
+ */
 export function getStoredToken(platform = false) {
   try {
     return window.sessionStorage.getItem(platform ? PLATFORM_TOKEN_STORAGE_KEY : TOKEN_STORAGE_KEY) || '';
@@ -65,6 +81,11 @@ export function getStoredToken(platform = false) {
   }
 }
 
+/**
+ * Persists or removes the JWT bearer token in `sessionStorage` for the given scope.
+ * @param {string} token - JWT string; falsy clears the stored token.
+ * @param {boolean} [platform=false] - True for Super Admin token, false for Tenant token.
+ */
 export function setStoredToken(token, platform = false) {
   try {
     const key = platform ? PLATFORM_TOKEN_STORAGE_KEY : TOKEN_STORAGE_KEY;
@@ -75,6 +96,11 @@ export function setStoredToken(token, platform = false) {
   }
 }
 
+/**
+ * Serializes query parameters, omitting empty values and the `'ALL'` branch sentinel.
+ * @param {Record<string, unknown>} [params={}]
+ * @returns {string} Query string prefixed with `?`, or `''`.
+ */
 export function buildQueryString(params = {}) {
   const sp = new URLSearchParams();
   Object.entries(params || {}).forEach(([k, v]) => {
@@ -96,6 +122,9 @@ function normalizePlatformPath(path) {
   return `/platform${clean}`;
 }
 
+/**
+ * Core JSON/multipart fetch wrapper handling bearer injection, 401 session expiry callbacks, and post-mutation hooks.
+ */
 async function request(method, path, { params, body, token, usePlatformToken = false, headers = {}, isMultipart = false } = {}) {
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   const url = `${API_V1_BASE}${cleanPath}${buildQueryString(params)}`;
@@ -160,6 +189,9 @@ async function request(method, path, { params, body, token, usePlatformToken = f
   return payload;
 }
 
+/**
+ * Downloads a binary endpoint (e.g. PDF receipt/invoice) with strict scope token and extracts `Content-Disposition` filename.
+ */
 async function fetchBinaryResponse(path, { params, usePlatformToken = false } = {}) {
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   const url = `${API_V1_BASE}${cleanPath}${buildQueryString(params)}`;
@@ -191,6 +223,9 @@ async function fetchBinaryResponse(path, { params, usePlatformToken = false } = 
   return { blob, filename: match?.[1] || null };
 }
 
+/**
+ * Tenant-scoped API client (`travelpro_auth_token`).
+ */
 export const api = {
   get: (path, params, opts = {}) => request('GET', path, { ...opts, params, usePlatformToken: false }),
   post: (path, body, opts = {}) => request('POST', path, { ...opts, body, usePlatformToken: false }),
@@ -250,6 +285,9 @@ export const api = {
   },
 };
 
+/**
+ * Platform Super Admin API client (`travelpro_platform_token`), automatically prefixing `/platform`.
+ */
 export const platformApi = {
   get: (path, params, opts = {}) =>
     request('GET', normalizePlatformPath(path), { ...opts, params, usePlatformToken: true }),

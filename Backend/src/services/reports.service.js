@@ -1,3 +1,10 @@
+/**
+ * @file Reporting service providing operational travel reports, sales/purchase registers,
+ * financial transaction/commission summaries, double-entry accounting statements (Trial Balance,
+ * P&L, Balance Sheet, Cash/Bank, Account Ledger) reconciled strictly from posted journals,
+ * and GST / TCS / TDS tax compliance reports, plus RFC-4180 CSV serialization.
+ */
+
 import { AppError } from '../utils/AppError.js';
 import { buildDateRangeFilter } from '../utils/financialYear.js';
 import { round2 } from '../utils/numbers.js';
@@ -15,6 +22,17 @@ import { PurchaseBill } from '../models/purchaseBill.model.js';
 import { Quotation } from '../models/quotation.model.js';
 import { SalesInvoice } from '../models/salesInvoice.model.js';
 
+/**
+ * Build a standard tenant/branch/date-range MongoDB `$match` filter for report aggregations.
+ * Branch-scoped users are pinned to `branchScope`; multi-branch users may optionally filter
+ * by `queryParams.branch_id`.
+ *
+ * @param {string} tenantId - Tenant identifier.
+ * @param {string|null} branchScope - Enforced branch restriction.
+ * @param {object} [queryParams={}] - Query parameters containing optional `branch_id` and date bounds.
+ * @param {string|null} [dateField=null] - Document date field name to apply date range filtering on.
+ * @returns {object} MongoDB filter object.
+ */
 function buildScope(tenantId, branchScope, queryParams = {}, dateField = null) {
   const match = { tenant_id: toObjectId(tenantId) };
   if (branchScope) {
@@ -29,6 +47,13 @@ function buildScope(tenantId, branchScope, queryParams = {}, dateField = null) {
   return match;
 }
 
+/**
+ * Serialize an array of flat report row objects into an RFC-4180 CSV string, escaping commas,
+ * double-quotes, and newlines.
+ *
+ * @param {Array<object>} [rows=[]] - Report rows sharing consistent keys.
+ * @returns {string} CSV content or empty string when `rows` is empty.
+ */
 export function rowsToCsv(rows = []) {
   if (!Array.isArray(rows) || rows.length === 0) return '';
   const headers = Object.keys(rows[0]);
@@ -47,6 +72,12 @@ export function rowsToCsv(rows = []) {
 }
 
 // ---------- Travel Reports ----------
+/**
+ * Generate the Enquiry pipeline report with customer names and passenger counts.
+ *
+ * @param {object} params
+ * @returns {Promise<{ rows: object[], total_count: number }>}
+ */
 export async function getEnquiryReport({ tenantId, branchScope, queryParams }) {
   const match = buildScope(tenantId, branchScope, queryParams, 'enquiry_date');
   const rows = await Enquiry.aggregate([
@@ -71,6 +102,12 @@ export async function getEnquiryReport({ tenantId, branchScope, queryParams }) {
   return { rows, total_count: rows.length };
 }
 
+/**
+ * Generate the Quotation summary report with customer names, tax totals, and aggregate value.
+ *
+ * @param {object} params
+ * @returns {Promise<{ rows: object[], total_count: number, total_value: number }>}
+ */
 export async function getQuotationReport({ tenantId, branchScope, queryParams }) {
   const match = buildScope(tenantId, branchScope, queryParams, 'quotation_date');
   const rows = await Quotation.aggregate([
@@ -97,6 +134,12 @@ export async function getQuotationReport({ tenantId, branchScope, queryParams })
   return { rows, total_count: rows.length, total_value: totalValue };
 }
 
+/**
+ * Generate the Booking register report with optional `booking_status` filtering and total value.
+ *
+ * @param {object} params
+ * @returns {Promise<{ rows: object[], total_count: number, total_booking_value: number }>}
+ */
 export async function getBookingReport({ tenantId, branchScope, queryParams }) {
   const match = buildScope(tenantId, branchScope, queryParams, 'booking_date');
   if (queryParams.booking_status) match.booking_status = queryParams.booking_status;
@@ -127,6 +170,12 @@ export async function getBookingReport({ tenantId, branchScope, queryParams }) {
   };
 }
 
+/**
+ * Aggregate booking counts, gross value, paid amounts, and balances grouped by `booking_status`.
+ *
+ * @param {object} params
+ * @returns {Promise<{ rows: object[] }>}
+ */
 export async function getBookingStatusReport({ tenantId, branchScope, queryParams }) {
   const match = buildScope(tenantId, branchScope, queryParams, 'booking_date');
   const rows = await Booking.aggregate([
@@ -154,6 +203,13 @@ export async function getBookingStatusReport({ tenantId, branchScope, queryParam
   return { rows };
 }
 
+/**
+ * Aggregate booking services by `service_type`, comparing total cost against selling total
+ * and tax to estimate service-category margins.
+ *
+ * @param {object} params
+ * @returns {Promise<{ rows: object[] }>}
+ */
 export async function getServiceWiseBookingReport({ tenantId, branchScope, queryParams }) {
   const bookingMatch = buildScope(tenantId, branchScope, queryParams, 'booking_date');
   const rows = await BookingService.aggregate([
@@ -198,6 +254,12 @@ export async function getServiceWiseBookingReport({ tenantId, branchScope, query
   return { rows };
 }
 
+/**
+ * List passenger manifest details joined with booking numbers across filtered bookings.
+ *
+ * @param {object} params
+ * @returns {Promise<{ rows: object[], total_count: number }>}
+ */
 export async function getPassengerReport({ tenantId, branchScope, queryParams }) {
   const bookingMatch = buildScope(tenantId, branchScope, queryParams, 'booking_date');
   const rows = await BookingPassenger.aggregate([
@@ -233,6 +295,12 @@ export async function getPassengerReport({ tenantId, branchScope, queryParams })
   return { rows, total_count: rows.length };
 }
 
+/**
+ * Aggregate monthly booking revenue, taxes, and collections excluding cancelled bookings.
+ *
+ * @param {object} params
+ * @returns {Promise<{ rows: object[] }>}
+ */
 export async function getTravelRevenueReport({ tenantId, branchScope, queryParams }) {
   const match = buildScope(tenantId, branchScope, queryParams, 'booking_date');
   match.booking_status = { $ne: 'cancelled' };
@@ -263,6 +331,12 @@ export async function getTravelRevenueReport({ tenantId, branchScope, queryParam
 }
 
 // ---------- Sales & Purchase Reports ----------
+/**
+ * Generate the Sales Invoice register with optional `outstanding_only` filtering and totals.
+ *
+ * @param {object} params
+ * @returns {Promise<{ rows: object[], totals: { grand_total: number, outstanding_amount: number } }>}
+ */
 export async function getSalesRegister({ tenantId, branchScope, queryParams }) {
   const match = buildScope(tenantId, branchScope, queryParams, 'invoice_date');
   if (queryParams.outstanding_only === 'true') {
@@ -302,6 +376,12 @@ export async function getSalesRegister({ tenantId, branchScope, queryParams }) {
   };
 }
 
+/**
+ * Generate the Purchase Bill register with optional `outstanding_only` filtering and totals.
+ *
+ * @param {object} params
+ * @returns {Promise<{ rows: object[], totals: { grand_total: number, outstanding_amount: number } }>}
+ */
 export async function getPurchaseRegister({ tenantId, branchScope, queryParams }) {
   const match = buildScope(tenantId, branchScope, queryParams, 'bill_date');
   if (queryParams.outstanding_only === 'true') {
@@ -342,6 +422,13 @@ export async function getPurchaseRegister({ tenantId, branchScope, queryParams }
   };
 }
 
+/**
+ * Aggregate non-cancelled invoice or purchase bill totals and outstanding balances per party.
+ *
+ * @param {object} params
+ * @param {'customer'|'vendor'} params.kind - Selects `SalesInvoice` for `'customer'` or `PurchaseBill` otherwise.
+ * @returns {Promise<{ rows: object[] }>}
+ */
 export async function getPartyWiseSummary({ tenantId, branchScope, queryParams, kind }) {
   const Model = kind === 'customer' ? SalesInvoice : PurchaseBill;
   const dateField = kind === 'customer' ? 'invoice_date' : 'bill_date';
@@ -377,6 +464,12 @@ export async function getPartyWiseSummary({ tenantId, branchScope, queryParams, 
 }
 
 // ---------- Financial Reports ----------
+/**
+ * List posted `FinancialTransaction` entries with allocated/unallocated balances and total amount.
+ *
+ * @param {object} params
+ * @returns {Promise<{ rows: object[], total_amount: number }>}
+ */
 export async function getFinancialTransactionReport({ tenantId, branchScope, queryParams }) {
   const match = buildScope(tenantId, branchScope, queryParams, 'transaction_date');
   match.status = 'posted';
@@ -410,6 +503,12 @@ export async function getFinancialTransactionReport({ tenantId, branchScope, que
   };
 }
 
+/**
+ * List agent/employee commission records with settled and pending amounts.
+ *
+ * @param {object} params
+ * @returns {Promise<{ rows: object[] }>}
+ */
 export async function getCommissionReport({ tenantId, branchScope, queryParams }) {
   const match = buildScope(tenantId, branchScope, queryParams, 'createdAt');
   const rows = await Commission.aggregate([
@@ -436,6 +535,21 @@ export async function getCommissionReport({ tenantId, branchScope, queryParams }
 }
 
 // ---------- Accounting & Tax Reports (Reconciled from Posted Journals) ----------
+/**
+ * Compute opening, period-movement, and closing balances for every active account in the
+ * Chart of Accounts strictly from `posted` `JournalLine`/`JournalEntry` records.
+ * When a start date filter is active:
+ * - Real accounts (Asset, Liability, Equity) roll prior-period posted movements into opening balances.
+ * - Nominal accounts (Income, Expense) roll their net prior-period profit/loss into Retained Earnings (`3002`)
+ *   so opening Trial Balance remains balanced across financial years.
+ * - Any imbalance in static `opening_balance` entries is surfaced via a synthetic `3099` Opening Balance
+ *   Equity offset row so double-entry totals reconcile transparently.
+ *
+ * @param {string} tenantId - Tenant identifier.
+ * @param {string|null} branchScope - Enforced branch restriction.
+ * @param {object} [queryParams={}] - Optional `branch_id` and date range filters.
+ * @returns {Promise<Array<object>>} Per-account opening, period, and closing debit/credit rows.
+ */
 async function aggregatePostedAccountBalances(tenantId, branchScope, queryParams = {}) {
   const tid = toObjectId(tenantId);
   const branchId = branchScope
@@ -600,6 +714,13 @@ async function aggregatePostedAccountBalances(tenantId, branchScope, queryParams
   return mapped;
 }
 
+/**
+ * Generate the Trial Balance report from non-zero posted account balances and verify
+ * opening, period, and closing debit/credit equilibrium within a 0.05 rounding tolerance.
+ *
+ * @param {object} params
+ * @returns {Promise<{ rows: object[], totals: object }>}
+ */
 export async function getTrialBalanceReport({ tenantId, branchScope, queryParams }) {
   const rows = await aggregatePostedAccountBalances(tenantId, branchScope, queryParams);
   const nonZero = rows.filter(
@@ -639,6 +760,12 @@ export async function getTrialBalanceReport({ tenantId, branchScope, queryParams
   };
 }
 
+/**
+ * Generate the Profit & Loss statement for the filtered period from Income and Expense accounts.
+ *
+ * @param {object} params
+ * @returns {Promise<{ income: object[], expenses: object[], total_income: number, total_expenses: number, net_profit: number }>}
+ */
 export async function getProfitAndLossReport({ tenantId, branchScope, queryParams }) {
   const rows = await aggregatePostedAccountBalances(tenantId, branchScope, queryParams);
   const incomeAccounts = rows
@@ -661,6 +788,13 @@ export async function getProfitAndLossReport({ tenantId, branchScope, queryParam
   };
 }
 
+/**
+ * Generate the Balance Sheet statement combining closing Asset, Liability, and Equity balances
+ * with current-period `net_profit` from P&L, and assert `Assets == Liabilities + Equity`.
+ *
+ * @param {object} params
+ * @returns {Promise<object>} Balance sheet sections, totals, and `is_balanced` indicator.
+ */
 export async function getBalanceSheetReport({ tenantId, branchScope, queryParams }) {
   const rows = await aggregatePostedAccountBalances(tenantId, branchScope, queryParams);
   const pnl = await getProfitAndLossReport({ tenantId, branchScope, queryParams });
@@ -692,6 +826,12 @@ export async function getBalanceSheetReport({ tenantId, branchScope, queryParams
   };
 }
 
+/**
+ * Summarize closing balances for active `Cash & Cash Equivalents` and `Bank Accounts` ledgers.
+ *
+ * @param {object} params
+ * @returns {Promise<{ accounts: object[], total_balance: number }>}
+ */
 export async function getCashBankSummaryReport({ tenantId, branchScope, queryParams }) {
   const rows = await aggregatePostedAccountBalances(tenantId, branchScope, queryParams);
   const cashBankAccounts = rows.filter(
@@ -707,6 +847,13 @@ export async function getCashBankSummaryReport({ tenantId, branchScope, queryPar
   };
 }
 
+/**
+ * Compute operating cash inflows (receipts + customer advances) vs outflows (vendor payments,
+ * vendor advances, expenses, refunds) alongside closing cash/bank balances.
+ *
+ * @param {object} params
+ * @returns {Promise<{ operating_inflows: number, operating_outflows: number, net_cash_flow: number, closing_cash_and_bank: number }>}
+ */
 export async function getCashFlowReport({ tenantId, branchScope, queryParams }) {
   const tid = toObjectId(tenantId);
   const match = buildScope(tenantId, branchScope, queryParams, 'transaction_date');
@@ -735,6 +882,17 @@ export async function getCashFlowReport({ tenantId, branchScope, queryParams }) 
   };
 }
 
+/**
+ * Generate a chronological General Ledger statement with running balances for either a single
+ * account or all accounts (`accountId = 'all'`), derived strictly from posted journal lines.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} [params.accountId='all'] - Specific Account ID or `'all'`.
+ * @param {string|null} params.branchScope - Enforced branch restriction.
+ * @param {object} [params.queryParams={}] - Date range filter parameters.
+ * @returns {Promise<object>} Ledger header balances and chronological journal line entries.
+ */
 export async function getAccountLedgerReport({ tenantId, accountId = 'all', branchScope, queryParams }) {
   const isAll = !accountId || String(accountId).toLowerCase() === 'all';
   let account = null;
@@ -858,6 +1016,14 @@ export async function getAccountLedgerReport({ tenantId, accountId = 'all', bran
   };
 }
 
+/**
+ * Compute the GST Summary (GSTR-3B style) reconciling Output GST from non-draft/non-cancelled
+ * sales invoices minus Credit Notes against Input Tax Credit (ITC) from purchase bills minus
+ * Debit Notes, yielding `net_gst_payable`.
+ *
+ * @param {object} params
+ * @returns {Promise<{ output_gst: object, input_itc: object, net_gst_payable: number }>}
+ */
 export async function getGstSummaryReport({ tenantId, branchScope, queryParams }) {
   const invMatch = buildScope(tenantId, branchScope, queryParams, 'invoice_date');
   invMatch.invoice_status = { $nin: ['draft', 'cancelled'] };
@@ -932,6 +1098,12 @@ export async function getGstSummaryReport({ tenantId, branchScope, queryParams }
   };
 }
 
+/**
+ * Summarize TCS collected on issued sales invoices and TDS deducted on posted purchase bills.
+ *
+ * @param {object} params
+ * @returns {Promise<{ tcs_collected: { entries: object[], total_tcs: number }, tds_deducted: { entries: object[], total_tds: number } }>}
+ */
 export async function getTcsTdsSummaryReport({ tenantId, branchScope, queryParams }) {
   const invMatch = buildScope(tenantId, branchScope, queryParams, 'invoice_date');
   invMatch.invoice_status = { $nin: ['draft', 'cancelled'] };

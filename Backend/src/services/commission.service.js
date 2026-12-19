@@ -1,3 +1,14 @@
+/**
+ * @fileoverview Commission Rules, Commission Calculation, Revision, Cancellation, and
+ * Payout Settlement service.
+ *
+ * Double-entry accounting lifecycle:
+ * 1. Accrual (on creation): Dr Agent Commission Expense (5004) / Cr Accounts Payable (2001).
+ * 2. Revision/Cancellation (before any payout): Reverses prior posted Commission journal(s)
+ *    and posts a new balanced accrual when modified.
+ * 3. Settlement (on payout): Dr Accounts Payable (2001) / Cr Cash or Bank Account (1001/1002
+ *    or specified `payment_account_id`).
+ */
 import { AppError } from '../utils/AppError.js';
 import { assertPositiveAmount, round2 } from '../utils/numbers.js';
 import { isValidObjectId, sameObjectId, toObjectId } from '../utils/objectId.js';
@@ -16,6 +27,14 @@ import { Commission } from '../models/commission.model.js';
 import { CommissionRule } from '../models/commissionRule.model.js';
 import { CommissionSettlement } from '../models/commissionSettlement.model.js';
 
+/**
+ * Creates a reusable commission rule for a tenant (employee or agent/party beneficiary).
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {object} [params.payload={}] - Rule definition (`rule_name`, `beneficiary_type`, `rate` required).
+ * @returns {Promise<object>} Created CommissionRule object.
+ */
 export async function createCommissionRule({ tenantId, payload = {} }) {
   const { rule_name, beneficiary_type, service_type = 'All', calculation_basis, rate } = payload;
   if (!rule_name || !beneficiary_type || rate === undefined) {
@@ -37,11 +56,28 @@ export async function createCommissionRule({ tenantId, payload = {} }) {
   return rule.toJSON();
 }
 
+/**
+ * Lists all commission rules for a tenant, sorted newest first.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @returns {Promise<Array<object>>} Serialized CommissionRule records.
+ */
 export async function listCommissionRules({ tenantId }) {
   const rules = await CommissionRule.find({ tenant_id: toObjectId(tenantId) }).sort({ createdAt: -1 });
   return rules.map((r) => r.toJSON());
 }
 
+/**
+ * Updates an existing commission rule after verifying per-tenant `rule_name` uniqueness
+ * and non-negative rate constraints.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.ruleId - CommissionRule identifier.
+ * @param {object} [params.payload={}] - Fields to update.
+ * @returns {Promise<object>} Updated CommissionRule object.
+ */
 export async function updateCommissionRule({ tenantId, ruleId, payload = {} }) {
   const rule = await CommissionRule.findOne({
     _id: toObjectId(ruleId),
@@ -78,6 +114,15 @@ export async function updateCommissionRule({ tenantId, ruleId, payload = {} }) {
   return rule.toJSON();
 }
 
+/**
+ * Deletes a commission rule only if no Commission records reference it, preserving
+ * historical calculation traceability.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.ruleId - CommissionRule identifier.
+ * @returns {Promise<{deleted: boolean, commission_rule_id: string}>} Deletion confirmation.
+ */
 export async function deleteCommissionRule({ tenantId, ruleId }) {
   const tid = toObjectId(tenantId);
   const rid = toObjectId(ruleId);
@@ -99,10 +144,29 @@ export async function deleteCommissionRule({ tenantId, ruleId }) {
 
 const VALID_SETTLEMENT_MODES = ['In Salary', 'In Hand', 'Cash', 'Bank Transfer', 'UPI', 'Cheque', 'Card'];
 
+/**
+ * Escapes special regular-expression characters in dynamic document numbers used for
+ * journal narration fallback matching.
+ *
+ * @param {string} value - Raw string to escape.
+ * @returns {string} RegExp-safe literal string.
+ */
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * Computes the commissionable `baseAmount` and `commissionAmount` from a booking and its
+ * services using `percentage_of_selling`, `percentage_of_margin`, or flat-amount rules.
+ * Margin is floored at 0 so negative-margin bookings never produce negative commissions.
+ *
+ * @param {object} params
+ * @param {object} params.booking - Booking document.
+ * @param {Array<object>} [params.services=[]] - Associated BookingService line items.
+ * @param {string} [params.basis='percentage_of_selling'] - Calculation basis.
+ * @param {number} [params.rate=0] - Percentage rate or flat amount.
+ * @returns {{baseAmount: number, commissionAmount: number}} Rounded base and commission amounts.
+ */
 function computeCommissionAmounts({ booking, services = [], basis = 'percentage_of_selling', rate = 0 }) {
   const totalSelling = round2(
     booking.subtotal || services.reduce((s, x) => s + Number(x.selling_price || 0) * Number(x.quantity || 1), 0)
@@ -127,6 +191,15 @@ function computeCommissionAmounts({ booking, services = [], basis = 'percentage_
   return { baseAmount, commissionAmount };
 }
 
+/**
+ * Locates active posted Commission journals linked either by `source_id` or narration
+ * pattern so cancellations and revisions reverse every previously posted accrual.
+ *
+ * @param {string|import('mongoose').Types.ObjectId} tenantId - Tenant identifier.
+ * @param {object} commission - Commission document.
+ * @param {import('mongoose').ClientSession|null} [session=null] - Optional Mongoose session.
+ * @returns {Promise<Array<object>>} Posted JournalEntry documents for this commission.
+ */
 async function findActiveCommissionJournals(tenantId, commission, session = null) {
   const numPattern = new RegExp(`commission\\s+${escapeRegex(commission.commission_number)}\\b`, 'i');
   const q = JournalEntry.find({
@@ -142,6 +215,17 @@ async function findActiveCommissionJournals(tenantId, commission, session = null
   return q;
 }
 
+/**
+ * Calculates and creates an approved Commission for a booking (benefiting exactly one
+ * employee or external agent/vendor party) inside an atomic transaction, posting the
+ * accrual journal (Dr 5004 Commission Expense / Cr 2001 Accounts Payable) and audit log.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Booking ID, single beneficiary ID, and optional rule/rate overrides.
+ * @returns {Promise<object>} Created Commission with posted accrual `journal`.
+ */
 export async function calculateAndCreateCommission({
   tenantId,
   actorUserId,
@@ -291,6 +375,16 @@ export async function calculateAndCreateCommission({
   });
 }
 
+/**
+ * Lists commissions for a tenant, honoring `branchScope` and optional `status` filter,
+ * with booking, employee, and party summaries populated.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {object} [params.queryParams={}] - Optional status filter.
+ * @returns {Promise<Array<object>>} Serialized Commission records.
+ */
 export async function listCommissions({ tenantId, branchScope, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (branchScope) filter.branch_id = toObjectId(branchScope);
@@ -304,6 +398,16 @@ export async function listCommissions({ tenantId, branchScope, queryParams = {} 
   return items.map((c) => c.toJSON());
 }
 
+/**
+ * Retrieves a single commission by ID with booking, beneficiary, and rule references
+ * populated, enforcing branch scope when present.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.commissionId - Commission identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.branchScope=null] - Optional branch restriction.
+ * @returns {Promise<object>} Serialized Commission object.
+ */
 export async function getCommissionById({ tenantId, commissionId, branchScope = null }) {
   const commission = await Commission.findOne({
     _id: toObjectId(commissionId),
@@ -329,6 +433,20 @@ const ALLOWED_COMMISSION_STATUS_TRANSITIONS = {
   cancelled: [],
 };
 
+/**
+ * Transitions a commission's status along `ALLOWED_COMMISSION_STATUS_TRANSITIONS`.
+ * Rejects cancellation once settlements exist; when cancelling an unsettled commission,
+ * reverses all posted Commission journals atomically and zeroes `pending_amount`.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.commissionId - Commission identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.branchScope=null] - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {string} params.status - Target commission status.
+ * @param {string} [params.reason=''] - Optional cancellation/status remark.
+ * @returns {Promise<object>} Updated Commission and `reversal_journal` if cancelled.
+ */
 export async function updateCommissionStatus({
   tenantId,
   commissionId,
@@ -411,6 +529,21 @@ export async function updateCommissionStatus({
   });
 }
 
+/**
+ * Updates an unlocked commission inside an atomic transaction.
+ * Once any payout has been settled, financial terms (amount, basis, beneficiary, rule)
+ * are locked and only `notes` may be modified. For unsettled commissions whose amount
+ * or payable party changes, reverses the prior accrual journal(s) and posts a revised
+ * balanced journal (with `sourceType: 'Manual'` to bypass single-source-id uniqueness).
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.commissionId - Commission identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.branchScope=null] - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Fields to revise.
+ * @returns {Promise<object>} Updated Commission and revised `journal` when accounting changed.
+ */
 export async function updateCommission({
   tenantId,
   commissionId,
@@ -640,6 +773,17 @@ export async function updateCommission({
   });
 }
 
+/**
+ * Records a full or partial payout against an approved/partially_settled commission
+ * inside an atomic transaction. Creates a `CommissionSettlement`, updates settled/pending
+ * balances and status, and posts a Payment journal (Dr 2001 Accounts Payable / Cr Cash or Bank).
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Settlement details (`commission_id`, `settled_amount`, `payment_mode`, optional `payment_account_id`).
+ * @returns {Promise<{settlement: object, commission: object, journal: object}>} Created settlement, updated commission, and posted journal.
+ */
 export async function settleCommission({ tenantId, actorUserId, payload = {} }) {
   const {
     commission_id,
@@ -785,6 +929,15 @@ export async function settleCommission({ tenantId, actorUserId, payload = {} }) 
   });
 }
 
+/**
+ * Lists commission settlements for a tenant, optionally filtered by `commission_id`,
+ * sorted by `settlement_date` descending with commission and payment account details populated.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {object} [params.queryParams={}] - Optional filter criteria (`commission_id`).
+ * @returns {Promise<Array<object>>} Serialized CommissionSettlement records.
+ */
 export async function listCommissionSettlements({ tenantId, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (queryParams.commission_id && isValidObjectId(queryParams.commission_id)) {

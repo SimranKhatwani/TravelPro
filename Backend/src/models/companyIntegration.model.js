@@ -3,6 +3,21 @@ import { createEntitySchema } from '../utils/schemaHelper.js';
 
 const { Schema } = mongoose;
 
+/**
+ * Company Integration model (`company_integrations` collection).
+ *
+ * Domain role: Stores a tenant's encrypted credentials, sandbox/live configuration, and sync health
+ * for an external `BookingProvider`.
+ *
+ * References:
+ * - Tenant-scoped via `tenant_id` (`Tenant`).
+ * - Links to `provider_id` (`BookingProvider`); referenced by `ProviderBooking` (`integration_id`).
+ *
+ * Isolation & constraints:
+ * - Multi-tenant isolated via `tenant_id`.
+ * - Compound unique index `(tenant_id, provider_id)` allows at most one active configuration per provider per tenant.
+ * - `credentials_encrypted` is excluded from default queries (`select: false`) and stripped in `toJSON`.
+ */
 const companyIntegrationSchema = createEntitySchema(
   {
     tenant_id: {
@@ -19,11 +34,11 @@ const companyIntegrationSchema = createEntitySchema(
     credentials_encrypted: {
       type: String,
       required: true,
-      select: false,
+      select: false, // AES-encrypted credential payload; never returned in default queries or JSON serialization
     },
     credentials_hint: {
       type: String,
-      default: '****',
+      default: '****', // Masked suffix shown in UI without decrypting credentials
     },
     configuration: {
       type: Schema.Types.Mixed,
@@ -53,6 +68,7 @@ const companyIntegrationSchema = createEntitySchema(
   }
 );
 
+// Allow only one integration configuration per provider within each tenant
 companyIntegrationSchema.index({ tenant_id: 1, provider_id: 1 }, { unique: true });
 
 export const CompanyIntegration =

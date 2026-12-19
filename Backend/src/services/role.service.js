@@ -1,3 +1,8 @@
+/**
+ * @file Role service managing tenant-scoped RBAC roles, anti-privilege-escalation enforcement,
+ * system role protection, and module permission matrix retrieval.
+ */
+
 import {
   DEFAULT_ROLE_NAMES,
   getModulePermissionsMatrix,
@@ -15,6 +20,12 @@ import {
 import { User } from '../models/user.model.js';
 import { Role } from '../models/role.model.js';
 
+/**
+ * Escape special regular expression metacharacters for safe case-insensitive exact name lookups.
+ *
+ * @param {string} value - Raw string input.
+ * @returns {string} Escaped regex pattern string.
+ */
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -36,6 +47,16 @@ function assertNoPrivilegeEscalation(descriptors, actingPermissionSet) {
   }
 }
 
+/**
+ * Ensure a role name is unique (case-insensitive) within the tenant, optionally excluding
+ * the role currently being updated.
+ *
+ * @param {string} tenantId - Tenant identifier.
+ * @param {string} roleName - Candidate role name.
+ * @param {string|null} [excludeRoleId=null] - Role ID to exclude on rename.
+ * @param {import('mongoose').ClientSession | null} [session=null] - Optional transaction session.
+ * @throws {AppError} 409 DUPLICATE_ROLE if another role has the same name.
+ */
 async function assertUniqueRoleNameInTenant(tenantId, roleName, excludeRoleId = null, session = null) {
   const filter = {
     tenant_id: toObjectId(tenantId),
@@ -56,6 +77,17 @@ async function assertUniqueRoleNameInTenant(tenantId, roleName, excludeRoleId = 
   }
 }
 
+/**
+ * Create a custom (non-system) RBAC role and its validated permission records inside a transaction.
+ * Blocks privilege escalation by verifying the acting user holds every permission being granted.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {Set<string>} params.actingPermissionSet - Effective permissions held by the acting user.
+ * @param {object} params.payload - `{ role_name, description, permissions }`.
+ * @returns {Promise<{ role: object, permissions: object[] }>} Created role and permissions.
+ */
 export async function createRole({
   tenantId,
   actorUserId,
@@ -104,6 +136,15 @@ export async function createRole({
   });
 }
 
+/**
+ * List all roles in a tenant (system roles first, then alphabetical) with attached permissions
+ * and `permission_count`.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} [params.status] - Optional `'active'` or `'inactive'` filter.
+ * @returns {Promise<Array<object>>} Role records with nested `permissions`.
+ */
 export async function listRoles({ tenantId, status }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (status && ['active', 'inactive'].includes(status)) {
@@ -134,6 +175,14 @@ export async function listRoles({ tenantId, status }) {
   });
 }
 
+/**
+ * Fetch a single tenant role and its assigned permissions.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.roleId - Role ID.
+ * @returns {Promise<{ role: object, permissions: object[] }>}
+ */
 export async function getRoleById({ tenantId, roleId }) {
   const role = await Role.findOne({
     _id: toObjectId(roleId),
@@ -150,6 +199,15 @@ export async function getRoleById({ tenantId, roleId }) {
   };
 }
 
+/**
+ * Update a role's name, description, and/or permission set inside a transaction.
+ * Enforces system-role safeguards (system roles cannot be renamed; `Tenant Admin` permissions
+ * are immutable; only `Tenant Admin` can edit system roles) and prevents privilege escalation on
+ * both existing and newly requested permissions.
+ *
+ * @param {object} params
+ * @returns {Promise<{ role: object, permissions: object[] }>} Updated role and permissions.
+ */
 export async function updateRole({
   tenantId,
   roleId,
@@ -247,6 +305,13 @@ export async function updateRole({
   });
 }
 
+/**
+ * Activate or deactivate a custom role.
+ * Default system roles and roles currently assigned to active users cannot be deactivated.
+ *
+ * @param {object} params
+ * @returns {Promise<object>} Updated role JSON.
+ */
 export async function updateRoleStatus({ tenantId, roleId, actorUserId, status }) {
   if (!['active', 'inactive'].includes(status)) {
     throw new AppError('status must be active or inactive', 400, 'VALIDATION_ERROR');
@@ -289,6 +354,13 @@ export async function updateRoleStatus({ tenantId, roleId, actorUserId, status }
   return role.toJSON();
 }
 
+/**
+ * Permanently delete an unused custom role and its Permission records inside a transaction.
+ * Rejects deletion of system roles or roles still referenced by any user (active or inactive).
+ *
+ * @param {object} params
+ * @returns {Promise<{ deleted: boolean, role_id: string }>}
+ */
 export async function deleteRole({ tenantId, roleId }) {
   return withTransaction(async (session) => {
     const roleQuery = Role.findOne({
@@ -347,11 +419,25 @@ export async function deleteRole({ tenantId, roleId }) {
   });
 }
 
+/**
+ * Retrieve all Permission documents assigned to a tenant role.
+ *
+ * @param {object} params
+ * @returns {Promise<Array<object>>}
+ */
 export async function getRolePermissions({ tenantId, roleId }) {
   const permissions = await getPermissionsForRole(roleId, tenantId);
   return permissions.map((p) => p.toJSON());
 }
 
+/**
+ * Replace the full permission set on a role inside a transaction while enforcing system-role
+ * protections and bidirectional anti-privilege-escalation checks (actor must hold both existing
+ * and new permissions).
+ *
+ * @param {object} params
+ * @returns {Promise<{ role: object, permissions: object[] }>}
+ */
 export async function updateRolePermissions({
   tenantId,
   roleId,
@@ -422,6 +508,11 @@ export async function updateRolePermissions({
   });
 }
 
+/**
+ * Return the structured module-by-action RBAC permission matrix for UI permission builders.
+ *
+ * @returns {Array<object>} Module permission descriptors.
+ */
 export function listPermissionModules() {
   return getModulePermissionsMatrix();
 }

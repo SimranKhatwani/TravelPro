@@ -1,3 +1,6 @@
+/**
+ * @fileoverview Financial Management view for recording and listing operating expenses with Input GST (ITC).
+ */
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
@@ -8,6 +11,13 @@ import StatusLabel from '../ui/StatusLabel.jsx';
 import { ErrorState } from '../ui/StateBanner.jsx';
 import { EXPENSE_CATEGORIES, PAYMENT_MODES, formatDate, formatINR, round2 } from '../../utils/formatters.js';
 
+/**
+ * Displays operating expense transactions and provides a modal to post new expenses with Input GST.
+ * @param {object} props
+ * @param {boolean} [props.openNew=false] - Auto-opens the expense modal when triggered via Quick Create.
+ * @param {Function} [props.onConsumeNew] - Callback invoked after consuming `openNew`.
+ * @returns {JSX.Element}
+ */
 export default function ExpensesView({ openNew = false, onConsumeNew }) {
   const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
   const canCreate = hasPermission('financial_management.create');
@@ -33,6 +43,7 @@ export default function ExpensesView({ openNew = false, onConsumeNew }) {
     reference_number: '',
   });
 
+  // Loads branch/FY-scoped expense transactions alongside cash/bank accounts for payment selection.
   const loadData = async () => {
     setLoading(true);
     setError('');
@@ -65,6 +76,7 @@ export default function ExpensesView({ openNew = false, onConsumeNew }) {
     }
   }, [openNew]);
 
+  // Computes Input GST from base amount and posts the expense transaction to the ledger.
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);

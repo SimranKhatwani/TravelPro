@@ -17,6 +17,10 @@ import {
   validatePanInput,
 } from '../../utils/formatters.js';
 
+/**
+ * Tenant Admin portal page for managing the agency's legal registration profile,
+ * GSTIN, PAN, contact details, and headquarters address via tenant-scoped `api`.
+ */
 export default function TenantProfile() {
   const { hasPermission, refreshBootstrap, showToast } = useERP();
   const canEdit = hasPermission('administration.manage');
@@ -40,6 +44,7 @@ export default function TenantProfile() {
     status: 'active',
   });
 
+  // Load tenant registration details and normalize phone/tax identifiers for editing
   const loadProfile = async () => {
     setLoading(true);
     setError('');
@@ -73,9 +78,11 @@ export default function TenantProfile() {
     loadProfile();
   }, []);
 
+  // Inline validation messages for PAN and state-matched GSTIN
   const panError = form.PAN ? validatePanInput(form.PAN) : '';
   const gstinError = form.GSTIN ? validateGstinInput(form.GSTIN, { pan: form.PAN, state: form.state }) : '';
 
+  // Validate 10-digit phone, PAN, and GSTIN before updating `/tenants/profile`
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!isValidPhone(form.phone)) {

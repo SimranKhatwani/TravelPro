@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Purchase Bills page in the Sales & Purchases billing module.
+ * Manages supplier/vendor bills with Input GST (ITC) eligibility, TDS deduction,
+ * draft editing/deletion, journal posting, and PDF export/printing.
+ */
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus, Eye, Pencil, FileDown, Printer, CheckCircle2, Trash2 } from 'lucide-react';
@@ -11,6 +16,10 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
 import { TRAVEL_SERVICE_TYPES, formatDate, formatINR, toISODate } from '../../utils/formatters.js';
 
+/**
+ * Purchase Bills management view with server pagination, draft lifecycle actions,
+ * linked booking/vendor selectors, and PDF download/print actions.
+ */
 export default function PurchaseBills() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
@@ -48,6 +57,7 @@ export default function PurchaseBills() {
   const defaultBranchId =
     activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
 
+  /** Loads paginated purchase bills, vendor/supplier parties, and linkable bookings. */
   const loadData = async (targetPage = page) => {
     setLoading(true);
     setError('');
@@ -75,6 +85,7 @@ export default function PurchaseBills() {
     setPage(1);
   }, [activeBranchId]);
 
+  /** Resets form state with default 15-day due date and opens the creation modal. */
   const openCreateModal = () => {
     setForm({
       party_id: vendors[0]?.party_id || '',
@@ -97,6 +108,7 @@ export default function PurchaseBills() {
     }
   }, [searchParams]);
 
+  /** Fetches a draft purchase bill by ID and populates the edit modal. */
   const openEditDraft = async (row) => {
     try {
       const res = await api.get(`/purchase-bills/${row.bill_id}`);
@@ -127,6 +139,7 @@ export default function PurchaseBills() {
     }
   };
 
+  /** Fetches full purchase bill breakdown for the read-only detail modal. */
   const openDetails = async (id) => {
     try {
       const res = await api.get(`/purchase-bills/${id}`);
@@ -136,6 +149,7 @@ export default function PurchaseBills() {
     }
   };
 
+  /** Creates a new purchase bill (posted or draft) or updates an existing draft. */
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -173,6 +187,7 @@ export default function PurchaseBills() {
     }
   };
 
+  /** Issues a draft purchase bill, locking it and posting AP/Expense/ITC/TDS journals. */
   const handleIssueDraft = async (bill) => {
     try {
       await api.post(`/purchase-bills/${bill.bill_id}/issue`, {});

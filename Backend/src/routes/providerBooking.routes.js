@@ -1,3 +1,20 @@
+/**
+ * @file External Provider Booking Execution routes.
+ * @module routes/providerBooking
+ *
+ * Mount path: `/api/v1/provider-bookings`
+ *
+ * Global router middlewares:
+ * - `authenticate`: Validates the tenant user's JWT access token.
+ * - `enforceTenantAccess`: Enforces strict tenant isolation.
+ * - `requireFeature(PLAN_FEATURES.BOOKING_INTEGRATIONS)`: Subscription plan feature gate;
+ *   rejects tenants whose active plan does not include external booking integrations.
+ *
+ * RBAC permission boundaries (`booking_integrations` module):
+ * - Create, sync, or cancel external provider bookings (`POST /`, `POST /:id/sync`,
+ *   `POST /:id/cancel`): `booking_integrations.manage`.
+ * - List external provider bookings (`GET /`): `booking_integrations.view`.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -21,6 +38,7 @@ router.use(
   requireFeature(PLAN_FEATURES.BOOKING_INTEGRATIONS)
 );
 
+// Place an external booking with a configured provider integration (`booking_integrations.manage`)
 router.post(
   '/',
   authorizePermission(MODULES.BOOKING_INTEGRATIONS, ACTIONS.MANAGE),
@@ -38,6 +56,7 @@ router.post(
   }
 );
 
+// List external provider booking records for the tenant (`booking_integrations.view`)
 router.get(
   '/',
   authorizePermission(MODULES.BOOKING_INTEGRATIONS, ACTIONS.VIEW),
@@ -54,6 +73,7 @@ router.get(
   }
 );
 
+// Synchronize external booking status/PNR state from the upstream provider (`booking_integrations.manage`)
 router.post(
   '/:id/sync',
   validateObjectId('id'),
@@ -72,6 +92,7 @@ router.post(
   }
 );
 
+// Cancel an external provider booking with optional `body.reason` (`booking_integrations.manage`)
 router.post(
   '/:id/cancel',
   validateObjectId('id'),

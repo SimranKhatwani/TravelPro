@@ -1,3 +1,9 @@
+/**
+ * @fileoverview HTTP request handlers for tenant branch management.
+ * Relies on `authenticate`, `enforceTenantAccess`, and `enforceBranchAccess` middleware
+ * to enforce tenant isolation (`req.user.tenant_id`) and optional branch-level scoping (`req.branchScope`).
+ */
+
 import {
   createBranch,
   deleteBranch,
@@ -6,6 +12,14 @@ import {
   updateBranch,
 } from '../services/branch.service.js';
 
+/**
+ * Create a new branch under the authenticated tenant (subject to plan `branch_limit` quota).
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function createBranchHandler(req, res, next) {
   try {
     const branch = await createBranch({
@@ -18,6 +32,14 @@ export async function createBranchHandler(req, res, next) {
   }
 }
 
+/**
+ * List branches visible to the authenticated user, narrowed to `req.branchScope` when branch-restricted.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function listBranchesHandler(req, res, next) {
   try {
     const branches = await listBranches({
@@ -30,6 +52,14 @@ export async function listBranchesHandler(req, res, next) {
   }
 }
 
+/**
+ * Fetch a single branch by ID within the tenant and user's branch scope.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function getBranchByIdHandler(req, res, next) {
   try {
     const branch = await getBranchById({
@@ -43,6 +73,14 @@ export async function getBranchByIdHandler(req, res, next) {
   }
 }
 
+/**
+ * Update branch details within the authenticated tenant and user's branch scope.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function updateBranchHandler(req, res, next) {
   try {
     const branch = await updateBranch({
@@ -57,6 +95,14 @@ export async function updateBranchHandler(req, res, next) {
   }
 }
 
+/**
+ * Delete or deactivate a branch within the authenticated tenant and user's branch scope.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
 export async function deleteBranchHandler(req, res, next) {
   try {
     const result = await deleteBranch({

@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Sales Invoices page in the Sales & Purchases billing module.
+ * Handles draft creation, editing/deletion, issuing GST & Outbound Tour TCS (206C(1G))
+ * Tax Invoices, inline Credit Note issuance, invoice cancellation with journal reversal,
+ * and PDF download/printing.
+ */
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus, Eye, Pencil, FileDown, Printer, CheckCircle2, XCircle, FileMinus2, Trash2 } from 'lucide-react';
@@ -11,6 +17,10 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState } from '../../components/ui/StateBanner.jsx';
 import { INDIAN_STATES, TRAVEL_SERVICE_TYPES, formatDate, formatINR, toISODate } from '../../utils/formatters.js';
 
+/**
+ * Sales Invoices management view supporting Place-of-Supply GST split (CGST+SGST vs IGST),
+ * optional TCS calculation, draft-to-issued posting, and credit note adjustments.
+ */
 export default function SalesInvoices() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { hasPermission, branches, activeBranchId, scopeQuery, showToast } = useERP();
@@ -53,6 +63,7 @@ export default function SalesInvoices() {
   const defaultBranchId =
     activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : branches[0]?.branch_id || '';
 
+  /** Loads paginated sales invoices, customer parties, and bookings for linking. */
   const loadData = async (targetPage = page) => {
     setLoading(true);
     setError('');
@@ -80,6 +91,7 @@ export default function SalesInvoices() {
     setPage(1);
   }, [activeBranchId]);
 
+  /** Initializes a new invoice draft using the first customer's state as Place of Supply. */
   const openCreateModal = () => {
     const firstCust = customers[0];
     setForm({
@@ -104,6 +116,7 @@ export default function SalesInvoices() {
     }
   }, [searchParams]);
 
+  /** Fetches a draft invoice by ID and hydrates the form modal for editing. */
   const openEditDraft = async (row) => {
     try {
       const res = await api.get(`/sales-invoices/${row.invoice_id}`);
@@ -134,6 +147,7 @@ export default function SalesInvoices() {
     }
   };
 
+  /** Fetches full itemized invoice totals and tax split for the detail modal. */
   const openDetails = async (id) => {
     try {
       const res = await api.get(`/sales-invoices/${id}`);
@@ -143,6 +157,7 @@ export default function SalesInvoices() {
     }
   };
 
+  /** Saves a new sales invoice (issued or draft) or updates an existing draft. */
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -182,6 +197,7 @@ export default function SalesInvoices() {
     }
   };
 
+  /** Issues a draft sales invoice and posts balanced Revenue, GST/TCS, and AR journals. */
   const handleIssueDraft = async (inv) => {
     try {
       await api.post(`/sales-invoices/${inv.invoice_id}/issue`, {});
@@ -192,6 +208,7 @@ export default function SalesInvoices() {
     }
   };
 
+  /** Posts an inline Credit Note against an open issued/partially-paid invoice. */
   const handleIssueCreditNote = async (e) => {
     e.preventDefault();
     if (!cnModal) return;

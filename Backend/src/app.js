@@ -42,6 +42,14 @@ import subscriptionRoutes from './routes/subscription.routes.js';
 import tenantRoutes from './routes/tenant.routes.js';
 import travelDocumentRoutes from './routes/travelDocument.routes.js';
 
+/**
+ * Configure and return the TravelPro Express 5 application.
+ * Security middleware (Helmet, CORS, JSON size cap, NoSQL operator sanitization,
+ * structured request logging, and rate limiting) runs ahead of all API routes, followed
+ * by health/OpenAPI probes, Platform Super Admin (/api/v1/platform/*), Tenant ERP
+ * routes (/api/v1/*), 404 fallback, and centralized error handling.
+ * @returns {import('express').Express}
+ */
 export function createApp() {
   const app = express();
 

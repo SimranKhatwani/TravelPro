@@ -1,3 +1,9 @@
+/**
+ * @file Payment service managing the demo payment gateway workflow, booking invoice
+ * auto-generation, balanced journal posting via financial transactions, receipt PDF generation,
+ * and refund reversals with negative allocation records.
+ */
+
 import crypto from 'node:crypto';
 import { AppError } from '../utils/AppError.js';
 import { assertPositiveAmount, round2 } from '../utils/numbers.js';
@@ -30,6 +36,12 @@ const FORBIDDEN_PAYMENT_SECRET_KEYS = [
   'pin',
 ];
 
+/**
+ * Guard ensuring demo payment endpoints cannot be invoked outside `PAYMENT_MODE=demo`.
+ * Prevents simulated gateway flows from executing in production payment environments.
+ *
+ * @throws {AppError} 403 DEMO_PAYMENT_MODE_DISABLED when demo mode is inactive.
+ */
 function assertDemoModeEnabled() {
   if (String(process.env.PAYMENT_MODE || '').toLowerCase() !== 'demo') {
     throw new AppError(
@@ -40,6 +52,13 @@ function assertDemoModeEnabled() {
   }
 }
 
+/**
+ * Reject payloads containing raw card numbers, CVV/CVC, PINs, or banking passwords.
+ * Enforces PCI-aligned hygiene even in demo mode so sensitive secrets are never logged or persisted.
+ *
+ * @param {object} [payload={}] - Request payload and nested `payment_details`.
+ * @throws {AppError} 400 SENSITIVE_PAYMENT_DATA_FORBIDDEN if a forbidden key is present.
+ */
 function rejectSensitivePaymentData(payload = {}) {
   const inspectObj = (obj) => {
     if (!obj || typeof obj !== 'object') return;
@@ -57,6 +76,14 @@ function rejectSensitivePaymentData(payload = {}) {
   inspectObj(payload?.payment_details);
 }
 
+/**
+ * Whitelist and trim non-sensitive payment metadata (e.g., payer name, masked last-4 digits, UTR/reference).
+ * Strips empty values so only meaningful reference attributes are stored.
+ *
+ * @param {object} [details={}] - Raw `payment_details` object from the client.
+ * @returns {object} Sanitized key-value map of safe display/reference attributes.
+ * @throws {AppError} 400 VALIDATION_ERROR if `card_last4` is not strictly 4 digits.
+ */
 function sanitizeSafePaymentDetails(details = {}) {
   if (!details || typeof details !== 'object') return {};
   const cleanStr = (v, max = 120) => String(v || '').trim().slice(0, max);
@@ -76,6 +103,14 @@ function sanitizeSafePaymentDetails(details = {}) {
   return Object.fromEntries(Object.entries(result).filter(([, val]) => val !== ''));
 }
 
+/**
+ * Construct a compact, human-readable payment method summary for receipts and audit views.
+ *
+ * @param {string} paymentMethod - Selected payment mode (UPI, Credit Card, Net Banking, etc.).
+ * @param {string} explicitHint - Optional caller-supplied hint overriding auto-formatting.
+ * @param {object} [details={}] - Sanitized safe payment details.
+ * @returns {string} Truncated display hint (max 80 chars) or empty string.
+ */
 function buildMethodHint(paymentMethod, explicitHint, details = {}) {
   if (explicitHint && String(explicitHint).trim()) {
     return String(explicitHint).trim().slice(0, 80);
@@ -91,6 +126,19 @@ function buildMethodHint(paymentMethod, explicitHint, details = {}) {
   return '';
 }
 
+/**
+ * Initiate a demo payment in `PENDING` state for a non-cancelled booking with an outstanding balance.
+ * Enforces idempotency-key replay protection and 0.01 rounding tolerance against overpayments
+ * so retries never create duplicate payment intents.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string|null} [params.branchScope=null] - Enforced branch restriction for branch-scoped actors.
+ * @param {string} params.actorUserId - User initiating the payment.
+ * @param {string|null} [params.idempotencyKey=null] - Optional client idempotency key.
+ * @param {object} [params.payload={}] - Payment initiation payload (`booking_id`, `amount`, `currency`, `payment_method`, `payment_details`).
+ * @returns {Promise<{ payment: object, idempotent_replay: boolean }>} Created or replayed payment record.
+ */
 export async function initiateDemoPayment({
   tenantId,
   branchScope = null,
@@ -201,6 +249,20 @@ export async function initiateDemoPayment({
   return { payment: payment.toJSON(), idempotent_replay: false };
 }
 
+/**
+ * Update a demo payment record.
+ * Amount, currency, and payment method can only be changed while status is `PENDING`; once
+ * finalized (`SUCCESS`, `FAILED`, `REFUNDED`), financial fields are locked and only safe reference
+ * metadata/notes may be amended to preserve ledger consistency.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.paymentId - Target Payment ID.
+ * @param {string|null} [params.branchScope=null] - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Updated payment fields and/or safe `payment_details`.
+ * @returns {Promise<{ payment: object }>} Updated payment record.
+ */
 export async function updateDemoPayment({
   tenantId,
   paymentId,
@@ -309,6 +371,24 @@ export async function updateDemoPayment({
   return { payment: payment.toJSON() };
 }
 
+/**
+ * Execute/finalize a `PENDING` demo payment inside a database transaction.
+ * Workflow on success:
+ * 1. Replay-protects already finalized payments (returns existing payment, invoice, and booking).
+ * 2. Ensures a single active `SalesInvoice` exists for the booking (reusing an existing invoice on partial payments).
+ * 3. Creates a `receipt` `FinancialTransaction`, allocates it to the invoice (updating invoice & booking
+ *    balances), and posts a balanced Receipt journal entry.
+ * 4. Marks the payment `SUCCESS` with a generated receipt number, then dispatches Email/SMS notifications
+ *    outside the transaction so notification failures never roll back financial postings.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.paymentId - Target Payment ID.
+ * @param {string|null} [params.branchScope=null] - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Simulation options (`simulate_failure`, `simulate_outcome`, `failure_reason`).
+ * @returns {Promise<{ payment: object, invoice: object|null, booking: object|null, idempotent_replay: boolean }>}
+ */
 export async function processDemoPayment({
   tenantId,
   paymentId,
@@ -562,6 +642,20 @@ export async function processDemoPayment({
   };
 }
 
+/**
+ * Refund part or all of a `SUCCESS` or `PARTIALLY_REFUNDED` payment inside a transaction.
+ * Posts a `refund` `FinancialTransaction` (`refund_against_ar: true` to reverse AR/Bank), appends
+ * negative `refund_reversal` `TransactionAllocation` rows against original allocations rather than
+ * mutating historical rows, and recalculates invoice and booking paid/outstanding balances.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.paymentId - Payment ID to refund.
+ * @param {string|null} [params.branchScope=null] - Enforced branch restriction.
+ * @param {string} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Refund `amount` and `reason`.
+ * @returns {Promise<{ payment: object, refund_transaction: object, refund_allocations: object[] }>}
+ */
 export async function refundDemoPayment({
   tenantId,
   paymentId,
@@ -733,6 +827,16 @@ export async function refundDemoPayment({
   });
 }
 
+/**
+ * List demo payments for a tenant with optional branch, booking, invoice, party, status, method,
+ * search, and date-range filters.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string|null} [params.branchScope=null] - Enforced branch restriction.
+ * @param {object} [params.queryParams={}] - Pagination, filter, and search parameters.
+ * @returns {Promise<{ items: object[], pagination: object }>} Paginated payment records.
+ */
 export async function listPayments({ tenantId, branchScope = null, queryParams = {} }) {
   assertDemoModeEnabled();
   const filter = { tenant_id: toObjectId(tenantId) };
@@ -786,6 +890,16 @@ export async function listPayments({ tenantId, branchScope = null, queryParams =
   };
 }
 
+/**
+ * Fetch a single payment by ID within the tenant and optional branch scope, populated with
+ * summary booking, invoice, and party references.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.paymentId - Payment ID.
+ * @param {string|null} [params.branchScope=null] - Enforced branch restriction.
+ * @returns {Promise<object>} Payment JSON representation.
+ */
 export async function getPaymentById({ tenantId, paymentId, branchScope = null }) {
   const payment = await Payment.findOne({
     _id: toObjectId(paymentId),
@@ -802,6 +916,15 @@ export async function getPaymentById({ tenantId, paymentId, branchScope = null }
   return payment.toJSON();
 }
 
+/**
+ * List all payments recorded against a specific booking along with the booking's payment totals.
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.bookingId - Booking ID.
+ * @param {string|null} [params.branchScope=null] - Enforced branch restriction.
+ * @returns {Promise<{ booking: object, payments: object[] }>} Booking balance summary and payment list.
+ */
 export async function listBookingPayments({ tenantId, bookingId, branchScope = null }) {
   const booking = await Booking.findOne({
     _id: toObjectId(bookingId),
@@ -831,6 +954,16 @@ export async function listBookingPayments({ tenantId, bookingId, branchScope = n
   };
 }
 
+/**
+ * Render a downloadable PDF payment receipt for a settled payment (`SUCCESS`, `PARTIALLY_REFUNDED`,
+ * or `REFUNDED`).
+ *
+ * @param {object} params
+ * @param {string} params.tenantId - Tenant identifier.
+ * @param {string} params.paymentId - Payment ID.
+ * @param {string|null} [params.branchScope=null] - Enforced branch restriction.
+ * @returns {Promise<{ buffer: Buffer, filename: string }>} PDF binary buffer and suggested filename.
+ */
 export async function buildPaymentReceiptPdf({ tenantId, paymentId, branchScope = null }) {
   const payment = await Payment.findOne({
     _id: toObjectId(paymentId),

@@ -8,6 +8,11 @@ import StatusLabel from '../../components/ui/StatusLabel.jsx';
 import { ErrorState, LoadingState } from '../../components/ui/StateBanner.jsx';
 import { formatDate, formatINR } from '../../utils/formatters.js';
 
+/**
+ * Platform Super Admin (`/sd`) tenant inspection page.
+ * Displays an individual tenant's business profile, resource footprint, branches,
+ * and subscription history, with controls to activate, suspend, or deactivate via `platformApi`.
+ */
 export default function TenantDetails() {
   const { id } = useParams();
   const { showToast } = useSuperAdmin();
@@ -15,6 +20,7 @@ export default function TenantDetails() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Fetch tenant profile, branches, subscriptions, and user count via `platformApi`
   const loadDetails = async () => {
     setLoading(true);
     setError('');
@@ -32,6 +38,7 @@ export default function TenantDetails() {
     loadDetails();
   }, [id]);
 
+  // Transition tenant account status (`active` | `suspended` | `inactive`) via `platformApi`
   const handleStatusChange = async (status) => {
     try {
       await platformApi.patch(`/tenants/${id}/status`, { status });

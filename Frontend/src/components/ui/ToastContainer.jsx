@@ -1,6 +1,13 @@
+/**
+ * @fileoverview Global toast notification overlay consuming `ERPContext` toast state.
+ */
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.jsx';
 
+/**
+ * Renders active Tenant ERP toast notifications fixed to the bottom-right corner.
+ * @returns {JSX.Element|null}
+ */
 export default function ToastContainer() {
   const { toasts, dismissToast } = useERP();
   if (!toasts.length) return null;

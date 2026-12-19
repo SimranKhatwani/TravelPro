@@ -1,3 +1,20 @@
+/**
+ * @file In-App and Channel Notification routes.
+ * @module routes/notification
+ *
+ * Mount path: `/api/v1/notifications`
+ *
+ * Global router middlewares:
+ * - `authenticate`: Validates the tenant user's JWT access token.
+ * - `enforceTenantAccess`: Enforces strict tenant isolation.
+ * - `enforceBranchAccess()`: Applies branch-level scoping to notifications and dispatches.
+ *
+ * RBAC permission boundaries:
+ * - Inbox read / mark-read (`GET /`, `PATCH /read-all`, `PATCH /:id/read`): Available to any
+ *   authenticated tenant user, filtered dynamically by `resolveAllowedNotificationModules(req.permissionSet)`.
+ * - Outbound channel dispatch (`POST /dispatch`): Requires `administration.manage` and validates
+ *   optional `body.recipient_phone` before dispatching email/SMS notifications.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES, resolveAllowedNotificationModules } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -17,6 +34,7 @@ const router = Router();
 
 router.use(authenticate, enforceTenantAccess, enforceBranchAccess());
 
+// List notifications visible to the caller based on branch scope and allowed permission modules
 router.get('/', async (req, res, next) => {
   try {
     const result = await listNotifications({
@@ -32,6 +50,7 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+// Dispatch multi-channel notifications (`email`, `sms`) with phone validation (`administration.manage`)
 router.post(
   '/dispatch',
   authorizePermission(MODULES.ADMINISTRATION, ACTIONS.MANAGE),
@@ -60,6 +79,7 @@ router.post(
   }
 );
 
+// Mark all visible notifications as read for the authenticated user (registered before `/:id/read`)
 router.patch('/read-all', async (req, res, next) => {
   try {
     const result = await markAllNotificationsRead({
@@ -74,6 +94,7 @@ router.patch('/read-all', async (req, res, next) => {
   }
 });
 
+// Mark a single notification (`id`) as read within tenant, branch, and module scope
 router.patch('/:id/read', validateObjectId('id'), async (req, res, next) => {
   try {
     const notif = await markNotificationRead({

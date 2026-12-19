@@ -1,3 +1,21 @@
+/**
+ * @file Vendor Purchase Bill routes.
+ * @module routes/purchaseBill
+ *
+ * Mount path: `/api/v1/purchase-bills`
+ *
+ * Global router middlewares:
+ * - `authenticate`: Validates the tenant user's JWT access token.
+ * - `enforceTenantAccess`: Enforces strict tenant isolation.
+ * - `enforceBranchAccess()`: Applies branch-level scoping on all purchase bill endpoints.
+ *
+ * RBAC permission boundaries (`sales_purchases` module):
+ * - Create draft/bill (`POST /`): `sales_purchases.create`.
+ * - List, inspect, or download PDF (`GET /`, `GET /:id`, `GET /:id/pdf`): `sales_purchases.view`.
+ * - Edit draft bill (`PUT /:id`): `sales_purchases.edit`.
+ * - Issue/post draft bill (`POST /:id/issue`): `sales_purchases.approve`.
+ * - Delete draft bill (`DELETE /:id`): `sales_purchases.delete`.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -19,6 +37,7 @@ const router = Router();
 
 router.use(authenticate, enforceTenantAccess, enforceBranchAccess());
 
+// Create a vendor purchase bill (`sales_purchases.create`)
 router.post(
   '/',
   authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.CREATE),
@@ -37,6 +56,7 @@ router.post(
   }
 );
 
+// Paginated list of purchase bills within tenant and branch scope (`sales_purchases.view`)
 router.get(
   '/',
   authorizePermission(MODULES.SALES_PURCHASES, ACTIONS.VIEW),
@@ -54,6 +74,7 @@ router.get(
   }
 );
 
+// Stream binary PDF rendering of purchase bill `id` (`application/pdf`, attachment download)
 router.get(
   '/:id/pdf',
   validateObjectId('id'),
@@ -74,6 +95,7 @@ router.get(
   }
 );
 
+// Retrieve a single purchase bill by ObjectId (`id`) (`sales_purchases.view`)
 router.get(
   '/:id',
   validateObjectId('id'),
@@ -92,6 +114,7 @@ router.get(
   }
 );
 
+// Update an unissued draft purchase bill (`sales_purchases.edit`)
 router.put(
   '/:id',
   validateObjectId('id'),
@@ -112,6 +135,7 @@ router.put(
   }
 );
 
+// Issue/finalize a draft purchase bill and trigger ledger posting (`sales_purchases.approve`)
 router.post(
   '/:id/issue',
   validateObjectId('id'),
@@ -131,6 +155,7 @@ router.post(
   }
 );
 
+// Delete an unissued draft purchase bill by ObjectId (`id`) (`sales_purchases.delete`)
 router.delete(
   '/:id',
   validateObjectId('id'),

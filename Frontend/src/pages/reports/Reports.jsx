@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Financial & Taxation Reports page.
+ * Renders live MongoDB aggregation statements (Profit & Loss, Balance Sheet,
+ * Trial Balance, Cash Flow, GST Summary, and TCS/TDS Schedules) with CSV, XLSX,
+ * PDF download, and Print support.
+ */
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Download, FileSpreadsheet, FileText, Printer, RefreshCw } from 'lucide-react';
@@ -17,6 +23,10 @@ const REPORT_ENDPOINTS = {
   tcs: { title: 'TCS & TDS Summary Report', category: 'Taxation Schedules', endpoint: '/reports/tax/tcs-tds-summary' },
 };
 
+/**
+ * Unified Reports page synchronized with `?type=` URL query parameter and scoped
+ * to active branch, financial year, and optional start/end date filters.
+ */
 export default function Reports({ reportType: defaultReportType = 'profit-loss' }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const paramType = searchParams.get('type');
@@ -48,6 +58,7 @@ export default function Reports({ reportType: defaultReportType = 'profit-loss' 
     ...(endDate ? { end_date: endDate } : {}),
   });
 
+  /** Fetches the active report's aggregated JSON payload from its configured endpoint. */
   const loadReport = async () => {
     setLoading(true);
     setError('');
@@ -65,6 +76,7 @@ export default function Reports({ reportType: defaultReportType = 'profit-loss' 
     loadReport();
   }, [reportType, activeBranchId, activeFinancialYear, startDate, endDate]);
 
+  /** Downloads the current scoped report in `csv`, `xlsx`, or `pdf` format. */
   const handleExport = async (format) => {
     try {
       await api.download(cfg.endpoint, `${reportType}_${activeFinancialYear}.${format}`, {
@@ -76,6 +88,7 @@ export default function Reports({ reportType: defaultReportType = 'profit-loss' 
     }
   };
 
+  /** Opens the server-generated PDF in a print dialog via `api.printPdf`. */
   const handlePrintPdf = async () => {
     try {
       await api.printPdf(cfg.endpoint, { ...query, format: 'pdf' });

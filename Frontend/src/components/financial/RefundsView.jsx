@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Financial Management view for processing partial or full customer payment refunds
+ * with journal and allocation reversals.
+ */
 import { useEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
@@ -8,6 +12,10 @@ import StatusLabel from '../ui/StatusLabel.jsx';
 import { ErrorState } from '../ui/StateBanner.jsx';
 import { formatDate, formatINR, round2 } from '../../utils/formatters.js';
 
+/**
+ * Displays posted refund transactions and enables authorized users to refund eligible booking payments.
+ * @returns {JSX.Element}
+ */
 export default function RefundsView() {
   const { hasPermission, activeBranchId, scopeQuery, showToast } = useERP();
   const canApprove = hasPermission('financial_management.approve');
@@ -21,6 +29,7 @@ export default function RefundsView() {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ payment_id: '', amount: 0, reason: '' });
 
+  // Loads refund transactions and filters payments with a remaining refundable balance.
   const loadData = async () => {
     setLoading(true);
     setError('');
@@ -52,6 +61,7 @@ export default function RefundsView() {
     loadData();
   }, [activeBranchId]);
 
+  // Submits a partial or full refund against the selected payment and refreshes eligible balances.
   const handleRefund = async (e) => {
     e.preventDefault();
     if (!form.payment_id) return;

@@ -1,3 +1,6 @@
+/**
+ * @fileoverview Accessible modal dialog component with Escape-key dismissal and configurable width presets.
+ */
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
 
@@ -9,6 +12,18 @@ const SIZES = {
   full: 'max-w-6xl',
 };
 
+/**
+ * Renders a centered backdrop modal dialog when `open` is true.
+ * @param {object} props
+ * @param {boolean} props.open - Controls modal visibility.
+ * @param {Function} props.onClose - Callback invoked on close button or Escape key press.
+ * @param {string} props.title - Dialog heading.
+ * @param {string} [props.subtitle] - Optional secondary heading text.
+ * @param {'sm'|'md'|'lg'|'xl'|'full'} [props.size='lg'] - Width preset.
+ * @param {React.ReactNode} props.children - Scrollable modal body.
+ * @param {React.ReactNode} [props.footer] - Optional sticky action footer.
+ * @returns {JSX.Element|null}
+ */
 export default function Modal({ open, onClose, title, subtitle, size = 'lg', children, footer }) {
   useEffect(() => {
     if (!open) return;

@@ -1,8 +1,17 @@
+/**
+ * @fileoverview Main authenticated Tenant ERP shell combining Sidebar, Topbar, scrollable workspace, and Toasts.
+ */
 import { useState } from 'react';
 import Sidebar from './Sidebar.jsx';
 import Topbar from './Topbar.jsx';
 import ToastContainer from '../ui/ToastContainer.jsx';
 
+/**
+ * Responsive application layout managing desktop sidebar collapse and mobile drawer visibility.
+ * @param {object} props
+ * @param {React.ReactNode} props.children - Active tenant route page.
+ * @returns {JSX.Element}
+ */
 export default function AppLayout({ children }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);

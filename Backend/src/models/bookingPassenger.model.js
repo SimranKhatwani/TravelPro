@@ -4,6 +4,20 @@ import { phoneSchemaValidator } from '../utils/phone.js';
 
 const { Schema } = mongoose;
 
+/**
+ * Booking Passenger model (`booking_passengers` collection).
+ *
+ * Domain role: Stores individual traveler demographics, passport details, and contact info
+ * associated with a parent `Booking`.
+ *
+ * References:
+ * - Child of `booking_id` (`Booking`) and scoped by `tenant_id` (`Tenant`).
+ * - Referenced optionally by `TravelDocument` (`passenger_id`).
+ *
+ * Isolation & constraints:
+ * - Multi-tenant isolated via `tenant_id`.
+ * - Compound index `(tenant_id, booking_id)` supports tenant-safe retrieval of all travelers on a booking.
+ */
 const bookingPassengerSchema = createEntitySchema(
   {
     tenant_id: {
@@ -67,6 +81,7 @@ const bookingPassengerSchema = createEntitySchema(
   { pk: 'passenger_id', collection: 'booking_passengers' }
 );
 
+// Accelerate tenant-scoped lookup of passengers belonging to a booking
 bookingPassengerSchema.index({ tenant_id: 1, booking_id: 1 });
 
 export const BookingPassenger =

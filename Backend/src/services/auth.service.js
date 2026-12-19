@@ -1,3 +1,10 @@
+/**
+ * @fileoverview Tenant user authentication service handling login, JWT issuance,
+ * session revocation via `token_version` increments, and password rotation.
+ *
+ * Enforces multi-tenant isolation by verifying tenant status, role-to-tenant ownership,
+ * branch-to-tenant ownership, and expanding effective role permissions at login.
+ */
 import jwt from 'jsonwebtoken';
 import { expandEffectivePermissions } from '../constants/permissions.js';
 import { AppError } from '../utils/AppError.js';
@@ -8,6 +15,16 @@ import { Role } from '../models/role.model.js';
 import { Tenant } from '../models/tenant.model.js';
 import { User } from '../models/user.model.js';
 
+/**
+ * Signs a short-lived JWT access token embedding `user_id`, `tenant_id`, and `token_version`
+ * so middleware can reject revoked tokens without maintaining a server-side blocklist.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.userId - Authenticated user ID.
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Authenticated tenant ID.
+ * @param {number} params.tokenVersion - Monotonic session version counter on the User document.
+ * @returns {string} Signed JWT bearer token.
+ */
 function signAccessToken({ userId, tenantId, tokenVersion }) {
   const secret = process.env.JWT_SECRET;
   if (!secret) {
@@ -27,7 +44,15 @@ function signAccessToken({ userId, tenantId, tokenVersion }) {
 }
 
 /**
- * Authenticate a tenant user with tenant_code, email, and password.
+ * Authenticates a tenant user using `tenant_code`, `email`, and `password`.
+ * Verifies active status across Tenant, User, Role, and assigned Branch, expands
+ * effective permissions, updates `last_login`, and issues a versioned JWT.
+ *
+ * @param {object} params
+ * @param {string} params.tenant_code - Case-insensitive tenant code.
+ * @param {string} params.email - User email within the tenant.
+ * @param {string} params.password - Plaintext password to verify against stored hash.
+ * @returns {Promise<object>} Access token and serialized user, tenant, branch, role, and permissions.
  */
 export async function loginUser({ tenant_code, email, password }) {
   if (!tenant_code || !email || !password) {
@@ -126,7 +151,12 @@ export async function loginUser({ tenant_code, email, password }) {
 }
 
 /**
- * Revoke the active JWT session for the authenticated user by bumping token_version.
+ * Revokes all active JWT sessions for the authenticated user by atomically incrementing
+ * `token_version` so previously issued tokens fail auth middleware verification.
+ *
+ * @param {string|import('mongoose').Types.ObjectId} userId - User identifier.
+ * @param {string|import('mongoose').Types.ObjectId} tenantId - Tenant identifier.
+ * @returns {Promise<{message: string}>} Logout confirmation.
  */
 export async function logoutUser(userId, tenantId) {
   const updated = await User.findOneAndUpdate(
@@ -143,7 +173,16 @@ export async function logoutUser(userId, tenantId) {
 }
 
 /**
- * Change the authenticated user's password and revoke older tokens.
+ * Rotates the authenticated user's password after verifying the current password,
+ * bumps `token_version` to invalidate older sessions, and returns a fresh access token
+ * for the active session.
+ *
+ * @param {string|import('mongoose').Types.ObjectId} userId - User identifier.
+ * @param {string|import('mongoose').Types.ObjectId} tenantId - Tenant identifier.
+ * @param {object} params - Password change payload.
+ * @param {string} params.current_password - Existing password for verification.
+ * @param {string} params.new_password - Replacement password (minimum 6 characters, distinct from current).
+ * @returns {Promise<{message: string, token: string, token_type: string}>} Confirmation with new JWT.
  */
 export async function changeUserPassword(userId, tenantId, { current_password, new_password }) {
   if (!current_password || !new_password) {

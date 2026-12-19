@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Travel Enquiry service managing lead capture, line-item travel
+ * requirements, budget normalization (`TOTAL_TRIP` vs. `PER_PERSON`), state-machine
+ * status transitions, branch scoping, and safe draft deletion.
+ */
 import { AppError } from '../utils/AppError.js';
 import { buildDateRangeFilter } from '../utils/financialYear.js';
 import { sameObjectId, toObjectId } from '../utils/objectId.js';
@@ -28,6 +33,14 @@ const ALLOWED_TRANSITIONS = {
 
 const ALLOWED_BUDGET_TYPES = ['TOTAL_TRIP', 'PER_PERSON'];
 
+/**
+ * Validates and normalizes `estimatedBudget` and `budgetType` together so a numeric
+ * budget is always paired with an explicit `TOTAL_TRIP` or `PER_PERSON` basis.
+ *
+ * @param {number|string|null|undefined} estimatedBudgetInput - Candidate budget amount.
+ * @param {string|null|undefined} budgetTypeInput - Candidate budget basis.
+ * @returns {{estimatedBudget: number|null, budgetType: string|null}} Normalized pair.
+ */
 function normalizeAndValidateBudget(estimatedBudgetInput, budgetTypeInput) {
   const hasBudget =
     estimatedBudgetInput !== undefined &&
@@ -72,6 +85,17 @@ function normalizeAndValidateBudget(estimatedBudgetInput, budgetTypeInput) {
   };
 }
 
+/**
+ * Creates a new travel enquiry and its optional requirement items inside an atomic
+ * transaction, validating tenant-scoped party, branch, and employee references.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Enquiry header fields and `items[]`.
+ * @returns {Promise<object>} Created Enquiry with nested `items`.
+ */
 export async function createEnquiry({
   tenantId,
   branchScope,
@@ -168,6 +192,17 @@ export async function createEnquiry({
   });
 }
 
+/**
+ * Lists paginated enquiries for a tenant, honoring `branchScope` and supporting filters
+ * for `branch_id`, `enquiry_status`, `party_id`, `budget_type` (including `UNSPECIFIED`),
+ * `min_budget`/`max_budget`, and enquiry date range.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {object} [params.queryParams={}] - Pagination and filter parameters.
+ * @returns {Promise<{items: Array<object>, pagination: object}>} Paginated Enquiry records.
+ */
 export async function listEnquiries({ tenantId, branchScope, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (branchScope) filter.branch_id = toObjectId(branchScope);
@@ -227,6 +262,16 @@ export async function listEnquiries({ tenantId, branchScope, queryParams = {} })
   };
 }
 
+/**
+ * Retrieves an enquiry by ID along with its ordered `EnquiryItem` list, enforcing
+ * branch scope for branch-restricted callers.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.enquiryId - Enquiry identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @returns {Promise<object>} Hydrated Enquiry object with `items`.
+ */
 export async function getEnquiryById({ tenantId, enquiryId, branchScope }) {
   const enquiry = await Enquiry.findOne({
     _id: toObjectId(enquiryId),
@@ -250,6 +295,16 @@ export async function getEnquiryById({ tenantId, enquiryId, branchScope }) {
   };
 }
 
+/**
+ * Appends a travel requirement line item to an existing enquiry after verifying branch access.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.enquiryId - Enquiry identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {object} [params.payload={}] - Enquiry item fields.
+ * @returns {Promise<object>} Created EnquiryItem object.
+ */
 export async function addEnquiryItem({ tenantId, enquiryId, branchScope, payload = {} }) {
   const enquiry = await Enquiry.findOne({
     _id: toObjectId(enquiryId),
@@ -276,6 +331,18 @@ export async function addEnquiryItem({ tenantId, enquiryId, branchScope, payload
   return item.toJSON();
 }
 
+/**
+ * Updates enquiry metadata, assigned employee, and paired budget/budgetType fields
+ * while preserving the existing budget or type when only one property is supplied.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.enquiryId - Enquiry identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Updated enquiry fields.
+ * @returns {Promise<object>} Updated Enquiry object.
+ */
 export async function updateEnquiry({ tenantId, enquiryId, branchScope, actorUserId, payload = {} }) {
   const enquiry = await Enquiry.findOne({
     _id: toObjectId(enquiryId),
@@ -342,6 +409,17 @@ export async function updateEnquiry({ tenantId, enquiryId, branchScope, actorUse
   return enquiry.toJSON();
 }
 
+/**
+ * Transitions an enquiry's status along `ALLOWED_TRANSITIONS` and records an audit log.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.enquiryId - Enquiry identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {string} params.status - Target enquiry status.
+ * @returns {Promise<object>} Updated Enquiry object.
+ */
 export async function updateEnquiryStatus({ tenantId, enquiryId, branchScope, actorUserId, status }) {
   const enquiry = await Enquiry.findOne({
     _id: toObjectId(enquiryId),
@@ -378,6 +456,19 @@ export async function updateEnquiryStatus({ tenantId, enquiryId, branchScope, ac
   return enquiry.toJSON();
 }
 
+/**
+ * Updates an individual requirement item on an unlocked (non-converted, non-cancelled)
+ * enquiry and records an audit log.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.enquiryId - Enquiry identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.itemId - EnquiryItem identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Item fields to update.
+ * @returns {Promise<object>} Updated EnquiryItem object.
+ */
 export async function updateEnquiryItem({
   tenantId,
   enquiryId,
@@ -440,6 +531,18 @@ export async function updateEnquiryItem({
   return item.toJSON();
 }
 
+/**
+ * Deletes an item from an unlocked enquiry, rejecting deletion if a `QuotationItem`
+ * already references it so downstream quotation lineage remains intact.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.enquiryId - Enquiry identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.itemId - EnquiryItem identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @returns {Promise<{deleted: boolean, enquiry_item_id: object}>} Deletion confirmation.
+ */
 export async function deleteEnquiryItem({
   tenantId,
   enquiryId,
@@ -494,6 +597,17 @@ export async function deleteEnquiryItem({
   return { deleted: true, enquiry_item_id: item._id };
 }
 
+/**
+ * Atomically deletes an open (`new` or `in_progress`) enquiry and all its child items,
+ * blocking deletion if any quotation or booking has already been linked to it.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.enquiryId - Enquiry identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @returns {Promise<{deleted: boolean, enquiry_id: object}>} Deletion confirmation.
+ */
 export async function deleteDraftEnquiry({
   tenantId,
   enquiryId,

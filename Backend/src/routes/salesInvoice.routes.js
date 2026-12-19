@@ -1,3 +1,10 @@
+/**
+ * Sales Invoice routes (`/api/v1/sales-invoices`).
+ * Module: Sales & Purchases.
+ * Enforces JWT auth, tenant isolation, and branch scoping.
+ * Supports draft creation/edit/deletion, issuing (`/:id/issue` with balanced Dr/Cr
+ * journal posting), PDF binary download (`/:id/pdf`), and reversal-safe cancellation.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';

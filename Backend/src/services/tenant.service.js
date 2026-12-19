@@ -1,3 +1,9 @@
+/**
+ * Tenant Profile service.
+ * Reads and updates the authenticated tenant's organization metadata while
+ * allow-listing editable fields and enforcing centralized Indian PAN/GSTIN
+ * normalization and state-code consistency checks.
+ */
 import { AppError } from '../utils/AppError.js';
 import { toObjectId } from '../utils/objectId.js';
 import { validateAndNormalizeTaxIds } from '../utils/taxId.js';

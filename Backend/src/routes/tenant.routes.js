@@ -1,3 +1,9 @@
+/**
+ * Tenant Profile routes (`/api/v1/tenants`).
+ * Module: Administration.
+ * Enforces JWT auth and tenant isolation; allows viewing/updating only the
+ * authenticated user's own organization profile (business details, PAN, GSTIN).
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';

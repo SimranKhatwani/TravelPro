@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Accounting Books & Bank Reconciliation page.
+ * Renders double-entry ledger books derived strictly from posted journals:
+ * General Ledger, Customer Ledger (AR), Vendor Ledger (AP), Cash Book,
+ * Bank Book with Bank Reconciliation statements, and chronological Day Book.
+ */
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { RefreshCw, CheckCircle2, Plus } from 'lucide-react';
@@ -27,6 +33,10 @@ const BOOK_TABS = [
   { id: 'day-book', label: 'Day Book' },
 ];
 
+/**
+ * Accounting Books view supporting URL-synchronized book tabs (`?book=`, `?account_id=`)
+ * and bank reconciliation statement creation/finalization.
+ */
 export default function AccountingBooks({ mode: initialMode = 'general-ledger' }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const paramBook = searchParams.get('book');
@@ -57,6 +67,7 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Bank reconciliation modal state and default statement line item
   const [reconModal, setReconModal] = useState(false);
   const [reconForm, setReconForm] = useState({
     account_id: '',
@@ -67,6 +78,10 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
     items: [{ statement_date: toISODate(), description: 'Bank Statement Deposit', entry_type: 'deposit', amount: 0 }],
   });
 
+  /**
+   * Loads tenant Chart of Accounts, resolves the default target account for the
+   * active book mode (e.g. 1001 Cash, 1002 Bank, 1101 AR, 2001 AP), and loads book lines.
+   */
   const loadInitialAccounts = async () => {
     setLoading(true);
     setError('');
@@ -103,6 +118,10 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
     }
   };
 
+  /**
+   * Fetches either Day Book journal entries or account ledger lines, cash/bank summary,
+   * and bank reconciliation records depending on the active book mode.
+   */
   const loadBookData = async (accountId = selectedAccountId) => {
     setLoading(true);
     setError('');
@@ -138,6 +157,7 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
     loadInitialAccounts();
   }, [mode, activeBranchId, activeFinancialYear]);
 
+  /** Submits a new bank reconciliation statement with parsed numeric balances/items. */
   const handleCreateRecon = async (e) => {
     e.preventDefault();
     try {
@@ -155,6 +175,7 @@ export default function AccountingBooks({ mode: initialMode = 'general-ledger' }
     }
   };
 
+  /** Finalizes an in-progress bank reconciliation statement (`POST .../complete`). */
   const handleCompleteRecon = async (id) => {
     try {
       await api.post(`/bank-reconciliations/${id}/complete`, {});

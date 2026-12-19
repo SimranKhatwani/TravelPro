@@ -35,6 +35,11 @@ const EMPTY_ONBOARD = {
   plan_id: '',
 };
 
+/**
+ * Platform Super Admin (`/sd`) tenant directory and onboarding console.
+ * Lists travel agency tenants, supports search/status filtering, toggles tenant
+ * status (`active`/`suspended`), and validates 10-digit phone, PAN, and GSTIN on onboarding via `platformApi`.
+ */
 export default function Tenants() {
   const { showToast } = useSuperAdmin();
   const [tenants, setTenants] = useState([]);
@@ -47,6 +52,7 @@ export default function Tenants() {
   const [form, setForm] = useState(EMPTY_ONBOARD);
   const [saving, setSaving] = useState(false);
 
+  // Load filtered tenants and available SaaS plans via `platformApi`
   const loadTenants = async () => {
     setLoading(true);
     setError('');
@@ -77,6 +83,7 @@ export default function Tenants() {
     loadTenants();
   };
 
+  // Activate or suspend a tenant organization via `platformApi`
   const handleToggleStatus = async (tenant, nextStatus) => {
     try {
       await platformApi.patch(`/tenants/${tenant.tenant_id}/status`, { status: nextStatus });
@@ -87,9 +94,11 @@ export default function Tenants() {
     }
   };
 
+  // Live PAN and state-matched GSTIN validation feedback for onboarding modal
   const panError = form.PAN ? validatePanInput(form.PAN) : '';
   const gstinError = form.GSTIN ? validateGstinInput(form.GSTIN, { pan: form.PAN, state: form.state }) : '';
 
+  // Validate 10-digit phone, PAN, and GSTIN, then provision tenant, HQ branch, admin user, and optional plan
   const handleOnboard = async (e) => {
     e.preventDefault();
     if (!isValidPhone(form.phone)) {

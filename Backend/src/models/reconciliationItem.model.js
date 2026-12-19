@@ -1,3 +1,8 @@
+/**
+ * ReconciliationItem model (`reconciliation_items` collection).
+ * Individual bank statement line (deposit or withdrawal) attached to a
+ * `BankReconciliation` session and optionally matched against a `FinancialTransaction`.
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 

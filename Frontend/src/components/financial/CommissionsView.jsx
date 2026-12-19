@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Financial Management view for booking commissions, commission calculation rules,
+ * edits, cancellations, and multi-mode payout settlements.
+ */
 import { useEffect, useMemo, useState } from 'react';
 import { Banknote, Building2, CheckCircle2, CreditCard, Landmark, Pencil, Plus, QrCode, Trash2, Wallet, XCircle } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
@@ -9,6 +13,9 @@ import StatusLabel from '../ui/StatusLabel.jsx';
 import { ErrorState } from '../ui/StateBanner.jsx';
 import { formatDate, formatINR } from '../../utils/formatters.js';
 
+/**
+ * Payout modes supported when settling employee or agent commissions.
+ */
 const SETTLEMENT_MODES = [
   { value: 'In Salary', label: 'In Salary', hint: 'Payroll / salary adjustment', icon: Wallet },
   { value: 'In Hand', label: 'In Hand', hint: 'Direct cash payout', icon: Banknote },
@@ -20,6 +27,10 @@ const SETTLEMENT_MODES = [
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+/**
+ * Manages commission ledger, reusable commission rules, editing, and partial/full payout settlements.
+ * @returns {JSX.Element}
+ */
 export default function CommissionsView() {
   const { hasPermission, activeBranchId, scopeQuery, showToast } = useERP();
   const canCreate = hasPermission('financial_management.create');
@@ -65,6 +76,7 @@ export default function CommissionsView() {
   });
   const [settleSaving, setSettleSaving] = useState(false);
 
+  // Fetches commissions (scoped to branch/FY), settlement history, rules, bookings, employees, and agent parties.
   const loadData = async () => {
     setLoading(true);
     setError('');
@@ -90,6 +102,7 @@ export default function CommissionsView() {
     }
   };
 
+  // Index settlements by commission ID for fast pending/history lookup in table rows and settlement modal.
   const settlementsByCommission = useMemo(() => {
     const map = {};
     for (const s of settlements) {
@@ -101,10 +114,12 @@ export default function CommissionsView() {
     return map;
   }, [settlements]);
 
+  // Reload commission workspace whenever the active branch filter changes.
   useEffect(() => {
     loadData();
   }, [activeBranchId]);
 
+  // Calculates and posts a new commission entry (rule-based or manual rate) with journal posting.
   const handleCreateCommission = async (e) => {
     e.preventDefault();
     try {
@@ -124,6 +139,7 @@ export default function CommissionsView() {
     }
   };
 
+  // Creates or updates a reusable commission calculation rule.
   const handleSaveRule = async (e) => {
     e.preventDefault();
     try {
@@ -165,6 +181,7 @@ export default function CommissionsView() {
     });
   };
 
+  // Updates commission terms or restricts edits to notes once partial settlements have been posted.
   const handleEditCommission = async (e) => {
     e.preventDefault();
     if (!editTarget) return;
@@ -210,6 +227,7 @@ export default function CommissionsView() {
     });
   };
 
+  // Records a partial or full commission payout settlement under the selected payment mode.
   const handleSettle = async (e) => {
     e.preventDefault();
     if (!settleTarget) return;
@@ -233,6 +251,7 @@ export default function CommissionsView() {
     }
   };
 
+  // Cancels an unsettled commission and reverses its posted accounting journal.
   const handleCancelCommission = async (comId) => {
     try {
       await api.patch(`/commissions/${comId}/status`, { status: 'cancelled', reason: 'Cancelled via UI' });

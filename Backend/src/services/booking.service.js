@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Booking service managing the core travel booking lifecycle: atomic booking
+ * creation with tax calculation, child services and passengers, state-machine status
+ * transitions, branch access enforcement, audit logging, and event-keyed notifications.
+ */
 import { AppError } from '../utils/AppError.js';
 import { buildDateRangeFilter } from '../utils/financialYear.js';
 import { round2 } from '../utils/numbers.js';
@@ -29,6 +34,16 @@ const ALLOWED_BOOKING_TRANSITIONS = {
   cancelled: [],
 };
 
+/**
+ * Verifies that a booking exists in the tenant and belongs to the caller's `branchScope`
+ * when branch-restricted, preventing cross-branch read or mutation access.
+ *
+ * @param {string|import('mongoose').Types.ObjectId} tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} bookingId - Booking identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} branchScope - Enforced branch ID, or null for all-branch access.
+ * @param {import('mongoose').ClientSession|null} [session=null] - Optional Mongoose session.
+ * @returns {Promise<object>} Authorized Booking document.
+ */
 async function assertBookingAccess(tenantId, bookingId, branchScope, session = null) {
   const query = Booking.findOne({ _id: toObjectId(bookingId), tenant_id: toObjectId(tenantId) });
   if (session) query.session(session);
@@ -40,6 +55,19 @@ async function assertBookingAccess(tenantId, bookingId, branchScope, session = n
   return booking;
 }
 
+/**
+ * Creates a booking along with its itemized services and passenger manifest inside a single
+ * atomic transaction. Computes GST/tax totals based on place of supply vs. company state,
+ * logs an audit entry and in-app notification, and dispatches external channel alerts
+ * (`booking_confirmed`) only after the transaction commits so failed writes never send emails/SMS.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Branch scope enforced for restricted users.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Booking header, `services[]`, and optional `passengers[]`.
+ * @returns {Promise<object>} Created booking with nested `services` and `passengers`.
+ */
 export async function createBooking({ tenantId, branchScope, actorUserId, payload = {} }) {
   const {
     party_id,
@@ -235,6 +263,16 @@ export async function createBooking({ tenantId, branchScope, actorUserId, payloa
   });
 }
 
+/**
+ * Lists paginated bookings for a tenant, enforcing `branchScope` when present and supporting
+ * filtering by `branch_id`, `booking_status`, `party_id`, and booking date range.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {object} [params.queryParams={}] - Pagination and filter parameters.
+ * @returns {Promise<{items: Array<object>, pagination: object}>} Paginated Booking list.
+ */
 export async function listBookings({ tenantId, branchScope, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (branchScope) filter.branch_id = toObjectId(branchScope);
@@ -266,6 +304,16 @@ export async function listBookings({ tenantId, branchScope, queryParams = {} }) 
   };
 }
 
+/**
+ * Retrieves full booking details including populated party, branch, quotation/enquiry links,
+ * line-item services, passengers, and uploaded travel documents while enforcing branch scope.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.bookingId - Booking identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @returns {Promise<object>} Hydrated Booking object with `services`, `passengers`, and `documents`.
+ */
 export async function getBookingById({ tenantId, bookingId, branchScope }) {
   const booking = await Booking.findOne({
     _id: toObjectId(bookingId),
@@ -298,6 +346,19 @@ export async function getBookingById({ tenantId, bookingId, branchScope }) {
   };
 }
 
+/**
+ * Advances a booking's status along `ALLOWED_BOOKING_TRANSITIONS`, appends an entry to
+ * `status_history`, records an audit log, and dispatches a deduplicated channel notification.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.bookingId - Booking identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {string} params.status - Target booking status.
+ * @param {string} [params.remark=''] - Optional transition remark stored in history.
+ * @returns {Promise<object>} Updated Booking object.
+ */
 export async function updateBookingStatus({
   tenantId,
   bookingId,
@@ -366,6 +427,19 @@ export async function updateBookingStatus({
   return booking.toJSON();
 }
 
+/**
+ * Appends a new service line item to an open (non-cancelled, non-completed) booking inside
+ * an atomic transaction, recalculating taxes and updating booking monetary totals and
+ * remaining balance.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.bookingId - Booking identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Service item fields (`service_type`, pricing, supplier, dates).
+ * @returns {Promise<object>} Created BookingService object.
+ */
 export async function addBookingService({ tenantId, bookingId, branchScope, actorUserId, payload = {} }) {
   return withTransaction(async (session) => {
     const booking = await assertBookingAccess(tenantId, bookingId, branchScope, session);
@@ -445,6 +519,19 @@ export async function addBookingService({ tenantId, bookingId, branchScope, acto
   });
 }
 
+/**
+ * Updates the fulfillment status of an individual service line within a booking and records
+ * an audit entry.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.bookingId - Parent booking ID.
+ * @param {string|import('mongoose').Types.ObjectId} params.serviceId - BookingService ID.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {string} params.service_status - New service fulfillment status.
+ * @returns {Promise<object>} Updated BookingService object.
+ */
 export async function updateBookingServiceStatus({
   tenantId,
   bookingId,
@@ -478,6 +565,16 @@ export async function updateBookingServiceStatus({
   return service.toJSON();
 }
 
+/**
+ * Adds a passenger record to an existing booking after verifying tenant and branch access.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.bookingId - Booking identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {object} [params.payload={}] - Passenger details (`passenger_name` required).
+ * @returns {Promise<object>} Created BookingPassenger object.
+ */
 export async function addBookingPassenger({ tenantId, bookingId, branchScope, payload = {} }) {
   const booking = await assertBookingAccess(tenantId, bookingId, branchScope);
   if (!payload.passenger_name) {
@@ -499,6 +596,16 @@ export async function addBookingPassenger({ tenantId, bookingId, branchScope, pa
   return passenger.toJSON();
 }
 
+/**
+ * Removes a passenger record from a booking after verifying branch-scoped booking access.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.bookingId - Booking identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.passengerId - Passenger identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @returns {Promise<{deleted: boolean, passenger_id: string}>} Deletion confirmation.
+ */
 export async function removeBookingPassenger({ tenantId, bookingId, passengerId, branchScope }) {
   const booking = await assertBookingAccess(tenantId, bookingId, branchScope);
   const deleted = await BookingPassenger.findOneAndDelete({
@@ -511,6 +618,15 @@ export async function removeBookingPassenger({ tenantId, bookingId, passengerId,
   return { deleted: true, passenger_id: passengerId };
 }
 
+/**
+ * Returns the chronological `status_history` and current status for a booking.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.bookingId - Booking identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @returns {Promise<object>} Status summary and transition history array.
+ */
 export async function getBookingHistory({ tenantId, bookingId, branchScope }) {
   const booking = await assertBookingAccess(tenantId, bookingId, branchScope);
   return {

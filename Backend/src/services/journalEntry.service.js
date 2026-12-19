@@ -1,3 +1,13 @@
+/**
+ * @fileoverview Double-entry General Ledger Journal Entry service.
+ *
+ * Enforces strict accounting invariants:
+ * - Every entry requires at least 2 valid non-zero lines, with each line strictly Debit or Credit.
+ * - Posted entries must balance (total Debit == total Credit within 0.01) and are immutable;
+ *   corrections require posting an offsetting Reversal entry.
+ * - Automated system journals enforce idempotency per `(tenant_id, source_type, source_id)`
+ *   to prevent duplicate ledger postings from retries or double submissions.
+ */
 import { AppError } from '../utils/AppError.js';
 import { buildDateRangeFilter } from '../utils/financialYear.js';
 import { approxEqual, round2 } from '../utils/numbers.js';
@@ -14,6 +24,17 @@ import { getOrCreateTenantSettings } from './setting.service.js';
 import { JournalEntry } from '../models/journalEntry.model.js';
 import { JournalLine } from '../models/journalLine.model.js';
 
+/**
+ * Validates, resolves, and normalizes raw journal lines for a tenant.
+ * Ensures non-negative amounts, disallows lines with both debit and credit, resolves
+ * active accounts by `account_id` or system `account_code` (lazily seeding system accounts),
+ * validates optional party sub-ledger links, and totals debits and credits.
+ *
+ * @param {string|import('mongoose').Types.ObjectId} tenantId - Tenant identifier.
+ * @param {Array<object>} [rawLines=[]] - Candidate journal lines.
+ * @param {import('mongoose').ClientSession|null} [session=null] - Optional Mongoose session.
+ * @returns {Promise<{lines: Array<object>, totalDebit: number, totalCredit: number}>} Normalized lines and totals.
+ */
 async function validateAndNormalizeLines(tenantId, rawLines = [], session = null) {
   if (!Array.isArray(rawLines) || rawLines.length < 2) {
     throw new AppError(
@@ -105,8 +126,23 @@ async function validateAndNormalizeLines(tenantId, rawLines = [], session = null
 }
 
 /**
- * Create and immediately post a balanced system journal entry from a source document.
- * Enforces idempotency via source_type + source_id so duplicates cannot be created.
+ * Creates and immediately posts a balanced system journal entry from an upstream business
+ * document (invoice, bill, payment, adjustment note, commission, or reversal).
+ * Enforces idempotency via `(source_type, source_id)` for non-manual sources so duplicate
+ * ledger entries cannot be created.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.branchId=null] - Branch identifier.
+ * @param {Date|string} [params.entryDate=new Date()] - Accounting posting date.
+ * @param {string} [params.voucherType='Journal'] - Voucher classification.
+ * @param {string} [params.narration=''] - Journal narration/description.
+ * @param {string} params.sourceType - Originating entity type (e.g., 'SalesInvoice', 'FinancialTransaction').
+ * @param {string|import('mongoose').Types.ObjectId|null} params.sourceId - Originating document ID.
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.actorUserId=null] - Acting user ID.
+ * @param {Array<object>} [params.lines=[]] - Unnormalized Dr/Cr lines.
+ * @param {import('mongoose').ClientSession|null} [params.session=null] - Active Mongoose session.
+ * @returns {Promise<{entry: object, lines: Array<object>}>} Created JournalEntry and JournalLine records.
  */
 export async function createAndPostSystemJournal({
   tenantId,
@@ -189,6 +225,18 @@ export async function createAndPostSystemJournal({
   };
 }
 
+/**
+ * Creates a manual journal entry (either saved as `'draft'` or immediately `'posted'`
+ * when balanced and `post_immediately` is true) inside an atomic transaction, recording
+ * an audit log.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Journal header and `lines[]`.
+ * @returns {Promise<object>} Created JournalEntry with nested `lines`.
+ */
 export async function createManualJournalEntry({
   tenantId,
   branchScope,
@@ -266,6 +314,18 @@ export async function createManualJournalEntry({
   });
 }
 
+/**
+ * Updates a `'draft'` manual journal entry inside an atomic transaction, replacing its
+ * lines if provided. Posted or reversed entries are strictly immutable and rejected.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.entryId - JournalEntry identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {object} [params.payload={}] - Updated `lines`, `narration`, or `entry_date`.
+ * @returns {Promise<object>} Updated JournalEntry with populated `lines`.
+ */
 export async function updateDraftJournalEntry({
   tenantId,
   entryId,
@@ -330,6 +390,17 @@ export async function updateDraftJournalEntry({
   });
 }
 
+/**
+ * Validates that a draft journal entry's lines balance (debit == credit) and transitions
+ * it to `'posted'` with posting timestamp, actor, and audit log.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.entryId - JournalEntry identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @returns {Promise<object>} Posted JournalEntry with `lines`.
+ */
 export async function postJournalEntry({ tenantId, entryId, branchScope, actorUserId }) {
   const entry = await JournalEntry.findOne({
     _id: toObjectId(entryId),
@@ -376,6 +447,20 @@ export async function postJournalEntry({ tenantId, entryId, branchScope, actorUs
   return { ...entry.toJSON(), lines: lines.map((l) => l.toJSON()) };
 }
 
+/**
+ * Reverses a posted journal entry within an existing Mongoose session by generating an
+ * offsetting Reversal journal with swapped debit/credit amounts, marking the original
+ * entry `'reversed'`, and linking `reversed_entry_id`.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.entryId - Posted JournalEntry ID to reverse.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {string} [params.reason=''] - Reason appended to reversal narration.
+ * @param {import('mongoose').ClientSession|null} [params.session=null] - Active Mongoose session.
+ * @returns {Promise<{reversed_entry_id: object, reversal_entry: object, lines: Array<object>}>} Reversal summary.
+ */
 export async function reverseJournalEntryInSession({
   tenantId,
   entryId,
@@ -451,6 +536,17 @@ export async function reverseJournalEntryInSession({
   };
 }
 
+/**
+ * Reverses a posted journal entry inside a self-managed atomic transaction.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.entryId - JournalEntry ID to reverse.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {string|import('mongoose').Types.ObjectId} params.actorUserId - Acting user ID.
+ * @param {string} [params.reason=''] - Reason for reversal.
+ * @returns {Promise<{reversed_entry_id: object, reversal_entry: object, lines: Array<object>}>} Reversal summary.
+ */
 export async function reverseJournalEntry({
   tenantId,
   entryId,
@@ -470,6 +566,16 @@ export async function reverseJournalEntry({
   );
 }
 
+/**
+ * Lists paginated journal entries for a tenant, honoring `branchScope` and optional
+ * `status`, `voucher_type`, and `entry_date` range filters.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @param {object} [params.queryParams={}] - Pagination and filter criteria.
+ * @returns {Promise<{items: Array<object>, pagination: object}>} Paginated JournalEntry records.
+ */
 export async function listJournalEntries({ tenantId, branchScope, queryParams = {} }) {
   const filter = { tenant_id: toObjectId(tenantId) };
   if (branchScope) filter.branch_id = toObjectId(branchScope);
@@ -491,6 +597,16 @@ export async function listJournalEntries({ tenantId, branchScope, queryParams = 
   };
 }
 
+/**
+ * Retrieves a single journal entry and its lines (with account and party details populated),
+ * enforcing branch scope when present.
+ *
+ * @param {object} params
+ * @param {string|import('mongoose').Types.ObjectId} params.tenantId - Tenant identifier.
+ * @param {string|import('mongoose').Types.ObjectId} params.entryId - JournalEntry identifier.
+ * @param {string|import('mongoose').Types.ObjectId|null} params.branchScope - Optional branch restriction.
+ * @returns {Promise<object>} JournalEntry object with populated `lines`.
+ */
 export async function getJournalEntryById({ tenantId, entryId, branchScope }) {
   const entry = await JournalEntry.findOne({
     _id: toObjectId(entryId),

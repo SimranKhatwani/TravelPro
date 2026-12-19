@@ -1,3 +1,8 @@
+/**
+ * QuotationItem model (`quotation_items` collection).
+ * Service line-item breakdown for a `Quotation`, storing both supplier `cost_price`
+ * (for margin calculation) and customer `selling_price` with GST tax snapshots.
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 import { TRAVEL_SERVICE_TYPES } from './enquiryItem.model.js';

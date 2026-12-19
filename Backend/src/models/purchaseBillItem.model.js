@@ -1,3 +1,9 @@
+/**
+ * PurchaseBillItem model (`purchase_bill_items` collection).
+ * Line-item tax snapshot belonging to a `PurchaseBill` (`bill_id`).
+ * Preserves SAC code, ITC eligibility flag, taxable amount, and CGST/SGST/IGST
+ * amounts at the time of posting so future tax-rate changes do not alter history.
+ */
 import mongoose from 'mongoose';
 import { createEntitySchema } from '../utils/schemaHelper.js';
 

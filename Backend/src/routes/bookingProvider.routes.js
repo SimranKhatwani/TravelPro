@@ -1,3 +1,16 @@
+/**
+ * @file Global Booking Provider Catalog routes.
+ * @module routes/bookingProvider
+ *
+ * Mount path: `/api/v1/providers`
+ *
+ * Global router middlewares & Super Admin vs Tenant separation:
+ * - No router-wide middleware is mounted because read and write operations cross privilege tiers:
+ *   - `GET /`: Tenant-scoped (`authenticate`, `enforceTenantAccess`, `booking_integrations.view`) to
+ *     browse available external booking providers (filterable via optional `query.status`).
+ *   - `POST /` & `PUT /:id`: Platform Super Admin-only (`authenticatePlatformAdmin`); tenant JWTs
+ *     are rejected because the provider catalog is global across all tenants.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -39,6 +52,7 @@ router.post('/', authenticatePlatformAdmin, async (req, res, next) => {
   }
 });
 
+// Platform Super Admin: update an existing global booking provider by ObjectId (`id`)
 router.put('/:id', authenticatePlatformAdmin, validateObjectId('id'), async (req, res, next) => {
   try {
     const provider = await updateProvider(req.params.id, req.body);

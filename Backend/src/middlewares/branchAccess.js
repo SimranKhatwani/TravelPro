@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Branch-level isolation middleware for multi-branch TravelPro tenants.
+ * Should execute after `authenticate` and `enforceTenantAccess`. Populates `req.branchScope`
+ * for downstream services and validates any explicitly requested `branch_id` against the tenant.
+ */
+
 import { DEFAULT_ROLE_NAMES } from '../constants/permissions.js';
 import { Branch } from '../models/branch.model.js';
 import { AppError } from '../utils/AppError.js';
@@ -5,10 +11,17 @@ import { isValidObjectId, sameObjectId } from '../utils/objectId.js';
 
 /**
  * Enforce tenant ownership and branch-level isolation.
- * - Tenant Admin (or unrestricted tenant user with branch_id === null) may access any active branch of their tenant.
- * - Branch-restricted users (user.branch_id !== null and not Tenant Admin) may only access their assigned branch.
+ * - Tenant Admin (or unrestricted tenant user with `branch_id === null`) gets `req.branchScope = null`
+ *   and may access any active branch of their tenant.
+ * - Branch-restricted users (`user.branch_id !== null` and not Tenant Admin) get `req.branchScope = userBranchId`
+ *   and may only access their assigned branch.
  *
- * @param {{ paramName?: string }} [options]
+ * When a branch ID is provided via `options.paramName`, `req.params.branch_id`, `req.body.branch_id`,
+ * or `req.query.branch_id`, this guard verifies the branch exists under `req.user.tenant_id`,
+ * rejects cross-branch access for restricted users, and attaches `req.targetBranch`.
+ *
+ * @param {{ paramName?: string | null }} [options]
+ * @returns {import('express').RequestHandler}
  */
 export function enforceBranchAccess(options = {}) {
   const { paramName = null } = options;
@@ -25,6 +38,7 @@ export function enforceBranchAccess(options = {}) {
 
       req.branchScope = isBranchRestricted ? userBranchId : null;
 
+      // Precedence: explicit route param override > :branch_id param > body > query.
       const requestedBranchId =
         (paramName ? req.params?.[paramName] : null) ??
         req.params?.branch_id ??

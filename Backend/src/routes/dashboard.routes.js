@@ -1,3 +1,17 @@
+/**
+ * @file Tenant Dashboard Metrics routes.
+ * @module routes/dashboard
+ *
+ * Mount path: `/api/v1/dashboard`
+ *
+ * Global router middlewares:
+ * - `authenticate`: Validates the tenant user's JWT access token.
+ * - `enforceTenantAccess`: Enforces strict tenant isolation.
+ * - `enforceBranchAccess()`: Scopes aggregated metrics to the user's branch when branch-restricted.
+ *
+ * RBAC permission boundaries:
+ * - Read (`GET /`): `dashboard.view`.
+ */
 import { Router } from 'express';
 import { ACTIONS, MODULES } from '../constants/permissions.js';
 import { authenticate } from '../middlewares/authenticate.js';
@@ -10,6 +24,7 @@ const router = Router();
 
 router.use(authenticate, enforceTenantAccess, enforceBranchAccess());
 
+// Retrieve tenant/branch KPI summary metrics filtered by optional query params (`dashboard.view`)
 router.get(
   '/',
   authorizePermission(MODULES.DASHBOARD, ACTIONS.VIEW),

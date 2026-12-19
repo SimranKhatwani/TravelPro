@@ -1,8 +1,17 @@
+/**
+ * @fileoverview Platform-level catalog service for external Booking Providers
+ * (GDS, B2B aggregators, and bus/ticketing partners). Manages provider definitions,
+ * default seeding, and safe deletion checks against tenant `CompanyIntegration` references.
+ */
 import { AppError } from '../utils/AppError.js';
 import { toObjectId } from '../utils/objectId.js';
 import { BookingProvider } from '../models/bookingProvider.model.js';
 import { CompanyIntegration } from '../models/companyIntegration.model.js';
 
+/**
+ * Built-in catalog of supported external travel booking providers seeded on startup.
+ * @type {ReadonlyArray<object>}
+ */
 export const DEFAULT_PROVIDERS = Object.freeze([
   {
     provider_code: 'AMADEUS',
@@ -33,6 +42,12 @@ export const DEFAULT_PROVIDERS = Object.freeze([
   },
 ]);
 
+/**
+ * Idempotently seeds `DEFAULT_PROVIDERS` into the catalog using `$setOnInsert`
+ * so existing provider customizations (base URLs, active status) are preserved.
+ *
+ * @returns {Promise<void>}
+ */
 export async function seedDefaultProviders() {
   for (const def of DEFAULT_PROVIDERS) {
     await BookingProvider.findOneAndUpdate(
@@ -43,6 +58,13 @@ export async function seedDefaultProviders() {
   }
 }
 
+/**
+ * Lists booking providers sorted alphabetically by `provider_name`, optionally filtered by status.
+ *
+ * @param {object} [params={}]
+ * @param {string} [params.status] - Optional provider status filter (e.g., 'active', 'inactive').
+ * @returns {Promise<Array<object>>} Serialized BookingProvider records.
+ */
 export async function listProviders({ status } = {}) {
   const filter = {};
   if (status) filter.status = status;
@@ -50,6 +72,13 @@ export async function listProviders({ status } = {}) {
   return providers.map((p) => p.toJSON());
 }
 
+/**
+ * Registers a new booking provider in the platform catalog, normalizing `provider_code`
+ * to uppercase.
+ *
+ * @param {object} [payload={}] - Provider definition (`provider_code`, `provider_name`, `provider_type` required).
+ * @returns {Promise<object>} Created BookingProvider object.
+ */
 export async function createProvider(payload = {}) {
   const { provider_code, provider_name, provider_type } = payload;
   if (!provider_code || !provider_name || !provider_type) {
@@ -67,6 +96,15 @@ export async function createProvider(payload = {}) {
   return provider.toJSON();
 }
 
+/**
+ * Updates mutable configuration fields on an existing booking provider.
+ * `provider_code` remains immutable because tenant integrations and adapter resolution
+ * depend on it.
+ *
+ * @param {string|import('mongoose').Types.ObjectId} providerId - Provider identifier.
+ * @param {object} [payload={}] - Updatable provider fields.
+ * @returns {Promise<object>} Updated BookingProvider object.
+ */
 export async function updateProvider(providerId, payload = {}) {
   const provider = await BookingProvider.findOne({ _id: toObjectId(providerId) });
   if (!provider) {
@@ -93,6 +131,13 @@ export async function updateProvider(providerId, payload = {}) {
   return provider.toJSON();
 }
 
+/**
+ * Deletes a booking provider from the catalog only when no tenant `CompanyIntegration`
+ * references it; active in-use providers must be disabled instead.
+ *
+ * @param {string|import('mongoose').Types.ObjectId} providerId - Provider identifier.
+ * @returns {Promise<{deleted: boolean, provider_id: string}>} Deletion confirmation.
+ */
 export async function deleteProvider(providerId) {
   const pid = toObjectId(providerId);
   const provider = await BookingProvider.findOne({ _id: pid });

@@ -4,6 +4,20 @@ import { phoneSchemaValidator } from '../utils/phone.js';
 
 const { Schema } = mongoose;
 
+/**
+ * Notification model (`notifications` collection).
+ *
+ * Domain role: Tracks multi-channel notifications (`in_app`, `email`, `sms`), delivery status/retries,
+ * and read state for tenant workflows and alerts.
+ *
+ * References:
+ * - Tenant-scoped via `tenant_id` (`Tenant`), optional `branch_id` (`Branch`), `user_id` (`User`),
+ *   and polymorphic `(entity_type, entity_id)` target entity.
+ *
+ * Isolation & constraints:
+ * - Multi-tenant isolated via `tenant_id`.
+ * - Partial unique index `(tenant_id, channel, event_key)` (when `event_key` is a string) provides idempotent deduplication of automated alerts.
+ */
 const notificationSchema = createEntitySchema(
   {
     tenant_id: {
@@ -40,7 +54,7 @@ const notificationSchema = createEntitySchema(
     event_key: {
       type: String,
       trim: true,
-      default: null,
+      default: null, // Optional idempotency key to prevent duplicate automated notifications per channel
     },
     recipient_email: {
       type: String,
@@ -104,6 +118,7 @@ const notificationSchema = createEntitySchema(
   { pk: 'notification_id', collection: 'notifications' }
 );
 
+// Optimize unread notification feeds and enforce per-channel event deduplication when event_key is set
 notificationSchema.index({ tenant_id: 1, is_read: 1, createdAt: -1 });
 notificationSchema.index(
   { tenant_id: 1, channel: 1, event_key: 1 },
