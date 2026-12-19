@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Eye, Pencil, CreditCard, FileDown, Trash2, CheckCircle2, ArrowLeft } from 'lucide-react';
+import { Plus, Eye, Pencil, CreditCard, FileDown, Printer, Trash2, CheckCircle2, ArrowLeft } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
@@ -797,14 +797,24 @@ export default function Bookings() {
                           </button>
                         )}
                         {['SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(pm.status) && (
-                          <button
-                            type="button"
-                            onClick={() => api.download(`/payments/${pm.payment_id}/receipt-pdf`, `${pm.receipt_number || pm.payment_reference}.pdf`)}
-                            className="p-1.5 text-teal-700 hover:bg-teal-50 rounded cursor-pointer"
-                            title="Download Receipt PDF"
-                          >
-                            <FileDown className="w-3.5 h-3.5" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => api.download(`/payments/${pm.payment_id}/receipt-pdf`, `${pm.receipt_number || pm.payment_reference}.pdf`)}
+                              className="p-1.5 text-teal-700 hover:bg-teal-50 rounded cursor-pointer"
+                              title="Download Receipt PDF"
+                            >
+                              <FileDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => api.printPdf(`/payments/${pm.payment_id}/receipt-pdf`).catch((err) => showToast(err.message, 'error'))}
+                              className="p-1.5 text-slate-600 hover:bg-slate-100 rounded cursor-pointer"
+                              title="Print Receipt"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>

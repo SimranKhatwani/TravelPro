@@ -30,7 +30,7 @@ const KEY_FEATURES = [
   {
     icon: Wallet,
     title: 'Unified Financial Management',
-    desc: 'Process demo booking payments with official PDF receipts, record customer receipts, settle vendor payables, track expenses, refunds, and commissions.',
+    desc: 'Process booking payments with official PDF receipts, record customer receipts, settle vendor payables, track expenses, refunds, and commissions.',
   },
   {
     icon: BookOpen,
@@ -43,7 +43,7 @@ const WORKSPACE_MODULES = [
   { num: '01', name: 'Dashboard', icon: LayoutDashboard, summary: 'Real-time agency KPIs, receivables, payables, and branch summaries.' },
   { num: '02', name: 'Travel Operations', icon: Plane, summary: 'Enquiries, quotations, confirmed bookings, passengers, and travel docs.' },
   { num: '03', name: 'Sales & Purchases', icon: FileCheck2, summary: 'Sales invoices, purchase bills, PDF downloads, and adjustment notes.' },
-  { num: '04', name: 'Financial Management', icon: Wallet, summary: 'Receipts, demo payments, vendor payouts, expenses, refunds, and commissions.' },
+  { num: '04', name: 'Financial Management', icon: Wallet, summary: 'Receipts, booking payments, vendor payouts, expenses, refunds, and commissions.' },
   { num: '05', name: 'Accounting & Taxation', icon: BookOpen, summary: 'Chart of Accounts, journals, ledgers, cash/bank books, and reconciliation.' },
   { num: '06', name: 'Reports', icon: BarChart3, summary: 'P&L, Balance Sheet, Trial Balance, GST/TCS schedules in PDF, XLSX & CSV.' },
   { num: '07', name: 'Booking Integrations', icon: PlugZap, summary: 'Provider catalog, encrypted credentials, availability search & booking sync.' },

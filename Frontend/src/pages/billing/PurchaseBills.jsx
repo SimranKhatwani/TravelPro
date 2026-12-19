@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Eye, Pencil, FileDown, CheckCircle2, Trash2 } from 'lucide-react';
+import { Plus, Eye, Pencil, FileDown, Printer, CheckCircle2, Trash2 } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
@@ -242,10 +242,18 @@ export default function PurchaseBills() {
           <button
             type="button"
             onClick={() => api.download(`/purchase-bills/${r.bill_id}/pdf`, `${r.bill_number}.pdf`)}
-            className="p-1.5 rounded text-slate-600 hover:bg-slate-100"
+            className="p-1.5 rounded text-slate-600 hover:bg-slate-100 cursor-pointer"
             title="Download Bill PDF"
           >
             <FileDown className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => api.printPdf(`/purchase-bills/${r.bill_id}/pdf`).catch((err) => showToast(err.message, 'error'))}
+            className="p-1.5 rounded text-slate-600 hover:bg-slate-100 cursor-pointer"
+            title="Print Bill"
+          >
+            <Printer className="w-3.5 h-3.5" />
           </button>
           {canEdit && r.status === 'draft' && (
             <button type="button" onClick={() => openEditDraft(r)} className="p-1.5 rounded text-slate-600 hover:bg-slate-100" title="Edit Draft">
@@ -416,13 +424,22 @@ export default function PurchaseBills() {
                 </div>
                 <div className="text-slate-500">Place of Supply: {viewBill.place_of_supply}</div>
               </div>
-              <button
-                type="button"
-                onClick={() => api.download(`/purchase-bills/${viewBill.bill_id}/pdf`, `${viewBill.bill_number}.pdf`)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded shrink-0"
-              >
-                <FileDown className="w-3.5 h-3.5" /> Download PDF
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => api.download(`/purchase-bills/${viewBill.bill_id}/pdf`, `${viewBill.bill_number}.pdf`)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded shrink-0 cursor-pointer"
+                >
+                  <FileDown className="w-3.5 h-3.5" /> Download PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => api.printPdf(`/purchase-bills/${viewBill.bill_id}/pdf`).catch((err) => showToast(err.message, 'error'))}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white text-slate-800 rounded hover:bg-slate-50 shrink-0 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Print
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded border border-slate-200">
               <div>Taxable: <strong className="font-mono-num">{formatINR(viewBill.taxable_amount)}</strong></div>

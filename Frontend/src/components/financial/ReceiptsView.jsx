@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FileDown, Plus } from 'lucide-react';
+import { FileDown, Plus, Printer } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import DataTable from '../ui/DataTable.jsx';
@@ -117,17 +117,27 @@ export default function ReceiptsView({ openNew = false, onConsumeNew }) {
     { key: 'status', header: 'Status', render: (r) => <StatusLabel status={r.status} /> },
     {
       key: 'actions',
-      header: 'Receipt PDF',
+      header: 'Receipt PDF / Print',
       render: (r) =>
         ['SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(r.status) ? (
-          <button
-            type="button"
-            onClick={() => api.download(`/payments/${r.payment_id}/receipt-pdf`, `${r.receipt_number || r.payment_reference}.pdf`)}
-            className="p-1.5 text-teal-700 hover:bg-teal-50 rounded"
-            title="Download Receipt PDF"
-          >
-            <FileDown className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => api.download(`/payments/${r.payment_id}/receipt-pdf`, `${r.receipt_number || r.payment_reference}.pdf`)}
+              className="p-1.5 text-teal-700 hover:bg-teal-50 rounded cursor-pointer"
+              title="Download Receipt PDF"
+            >
+              <FileDown className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => api.printPdf(`/payments/${r.payment_id}/receipt-pdf`).catch((err) => showToast(err.message, 'error'))}
+              className="p-1.5 text-slate-600 hover:bg-slate-100 rounded cursor-pointer"
+              title="Print Receipt"
+            >
+              <Printer className="w-3.5 h-3.5" />
+            </button>
+          </div>
         ) : (
           '-'
         ),

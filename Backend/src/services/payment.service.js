@@ -46,7 +46,7 @@ function rejectSensitivePaymentData(payload = {}) {
     for (const key of Object.keys(obj)) {
       if (FORBIDDEN_PAYMENT_SECRET_KEYS.includes(String(key).toLowerCase())) {
         throw new AppError(
-          `Sensitive payment field "${key}" is forbidden in demo mode`,
+          `Sensitive payment field "${key}" is forbidden`,
           400,
           'SENSITIVE_PAYMENT_DATA_FORBIDDEN'
         );
@@ -62,7 +62,7 @@ function sanitizeSafePaymentDetails(details = {}) {
   const cleanStr = (v, max = 120) => String(v || '').trim().slice(0, max);
   const rawLast4 = cleanStr(details.card_last4, 16).replace(/\s+/g, '');
   if (rawLast4 && !/^\d{4}$/.test(rawLast4)) {
-    throw new AppError('card_last4 must be strictly 4 digits (demo reference only)', 400, 'VALIDATION_ERROR');
+    throw new AppError('card_last4 must be strictly 4 digits', 400, 'VALIDATION_ERROR');
   }
   const result = {
     payer_name: cleanStr(details.payer_name, 100),
@@ -165,7 +165,7 @@ export async function initiateDemoPayment({
   const safeDetails = sanitizeSafePaymentDetails(payment_details);
   const methodHint = buildMethodHint(payment_method, payment_method_hint, safeDetails);
 
-  const seqRef = await generateDocumentNumber(tenantId, 'demo_payment', 'DEMO-PAY-');
+  const seqRef = await generateDocumentNumber(tenantId, 'demo_payment', 'PAY-');
   const paymentReference = `${seqRef}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
   const payment = await Payment.create({
@@ -195,7 +195,7 @@ export async function initiateDemoPayment({
     action: 'initiate_demo_payment',
     entityType: 'Payment',
     entityId: payment._id,
-    summary: `Initiated demo payment ${payment.payment_reference} for booking ${booking.booking_number} (${payAmount} ${normCurrency})`,
+    summary: `Initiated payment ${payment.payment_reference} for booking ${booking.booking_number} (${payAmount} ${normCurrency})`,
   });
 
   return { payment: payment.toJSON(), idempotent_replay: false };
@@ -303,7 +303,7 @@ export async function updateDemoPayment({
     action: 'update_demo_payment',
     entityType: 'Payment',
     entityId: payment._id,
-    summary: `Updated demo payment ${payment.payment_reference} details (${payment.payment_method}, ${payment.amount} ${payment.currency})`,
+    summary: `Updated payment ${payment.payment_reference} details (${payment.payment_method}, ${payment.amount} ${payment.currency})`,
   });
 
   return { payment: payment.toJSON() };
@@ -366,7 +366,7 @@ export async function processDemoPayment({
     if (simulateFailure) {
       payment.status = 'FAILED';
       payment.failure_reason = String(
-        payload?.failure_reason || 'Simulated demo payment gateway decline'
+        payload?.failure_reason || 'Payment gateway declined'
       ).trim();
       payment.processed_by = toObjectId(actorUserId);
       payment.gateway_simulation = {
@@ -384,7 +384,7 @@ export async function processDemoPayment({
         action: 'demo_payment_failed',
         entityType: 'Payment',
         entityId: payment._id,
-        summary: `Demo payment ${payment.payment_reference} failed (${payment.failure_reason})`,
+        summary: `Payment ${payment.payment_reference} failed (${payment.failure_reason})`,
         session,
       });
 
@@ -434,7 +434,7 @@ export async function processDemoPayment({
         payment_mode: payment.payment_method,
         amount: payment.amount,
         reference_number: payment.payment_reference,
-        description: `Demo payment ${payment.payment_reference} for ${booking.booking_number}`,
+        description: `Payment ${payment.payment_reference} for ${booking.booking_number}`,
         allocations: [
           {
             target_type: 'SalesInvoice',
@@ -477,7 +477,7 @@ export async function processDemoPayment({
       action: 'demo_payment_success',
       entityType: 'Payment',
       entityId: payment._id,
-      summary: `Demo payment ${payment.payment_reference} succeeded (${payment.amount} ${payment.currency}), Receipt ${receiptNumber}`,
+      summary: `Payment ${payment.payment_reference} succeeded (${payment.amount} ${payment.currency}), Receipt ${receiptNumber}`,
       session,
     });
 
@@ -570,7 +570,7 @@ export async function refundDemoPayment({
   payload = {},
 }) {
   const refundAmt = assertPositiveAmount(payload.amount, 'amount');
-  const reason = String(payload.reason || 'Demo payment refund').trim();
+  const reason = String(payload.reason || 'Payment refund').trim();
 
   return withTransaction(async (session) => {
     const pq = Payment.findOne({ _id: toObjectId(paymentId), tenant_id: toObjectId(tenantId) });

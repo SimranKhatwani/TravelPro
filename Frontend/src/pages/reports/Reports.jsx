@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Download, FileSpreadsheet, FileText, RefreshCw } from 'lucide-react';
+import { Download, FileSpreadsheet, FileText, Printer, RefreshCw } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
@@ -76,6 +76,14 @@ export default function Reports({ reportType: defaultReportType = 'profit-loss' 
     }
   };
 
+  const handlePrintPdf = async () => {
+    try {
+      await api.printPdf(cfg.endpoint, { ...query, format: 'pdf' });
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -96,8 +104,11 @@ export default function Reports({ reportType: defaultReportType = 'profit-loss' 
                 <button type="button" onClick={() => handleExport('xlsx')} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md hover:bg-slate-50">
                   <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" /> XLSX
                 </button>
-                <button type="button" onClick={() => handleExport('pdf')} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-slate-900 text-white rounded-md hover:bg-slate-800">
+                <button type="button" onClick={() => handleExport('pdf')} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-slate-900 text-white rounded-md hover:bg-slate-800 cursor-pointer">
                   <FileText className="w-3.5 h-3.5" /> PDF
+                </button>
+                <button type="button" onClick={handlePrintPdf} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-white border border-slate-300 text-slate-800 rounded-md hover:bg-slate-50 cursor-pointer">
+                  <Printer className="w-3.5 h-3.5" /> Print
                 </button>
               </>
             )}

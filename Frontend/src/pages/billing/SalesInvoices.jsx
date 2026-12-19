@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Eye, Pencil, FileDown, CheckCircle2, XCircle, FileMinus2, Trash2 } from 'lucide-react';
+import { Plus, Eye, Pencil, FileDown, Printer, CheckCircle2, XCircle, FileMinus2, Trash2 } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
@@ -270,10 +270,18 @@ export default function SalesInvoices() {
           <button
             type="button"
             onClick={() => api.download(`/sales-invoices/${r.invoice_id}/pdf`, `${r.invoice_number}.pdf`)}
-            className="p-1.5 rounded text-slate-600 hover:bg-slate-100"
+            className="p-1.5 rounded text-slate-600 hover:bg-slate-100 cursor-pointer"
             title="Download PDF"
           >
             <FileDown className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => api.printPdf(`/sales-invoices/${r.invoice_id}/pdf`).catch((err) => showToast(err.message, 'error'))}
+            className="p-1.5 rounded text-slate-600 hover:bg-slate-100 cursor-pointer"
+            title="Print Invoice"
+          >
+            <Printer className="w-3.5 h-3.5" />
           </button>
           {canEdit && r.invoice_status === 'draft' && (
             <button type="button" onClick={() => openEditDraft(r)} className="p-1.5 rounded text-slate-600 hover:bg-slate-100" title="Edit Draft">
@@ -518,13 +526,22 @@ export default function SalesInvoices() {
                 </div>
                 <div className="text-slate-500">Place of Supply: {viewInv.place_of_supply} · {viewInv.is_intra_state ? 'CGST + SGST' : 'IGST'}</div>
               </div>
-              <button
-                type="button"
-                onClick={() => api.download(`/sales-invoices/${viewInv.invoice_id}/pdf`, `${viewInv.invoice_number}.pdf`)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded shrink-0"
-              >
-                <FileDown className="w-3.5 h-3.5" /> Download PDF
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => api.download(`/sales-invoices/${viewInv.invoice_id}/pdf`, `${viewInv.invoice_number}.pdf`)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded shrink-0 cursor-pointer"
+                >
+                  <FileDown className="w-3.5 h-3.5" /> Download PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => api.printPdf(`/sales-invoices/${viewInv.invoice_id}/pdf`).catch((err) => showToast(err.message, 'error'))}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white text-slate-800 rounded hover:bg-slate-50 shrink-0 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Print
+                </button>
+              </div>
             </div>
             <div className="md:hidden border border-slate-200 rounded divide-y divide-slate-100">
               {(viewInv.items || []).map((it) => (

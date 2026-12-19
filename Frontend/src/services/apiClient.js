@@ -218,6 +218,39 @@ export const api = {
     const { blob } = await fetchBinaryResponse(path, { params, usePlatformToken: false });
     return URL.createObjectURL(blob);
   },
+  async printPdf(path, params = {}) {
+    const { blob } = await fetchBinaryResponse(path, { params, usePlatformToken: false });
+    const objectUrl = URL.createObjectURL(blob);
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.style.opacity = '0';
+    iframe.style.pointerEvents = 'none';
+    iframe.src = objectUrl;
+    document.body.appendChild(iframe);
+
+    const cleanup = () => {
+      setTimeout(() => {
+        iframe.remove();
+        URL.revokeObjectURL(objectUrl);
+      }, 60000);
+    };
+
+    iframe.onload = () => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch {
+        window.open(objectUrl, '_blank', 'noopener');
+      } finally {
+        cleanup();
+      }
+    };
+  },
 };
 
 export const platformApi = {

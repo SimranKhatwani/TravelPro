@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { Plus, Eye, Pencil, Trash2, Check, X, ArrowRightLeft, FileDown, RefreshCw } from 'lucide-react';
+import { Plus, Eye, Pencil, Trash2, Check, X, ArrowRightLeft, FileDown, Printer, RefreshCw } from 'lucide-react';
 import { api } from '../../services/apiClient.js';
 import { useERP } from '../../context/ERPContext.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
@@ -311,6 +311,14 @@ export default function Quotations() {
     }
   };
 
+  const handlePrintPdf = async (row) => {
+    try {
+      await api.printPdf(`/quotations/${row.quotation_id}/pdf`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
   const columns = [
     {
       key: 'quotation_number',
@@ -370,6 +378,9 @@ export default function Quotations() {
           </button>
           <button type="button" onClick={() => handleDownloadPdf(r)} className="p-1.5 rounded text-slate-600 hover:bg-slate-100" title="Download PDF">
             <FileDown className="w-3.5 h-3.5" />
+          </button>
+          <button type="button" onClick={() => handlePrintPdf(r)} className="p-1.5 rounded text-slate-600 hover:bg-slate-100" title="Print Quotation">
+            <Printer className="w-3.5 h-3.5" />
           </button>
           {canEdit && r.quotation_status === 'draft' && (
             <button
@@ -858,9 +869,16 @@ export default function Quotations() {
                   <button
                     type="button"
                     onClick={() => handleDownloadPdf(viewQtn)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded shrink-0 cursor-pointer"
                   >
                     <FileDown className="w-3.5 h-3.5" /> Download PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePrintPdf(viewQtn)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white text-slate-800 rounded hover:bg-slate-50 shrink-0 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Print
                   </button>
                 </div>
               </div>
